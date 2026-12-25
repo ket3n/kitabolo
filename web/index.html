@@ -421,6 +421,7 @@ async function ask(text, voice = false, letBe = () => {}) {
     open: working ? `${state.page.title}, page ${state.page.number} of ${state.page.of}` : null,
     cards: state.cards.map(c => `${c.title}, page ${c.number}`),
     past: memory.tabs.map(x => `${x.title}: ${x.wish}`),
+    aloud: working && $("listen").textContent === t("pause"),
   };
   const body = { text: request, language: memory.language, chat, voice, screen };
   try {

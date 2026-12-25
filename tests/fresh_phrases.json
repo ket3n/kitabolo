@@ -14,7 +14,9 @@
     "Alice's Adventures in Wonderland, open now",
     "Treasure Island, open in another tab",
     "Dracula, 3 days ago"
-   ]
+   ],
+   "aloud": true,
+   "last": "opened Alice's Adventures in Wonderland"
   },
   "cards": {
    "cards": [

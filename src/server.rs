@@ -443,11 +443,18 @@ async fn ask(State(app): AppState, Json(ask): Json<Ask>) -> Result<Json<Value>, 
                 item: 0,
                 number: None,
                 language: None,
+                meant: 1.0,
             }),
             None => understand(&app.sarvam, &request, &screen).await,
         }
     };
-    let (sorted, plainly) = tokio::join!(sorted, english(&app.sarvam, &request));
+    let (sorted, early) = tokio::join!(sorted, async {
+        if reading {
+            None
+        } else {
+            Some(english(&app.sarvam, &request).await)
+        }
+    });
     let mut intent = sorted?;
     let understood = ms(clock);
     if !ask.voice && intent.kind == "none" {
@@ -484,7 +491,10 @@ async fn ask(State(app): AppState, Json(ask): Json<Ask>) -> Result<Json<Value>, 
         let answer = finder.suggest(&request, &plan).await?;
         (plan, answer)
     } else {
-        let plainly = plainly?;
+        let plainly = match early {
+            Some(text) => text?,
+            None => english(&app.sarvam, &request).await?,
+        };
         let (recalled, native) =
             tokio::join!(recall(&app.sarvam, &plainly), finder.native(&plainly));
         let mut plan = recalled?;

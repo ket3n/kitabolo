@@ -14,7 +14,9 @@
     "Alice's Adventures in Wonderland, open now",
     "Treasure Island, open in another tab",
     "Dracula, 3 days ago"
-   ]
+   ],
+   "aloud": true,
+   "last": "opened Alice's Adventures in Wonderland"
   },
   "cards": {
    "cards": [
@@ -375,22 +377,22 @@
   {
    "say": "meri library kholo",
    "screen": "first",
-   "want": "home library mute help"
+   "want": "library"
   },
   {
    "say": "tum kya kya kar sakte ho",
    "screen": "first",
-   "want": "home library mute help"
+   "want": "help"
   },
   {
    "say": "mic band karo",
    "screen": "first",
-   "want": "home library mute help"
+   "want": "mute"
   },
   {
    "say": "home par chalo",
    "screen": "first",
-   "want": "home library mute help"
+   "want": "home"
   },
   {
    "say": "shuru wali screen par jao",

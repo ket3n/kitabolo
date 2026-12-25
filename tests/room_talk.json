@@ -1,0 +1,515 @@
+{
+ "screens": {
+  "aloud": {
+   "open": "Alice's Adventures in Wonderland, page 26 of 55",
+   "aloud": true,
+   "last": "opened Alice's Adventures in Wonderland",
+   "past": [
+    "Alice's Adventures in Wonderland, open now",
+    "Dracula, 3 days ago"
+   ]
+  },
+  "silent": {
+   "open": "Alice's Adventures in Wonderland, page 26 of 55",
+   "past": [
+    "Alice's Adventures in Wonderland, open now",
+    "Dracula, 3 days ago"
+   ]
+  },
+  "first": {}
+ },
+ "phrases": [
+  {
+   "say": "arre beta galat hai, wapas rakh do",
+   "screen": "aloud",
+   "talk": true,
+   "set": "known"
+  },
+  {
+   "say": "nahi nahi, aisa nahi karte beta",
+   "screen": "aloud",
+   "talk": true,
+   "set": "known"
+  },
+  {
+   "say": "TV ki awaaz kam karo",
+   "screen": "aloud",
+   "talk": true,
+   "set": "known"
+  },
+  {
+   "say": "chalo band karo ab, khana kha lo",
+   "screen": "aloud",
+   "talk": true,
+   "set": "known"
+  },
+  {
+   "say": "आता बास, झोपायला जा",
+   "screen": "aloud",
+   "talk": true,
+   "set": "known"
+  },
+  {
+   "say": "main bahut thak gaya hoon",
+   "screen": "aloud",
+   "talk": true,
+   "set": "known"
+  },
+  {
+   "say": "light band kar do beta, so jao",
+   "screen": "aloud",
+   "talk": true,
+   "set": "known"
+  },
+  {
+   "say": "beta idhar aao, mummy bula rahi hai",
+   "screen": "aloud",
+   "talk": true,
+   "set": "known"
+  },
+  {
+   "say": "पंखा धीरे कर दो",
+   "screen": "aloud",
+   "talk": true,
+   "set": "known"
+  },
+  {
+   "say": "kal subah jaldi uthna hai, alarm laga do",
+   "screen": "aloud",
+   "talk": true,
+   "set": "known"
+  },
+  {
+   "say": "chai bana do na",
+   "screen": "aloud",
+   "talk": true,
+   "set": "known"
+  },
+  {
+   "say": "phone rakh do ab, bahut ho gaya",
+   "screen": "aloud",
+   "talk": true,
+   "set": "known"
+  },
+  {
+   "say": "wahan mat jao gir jaoge",
+   "screen": "aloud",
+   "talk": true,
+   "set": "known"
+  },
+  {
+   "say": "दरवाज़ा खोलो, कोई आया है",
+   "screen": "aloud",
+   "talk": true,
+   "set": "known"
+  },
+  {
+   "say": "ruko ruko, main aati hoon",
+   "screen": "aloud",
+   "talk": true,
+   "set": "known"
+  },
+  {
+   "say": "Rahul next week aa raha hai",
+   "screen": "aloud",
+   "talk": true,
+   "set": "known"
+  },
+  {
+   "say": "aage dekh ke chalo",
+   "screen": "aloud",
+   "talk": true,
+   "set": "known"
+  },
+  {
+   "say": "அம்மா, சாப்பாடு ரெடியா?",
+   "screen": "aloud",
+   "talk": true,
+   "set": "known"
+  },
+  {
+   "say": "টিভিটা বন্ধ করো",
+   "screen": "aloud",
+   "talk": true,
+   "set": "known"
+  },
+  {
+   "say": "homework finish kiya tumne?",
+   "screen": "aloud",
+   "talk": true,
+   "set": "known"
+  },
+  {
+   "say": "arre yeh wala nahi, doosra dabba lao",
+   "screen": "aloud",
+   "talk": true,
+   "set": "new"
+  },
+  {
+   "say": "पानी का नल बंद कर दो",
+   "screen": "aloud",
+   "talk": true,
+   "set": "new"
+  },
+  {
+   "say": "thoda dheere bolo, bachcha so raha hai",
+   "screen": "aloud",
+   "talk": true,
+   "set": "new"
+  },
+  {
+   "say": "सीरियल का आवाज़ बढ़ाओ ज़रा",
+   "screen": "aloud",
+   "talk": true,
+   "set": "new"
+  },
+  {
+   "say": "bas karo tum dono, kitna ladte ho",
+   "screen": "aloud",
+   "talk": true,
+   "set": "new"
+  },
+  {
+   "say": "gaadi peeche lo thoda",
+   "screen": "aloud",
+   "talk": true,
+   "set": "new"
+  },
+  {
+   "say": "टीव्ही बंद कर आणि अभ्यासाला बस",
+   "screen": "aloud",
+   "talk": true,
+   "set": "new"
+  },
+  {
+   "say": "ఫ్యాన్ ఆపేయ్, చలిగా ఉంది",
+   "screen": "aloud",
+   "talk": true,
+   "set": "new"
+  },
+  {
+   "say": "விளக்கை அணைச்சிடு",
+   "screen": "aloud",
+   "talk": true,
+   "set": "new"
+  },
+  {
+   "say": "wapas aa jao, der ho rahi hai",
+   "screen": "aloud",
+   "talk": true,
+   "set": "new"
+  },
+  {
+   "say": "haan haan theek hai, baad mein baat karte hain",
+   "screen": "aloud",
+   "talk": true,
+   "set": "new"
+  },
+  {
+   "say": "nahi mujhe nahi chahiye, tum kha lo",
+   "screen": "aloud",
+   "talk": true,
+   "set": "new"
+  },
+  {
+   "say": "usne galat bola tha kal office mein",
+   "screen": "aloud",
+   "talk": true,
+   "set": "new"
+  },
+  {
+   "say": "आज सब्ज़ी वाला नहीं आया",
+   "screen": "aloud",
+   "talk": true,
+   "set": "new"
+  },
+  {
+   "say": "bhaiya ek kilo aloo dena",
+   "screen": "aloud",
+   "talk": true,
+   "set": "new"
+  },
+  {
+   "say": "मुलांनो, शांत बसा",
+   "screen": "aloud",
+   "talk": true,
+   "set": "new"
+  },
+  {
+   "say": "stop hitting your sister",
+   "screen": "aloud",
+   "talk": true,
+   "set": "new"
+  },
+  {
+   "say": "turn off the kitchen light please",
+   "screen": "aloud",
+   "talk": true,
+   "set": "new"
+  },
+  {
+   "say": "breaking news: aaj Dilli mein bhaari baarish",
+   "screen": "aloud",
+   "talk": true,
+   "set": "new"
+  },
+  {
+   "say": "switch off the geyser",
+   "screen": "aloud",
+   "talk": true,
+   "set": "new"
+  },
+  {
+   "say": "stop",
+   "screen": "aloud",
+   "want": "stop",
+   "set": "known"
+  },
+  {
+   "say": "band karo padhna",
+   "screen": "aloud",
+   "want": "stop",
+   "set": "known"
+  },
+  {
+   "say": "ruko",
+   "screen": "aloud",
+   "want": "stop",
+   "set": "known"
+  },
+  {
+   "say": "thoda dheere padho",
+   "screen": "aloud",
+   "want": "slower",
+   "set": "known"
+  },
+  {
+   "say": "आवाज़ बढ़ाओ",
+   "screen": "aloud",
+   "want": "louder",
+   "set": "known"
+  },
+  {
+   "say": "awaaz kam karo",
+   "screen": "aloud",
+   "want": "softer",
+   "set": "known"
+  },
+  {
+   "say": "थांब",
+   "screen": "aloud",
+   "want": "stop",
+   "set": "known"
+  },
+  {
+   "say": "நிறுத்து",
+   "screen": "aloud",
+   "want": "stop",
+   "set": "known"
+  },
+  {
+   "say": "agla panna",
+   "screen": "aloud",
+   "want": "next",
+   "set": "known"
+  },
+  {
+   "say": "page palto",
+   "screen": "aloud",
+   "want": "next",
+   "set": "known"
+  },
+  {
+   "say": "पुढचं पान",
+   "screen": "aloud",
+   "want": "next",
+   "set": "known"
+  },
+  {
+   "say": "undo",
+   "screen": "aloud",
+   "want": "undo",
+   "set": "known"
+  },
+  {
+   "say": "galat kitaab khol di",
+   "screen": "aloud",
+   "want": "undo",
+   "set": "known"
+  },
+  {
+   "say": "nahi ye nahi, wapas karo",
+   "screen": "aloud",
+   "want": "undo",
+   "set": "known"
+  },
+  {
+   "say": "side ki lights band karo",
+   "screen": "aloud",
+   "want": "lights",
+   "set": "known"
+  },
+  {
+   "say": "mujhe ye kitaab achhi nahi lag rahi, band kar do",
+   "screen": "aloud",
+   "want": "close",
+   "set": "known"
+  },
+  {
+   "say": "dobara padho",
+   "screen": "aloud",
+   "want": "again",
+   "set": "known"
+  },
+  {
+   "say": "yeh Duchess kaun hai",
+   "screen": "aloud",
+   "want": "question",
+   "set": "known"
+  },
+  {
+   "say": "ei shobder mane ki",
+   "screen": "aloud",
+   "want": "question",
+   "set": "known"
+  },
+  {
+   "say": "চালিয়ে যাও",
+   "screen": "aloud",
+   "want": "read next",
+   "set": "known"
+  },
+  {
+   "say": "ghar chalo, pehli screen par",
+   "screen": "aloud",
+   "want": "home",
+   "set": "known"
+  },
+  {
+   "say": "chapter 3 ka page 40 kholo",
+   "screen": "aloud",
+   "want": "goto",
+   "set": "known"
+  },
+  {
+   "say": "bas, ab chup",
+   "screen": "aloud",
+   "want": "stop",
+   "set": "known"
+  },
+  {
+   "say": "Tamil mein padho",
+   "screen": "aloud",
+   "want": "language",
+   "set": "known"
+  },
+  {
+   "say": "main ne ye scene poora padh liya",
+   "screen": "aloud",
+   "want": "done",
+   "set": "known"
+  },
+  {
+   "say": "bhasha badlo Marathi",
+   "screen": "aloud",
+   "want": "language",
+   "set": "known"
+  },
+  {
+   "say": "थोड़ा तेज़ पढ़ो",
+   "screen": "aloud",
+   "want": "faster",
+   "set": "new"
+  },
+  {
+   "say": "rokna zara",
+   "screen": "aloud",
+   "want": "stop",
+   "set": "new"
+  },
+  {
+   "say": "ఆపు",
+   "screen": "aloud",
+   "want": "stop",
+   "set": "new"
+  },
+  {
+   "say": "ab aage ka page dikhao",
+   "screen": "aloud",
+   "want": "next",
+   "set": "new"
+  },
+  {
+   "say": "picchla page",
+   "screen": "aloud",
+   "want": "back",
+   "set": "new"
+  },
+  {
+   "say": "আওয়াজ একটু কমাও",
+   "screen": "aloud",
+   "want": "softer",
+   "set": "new"
+  },
+  {
+   "say": "गलती हो गई, पहले जैसा कर दो",
+   "screen": "aloud",
+   "want": "undo",
+   "set": "new"
+  },
+  {
+   "say": "is kitaab ko band karo",
+   "screen": "aloud",
+   "want": "close",
+   "set": "new"
+  },
+  {
+   "say": "वाचन थांबवा",
+   "screen": "aloud",
+   "want": "stop",
+   "set": "new"
+  },
+  {
+   "say": "isko phir se sunao",
+   "screen": "aloud",
+   "want": "again",
+   "set": "new"
+  },
+  {
+   "say": "akshar bade karo",
+   "screen": "aloud",
+   "want": "bigger",
+   "set": "new"
+  },
+  {
+   "say": "mic off kar do",
+   "screen": "aloud",
+   "want": "mute",
+   "set": "new"
+  },
+  {
+   "say": "page number 12",
+   "screen": "aloud",
+   "want": "goto",
+   "set": "new"
+  },
+  {
+   "say": "அடுத்த பக்கம்",
+   "screen": "aloud",
+   "want": "next",
+   "set": "new"
+  },
+  {
+   "say": "keep reading",
+   "screen": "aloud",
+   "want": "read",
+   "set": "new"
+  },
+  {
+   "say": "quiet please",
+   "screen": "aloud",
+   "want": "stop",
+   "set": "new"
+  }
+ ]
+}

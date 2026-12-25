@@ -103,7 +103,9 @@ async fn carries_out(set: &str, needed: f32) {
                 } else {
                     let planned = plan(sarvam, said, &screen, "Hindi");
                     let plan = respond(&got, false, said, &screen, planned).await.unwrap();
-                    if got.searches()
+                    if let Some(step) = plan.unasked(&got) {
+                        format!("Check {step}")
+                    } else if got.searches()
                         && act == Act::Do
                         && (plan.say.is_some() || plan.only_searches())
                     {

@@ -24,12 +24,14 @@ use futures::{StreamExt, stream::FuturesUnordered};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
+    collections::HashSet,
     convert::Infallible,
     path::Path,
     sync::Arc,
     time::{Duration, Instant},
 };
 
+const BARE_NO: usize = 2;
 const LONGEST_SAID: usize = 600;
 const GUEST: &str = "guest";
 const LARGEST_UPLOAD: usize = 30 << 20;
@@ -248,6 +250,16 @@ impl Ask {
     }
 }
 
+/// Whether these are only a word or two, however often repeated, such as "no, no, no".
+fn bare(said: &str) -> bool {
+    let said = said.to_lowercase();
+    let words: HashSet<&str> = said
+        .split(|c: char| c.is_whitespace() || c.is_ascii_punctuation() || c == '।')
+        .filter(|w| !w.is_empty())
+        .collect();
+    words.len() <= BARE_NO
+}
+
 async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
     desk.pace(Kind::Ask)?;
     ask.check()?;
@@ -327,11 +339,16 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
             plan = made
                 .await
                 .ok()
-                .filter(|p| p.say.is_none() && !p.steps.is_empty() && !p.only_searches());
+                .filter(|p| p.say.is_none() && !p.steps.is_empty() && !p.only_searches())
+                .filter(|_| intent.kind != "no" || !bare(&ask.text));
         }
     }
     if let Some(plan) = plan {
         let ms = json!({"understand": understood, "plan": ms(clock) - understood});
+        if let Some(step) = plan.unasked(&intent) {
+            intent.kind = step.to_owned();
+            return Ok(Json(json!({"act": Act::Check, "intent": intent, "ms": ms})));
+        }
         if let Some(text) = &plan.say {
             desk.said(text, None);
         }
@@ -674,6 +691,12 @@ async fn serve(dir: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn knows_a_bare_no() {
+        assert!(bare("नहीं, नहीं नहीं।") && bare("No no") && bare("नहीं जी"));
+        assert!(!bare("नहीं, पाँच पन्ने पीछे जाओ"));
+    }
 
     #[test]
     fn refuses_long_requests() {

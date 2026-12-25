@@ -9,6 +9,8 @@ use serde_json::{Value, json};
 const SYSTEM: &str = include_str!("agent.txt");
 const MOST_STEPS: usize = 6;
 const PLAIN_ENOUGH: f32 = 0.85;
+const SURE_MEANT: f32 = 0.8;
+const LEAVING: [&str; 3] = ["close", "home", "done"];
 const VAGUE_WORDS: usize = 5;
 const PLAIN: [&str; 12] = [
     "original", "read", "again", "stop", "library", "finished", "home", "help", "close", "done",
@@ -55,6 +57,19 @@ impl Plan {
         self.steps.len() == 1 && self.steps[0]["do"] == name
     }
 
+    /// The first step that needs a yes, because the reader was not clearly heard to ask for it.
+    pub fn unasked(&self, intent: &Intent) -> Option<&str> {
+        let heard = intent.kind.as_str();
+        self.steps
+            .iter()
+            .filter_map(|s| s["do"].as_str())
+            .find(|&step| match step {
+                "mute" => heard != "mute",
+                "language" => heard != "language" && intent.meant < SURE_MEANT,
+                step => LEAVING.contains(&step) && !LEAVING.contains(&heard),
+            })
+    }
+
     /// Whether this is only a search, which the finder does best from the reader's own words.
     pub fn only_searches(&self) -> bool {
         self.steps
@@ -80,6 +95,9 @@ fn step(line: &str) -> Option<Value> {
     let amount = |rest: &str| -> Option<Value> {
         let (sign, number) = rest.split_at_checked(1)?;
         let number = number.trim().trim_end_matches('%').parse::<f64>().ok()?;
+        if !number.is_finite() || sign != "=" && round(number) == 0.0 {
+            return None;
+        }
         Some(match sign {
             "+" => json!({"do": name, "by": round(number)}),
             "-" => json!({"do": name, "by": round(-number)}),
@@ -422,6 +440,50 @@ mod tests {
         assert_eq!(plan.wrote, "read; find a count on a wall");
         assert_eq!(read("open TITLE\nread", &screen()).wrote, "read");
         assert_eq!(read("open Kim\nread", &screen()).wrote, "open Kim; read");
+    }
+
+    #[test]
+    fn refuses_numbers_that_lead_nowhere() {
+        for bad in [
+            "page +0",
+            "page -0.001",
+            "page =nan",
+            "page =nan%",
+            "speed =inf",
+            "pick nan",
+        ] {
+            assert!(read(bad, &screen()).steps.is_empty(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn asks_before_steps_nobody_was_heard_to_want() {
+        let heard = |kind: &str, meant: f32| Intent {
+            kind: kind.into(),
+            sure: 0.9,
+            item: 0,
+            count: 1,
+            language: None,
+            meant,
+        };
+        let asks = |steps: &str, kind: &str, meant: f32| {
+            read(steps, &screen())
+                .unasked(&heard(kind, meant))
+                .map(str::to_owned)
+        };
+        assert_eq!(asks("mute", "softer", 1.0).as_deref(), Some("mute"));
+        assert_eq!(
+            asks("page +1\nclose\nmute", "next", 1.0).as_deref(),
+            Some("close")
+        );
+        assert_eq!(
+            asks("language ta-IN", "none", 0.7).as_deref(),
+            Some("language")
+        );
+        assert_eq!(asks("mute", "mute", 0.7), None);
+        assert_eq!(asks("close\nhome", "home", 0.7), None);
+        assert_eq!(asks("page +1\nlanguage ta-IN", "next", 0.9), None);
+        assert_eq!(asks("page +1\nletters +1", "none", 0.7), None);
     }
 
     #[test]

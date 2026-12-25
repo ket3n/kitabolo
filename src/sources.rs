@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tokio::time::sleep;
 
@@ -37,6 +37,7 @@ const FEWEST_WORDS: u64 = 120;
 const FEWEST_LETTERS: usize = 400;
 const MOST_SHOWN: usize = 5;
 const MOST_REMEMBERED: usize = 200;
+const STILL_FRESH: Duration = Duration::from_secs(600);
 
 /// Sites whose text may be shared freely, so it can be read inside the app.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -90,7 +91,7 @@ pub struct Sources {
     http: reqwest::Client,
     web: String,
     exa: Option<String>,
-    recent: Arc<Mutex<HashMap<String, Value>>>,
+    recent: Arc<Mutex<HashMap<String, (Instant, Value)>>>,
 }
 
 pub fn link(site: Site, language: &str, title: &str) -> String {
@@ -135,38 +136,57 @@ impl Sources {
             sleep(BUSY).await;
             sent = ask().await?;
         }
-        Ok(sent.error_for_status()?.json().await?)
+        let reply: Value = sent.error_for_status()?.json().await?;
+        // The open sites also report trouble inside a reply that looks successful.
+        let trouble = reply["error"]["code"].as_str();
+        ensure!(trouble.is_none(), "{}", trouble.unwrap_or_default());
+        Ok(reply)
     }
 
     /// Remembers recent searches, because the open sites turn away an app that repeats itself.
     async fn search(&self, url: &str, query: &[(&str, &str)]) -> Result<Value> {
         let name = format!("{url} {query:?}");
-        if let Some(known) = self.recent.lock().unwrap().get(&name) {
+        if let Some((at, known)) = self.recent.lock().unwrap().get(&name)
+            && at.elapsed() < STILL_FRESH
+        {
             return Ok(known.clone());
         }
         let reply = self.ask(url, query).await?;
+        let lists = [&reply["query"]["search"], &reply["results"], &reply["data"]];
+        if lists.iter().all(|l| l.as_array().is_none_or(Vec::is_empty)) {
+            return Ok(reply);
+        }
         let mut recent = self.recent.lock().unwrap();
         if recent.len() >= MOST_REMEMBERED {
             recent.clear();
         }
-        recent.insert(name, reply.clone());
+        recent.insert(name, (Instant::now(), reply.clone()));
         Ok(reply)
     }
 
     async fn open_site(&self, site: Site, language: &str, words: &str) -> Result<Vec<Piece>> {
-        let query = [
-            ("action", "query"),
-            ("list", "search"),
-            ("format", "json"),
-            ("srlimit", "6"),
-            ("srnamespace", "0"),
-            ("srsearch", words),
-        ];
         let url = format!("https://{}/w/api.php", site.host(language));
-        let reply = self.search(&url, &query).await?;
-        let hits = reply["query"]["search"].as_array().cloned();
+        let any = words.split_whitespace().collect::<Vec<_>>().join(" OR ");
+        let mut hits = Vec::new();
+        // These sites want every word on the page, so an extra name can leave nothing.
+        for words in [words, &any] {
+            let query = [
+                ("action", "query"),
+                ("list", "search"),
+                ("format", "json"),
+                ("srlimit", "6"),
+                ("srnamespace", "0"),
+                ("srsearch", words),
+            ];
+            let mut reply = self.search(&url, &query).await?;
+            if let Value::Array(found) = reply["query"]["search"].take() {
+                hits = found;
+            }
+            if !hits.is_empty() || !any.contains(' ') {
+                break;
+            }
+        }
         Ok(hits
-            .unwrap_or_default()
             .iter()
             .filter(|h| h["wordcount"].as_u64().unwrap_or(0) >= FEWEST_WORDS)
             .filter_map(|h| {

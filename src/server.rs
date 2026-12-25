@@ -78,6 +78,14 @@ async fn labels(desk: Desk, Query(q): Query<In>) -> Result<Json<Value>, Fail> {
     Ok(Json(desk.labels(&q.language).await?.into()))
 }
 
+async fn go(desk: Desk, Param((id, to)): Param<(u32, String)>) -> Result<Json<Value>, Fail> {
+    let page = desk.page(id)?;
+    let found = desk.app.shelf.go(&page, &to);
+    Ok(Json(json!(
+        found.map(|(id, scene)| json!({"id": id, "scene": scene}))
+    )))
+}
+
 async fn hear(desk: Desk, headers: HeaderMap, audio: Bytes) -> Result<Json<Value>, Fail> {
     let clock = Instant::now();
     let mime = headers
@@ -473,6 +481,7 @@ async fn serve(dir: &Path) -> Result<()> {
         )
         .route("/api/library/{id}", delete(remove))
         .route("/api/info", get(info))
+        .route("/api/page/{id}/go/{to}", get(go))
         .route("/api/labels", get(labels))
         .route("/api/hear", post(hear))
         .route("/api/ask", post(ask))

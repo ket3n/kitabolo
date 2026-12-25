@@ -2,7 +2,7 @@ use crate::{
     catalogue::{Catalogue, Entry, likeness, title_words, unnamed_translator},
     import::Imported,
     index,
-    library::{Library, front_matter, opening, split_pages},
+    library::{Library, front_matter, is_heading, opening, split_pages},
     setup::MIRROR,
 };
 use anyhow::{Context, Result, ensure};
@@ -392,6 +392,24 @@ impl Shelf {
             .filter(|&id| self.page(id).is_some_and(|p| !front_matter(&p.text)))
             .take(k)
             .collect()
+    }
+
+    pub fn go(&self, page: &Page, to: &str) -> Option<(u32, usize)> {
+        let all = page.first..page.first + page.of;
+        let heading = |id: u32| {
+            let text = self.page(id)?.text;
+            let line = text.lines().position(is_heading)?;
+            (!front_matter(&text)).then_some((id, line + 1))
+        };
+        match to {
+            "start" => Some(self.start(&Found {
+                title: page.title.clone(),
+                range: all,
+            })),
+            "next" => (page.id + 1..all.end).find_map(heading),
+            "back" => (all.start..page.id).rev().find_map(heading),
+            _ => None,
+        }
     }
 
     pub fn start(&self, book: &Found) -> (u32, usize) {

@@ -59,6 +59,16 @@ pub struct Index {
     pages: usize,
 }
 
+pub fn unique_terms(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    terms_of(text, |w| {
+        if !out.iter().any(|x| x == w) {
+            out.push(w.to_owned());
+        }
+    });
+    out
+}
+
 type Postings = FxHashMap<String, Vec<(u32, u16)>>;
 
 pub fn build(dir: &Path, name: &str, texts: &[&str]) -> Result<()> {
@@ -197,12 +207,7 @@ impl Index {
     }
 
     pub fn search(&self, query: &str, k: usize, within: Range<u32>) -> Vec<(u32, f32)> {
-        let mut words: Vec<String> = Vec::new();
-        terms_of(query, |w| {
-            if !words.iter().any(|x| x == w) {
-                words.push(w.to_owned());
-            }
-        });
+        let words = unique_terms(query);
         SCRATCH.with_borrow_mut(|s| {
             s.scores.resize(self.pages.max(s.scores.len()), 0.0);
             for list in words.iter().filter_map(|w| self.list(w, &within)) {

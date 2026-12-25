@@ -95,12 +95,7 @@ fn may_add(entry: &Entry, raw: &str) -> Result<()> {
 }
 
 fn rank(pages: &[String], query: &str, k: usize) -> Vec<usize> {
-    let mut wanted: Vec<String> = Vec::new();
-    index::terms_of(query, |w| {
-        if !wanted.iter().any(|x| x == w) {
-            wanted.push(w.to_owned());
-        }
-    });
+    let wanted = index::unique_terms(query);
     let counts: Vec<FxHashMap<usize, f32>> = pages
         .iter()
         .map(|p| {

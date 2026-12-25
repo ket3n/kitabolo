@@ -112,18 +112,8 @@ pub async fn books_for(sarvam: &Sarvam, request: &str) -> Result<Plan> {
     Ok(read_plan(&sarvam.chat(SUGGEST, request, 200).await?))
 }
 
-fn terms(text: &str) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    index::terms_of(text, |w| {
-        if !out.iter().any(|x| x == w) {
-            out.push(w.to_owned());
-        }
-    });
-    out
-}
-
 pub fn extract(text: &str, query: &str, size: usize) -> (String, usize) {
-    let wanted = terms(query);
+    let wanted = index::unique_terms(query);
     let mut parts: Vec<(usize, &str)> = Vec::new();
     for (n, line) in text.lines().enumerate() {
         for part in line
@@ -135,7 +125,12 @@ pub fn extract(text: &str, query: &str, size: usize) -> (String, usize) {
     }
     let scores: Vec<usize> = parts
         .iter()
-        .map(|p| terms(p.1).iter().filter(|w| wanted.contains(w)).count())
+        .map(|p| {
+            index::unique_terms(p.1)
+                .iter()
+                .filter(|w| wanted.contains(w))
+                .count()
+        })
         .collect();
     let worth = |at: usize| {
         (

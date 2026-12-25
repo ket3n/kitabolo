@@ -259,7 +259,7 @@ async function movePages({ by, to, part, last }) {
 
 async function openNamed({ text }, job) {
   const flat = name => ` ${(name.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? []).join(" ")} `;
-  const like = title => title && flat(title).includes(flat(text)) || flat(text).includes(flat(title));
+  const like = title => title && (flat(title).includes(flat(text)) || flat(text).includes(flat(title)));
   const card = state.cards.find(card => like(card.title) || like(card.name));
   if (card) return openCard(card);
   const book = memory.past.find(book => like(book.title)) ?? (await get("/api/library").catch(() => [])).find(book => like(book.title));

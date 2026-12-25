@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use std::{collections::HashSet, fs::File, io::Write, ops::Range, path::Path};
 
 const LONGEST_PARAGRAPH: usize = 1400;
+const DOTS: &str = ". . .";
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -161,17 +162,60 @@ pub fn front_matter(page: &str) -> bool {
             .any(|w| low.contains(w))
 }
 
+pub fn is_heading(line: &str) -> bool {
+    let low = line.to_lowercase();
+    let first = low.split([' ', '.', ':']).next().unwrap_or_default();
+    let roman = !first.is_empty() && first.chars().all(|c| "ivxlc".contains(c));
+    line.len() < 80
+        && (["chapter", "stave", "अध्याय", "प्रकरण"]
+            .iter()
+            .any(|w| low.starts_with(w))
+            || (roman && (low.len() == first.len() || low[first.len()..].starts_with('.'))))
+}
+
+fn is_first_chapter(line: &str) -> bool {
+    let low = line.to_lowercase();
+    let mut words = low
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty());
+    let named = ["chapter", "stave", "letter"]
+        .iter()
+        .any(|w| low.starts_with(w))
+        && words.next().is_some();
+    line.len() < 80
+        && words
+            .next()
+            .is_some_and(|w| ["i", "1", "one", "first"].contains(&w))
+        && (named || words.next().is_none())
+}
+
 pub fn opening(pages: &[&str]) -> (usize, usize) {
     let long = |l: &str| l.len() > 120;
     let told = |p: &&str| {
         let prose: usize = p.lines().filter(|l| long(l)).map(str::len).sum();
         let low = p.to_lowercase();
         !front_matter(p)
+            && !p.contains(DOTS)
             && prose * 3 > p.len() * 2
             && !["preface", "introduction", "edition"]
                 .iter()
                 .any(|w| low.contains(w))
     };
+    for (n, page) in pages.iter().take(40).enumerate() {
+        let lines: Vec<&str> = page.lines().collect();
+        for at in (0..lines.len()).filter(|&at| is_first_chapter(lines[at])) {
+            let near = (at + 1..lines.len().min(at + 5)).take_while(|&i| !is_heading(lines[i]));
+            let near: Vec<usize> = near.filter(|&i| !lines[i].contains(DOTS)).collect();
+            if near.iter().any(|&i| long(lines[i])) {
+                return (
+                    n,
+                    near.into_iter()
+                        .find(|&i| lines[i].len() > 60)
+                        .unwrap_or(at),
+                );
+            }
+        }
+    }
     let page = pages.iter().take(40).position(told).unwrap_or(0);
     let lines: Vec<&str> = pages
         .get(page)
@@ -325,6 +369,40 @@ impl Library {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn opens_at_the_first_chapter_not_the_preface() {
+        let preface =
+            "The editor says that this book was written early and changed often. ".repeat(4);
+        let contents = "CHAPTER I. The Ball . . . . 1\nCHAPTER II. The Letter . . . . 9";
+        let chapter = format!(
+            "CHAPTER I.\nThe Ball\nIt is a truth universally acknowledged that everyone likes a ball.\n{preface}\nCHAPTER II"
+        );
+        assert_eq!(opening(&[&preface, contents, &chapter]), (2, 2));
+    }
+
+    #[test]
+    fn knows_chapter_headings() {
+        for line in [
+            "CHAPTER II",
+            "Chapter 3. The Sea",
+            "IV",
+            "XII. THE STORM",
+            "STAVE ONE",
+            "अध्याय २",
+        ] {
+            assert!(is_heading(line), "{line}");
+        }
+        for line in [
+            "I went home",
+            "Civil war came.",
+            "Mix the two.",
+            "",
+            "The chapter ended",
+        ] {
+            assert!(!is_heading(line), "{line}");
+        }
+    }
 
     #[test]
     fn builds_only_from_free_books() {

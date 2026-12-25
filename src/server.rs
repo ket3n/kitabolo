@@ -42,7 +42,6 @@ pub const LANGUAGES: &[(&str, &str, &str)] = &[
 const LABELS: &[(&str, &str)] = &[
     ("greet", "What do you want to read?"),
     ("hint", "Tell me a scene, a book, or how you feel"),
-    ("speak", "I am listening. Speak now."),
     ("think", "I am looking for your page."),
     ("found", "I found these for you. Which one shall I open?"),
     (
@@ -70,7 +69,6 @@ const LABELS: &[(&str, &str)] = &[
     ("done", "I finished this scene"),
     ("mine", "My book"),
     ("resume", "Continue where you stopped"),
-    ("unheard", "I did not hear anything. Please speak again."),
     ("other", "None of these"),
     (
         "first",

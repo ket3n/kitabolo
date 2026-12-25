@@ -327,7 +327,10 @@ async function dress(code) {
   memory.language = code;
   remember();
   document.documentElement.lang = code;
-  state.labels = await (await fetch(`/api/labels?language=${code}`)).json();
+  const got = await fetch(`/api/labels?language=${code}`);
+  const labels = await got.json();
+  if (!got.ok) throw new Error(labels.error);
+  state.labels = labels;
   $("listen").textContent = t("listen");
   $("next").setAttribute("aria-label", t("next"));
   $("back").setAttribute("aria-label", t("back"));
@@ -447,7 +450,7 @@ async function ask(text, voice = false, letBe = () => {}) {
       pick: () => item && openCard(state.cards[item - 1]), own: () => found.book && openOwn(found.book),
       question: () => question(text),
     }[kind];
-    return act?.();
+    return act ? act() : trouble(new Error("I cannot do that yet."));
   } catch (error) {
     if (turn !== state.turn) return;
     halt();
@@ -1109,7 +1112,7 @@ $("language").onchange = async () => {
   await dress(wanted);
   home();
   earOn();
-})();
+})().catch(error => { $("greet").textContent = "Kitabolo"; status(error.message); });
 </script>
 </body>
 </html>

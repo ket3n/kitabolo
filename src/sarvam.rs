@@ -11,6 +11,7 @@ use tokio::{sync::Semaphore, time::sleep};
 
 const BASE: &str = "https://api.sarvam.ai";
 const PATIENCE: u64 = 12;
+const DECIDE_LIMIT: Duration = Duration::from_millis(2500);
 const NO_ANSWER: &str = "The reading service did not answer. Try again in a moment.";
 
 /// Rupees per token, character and second, from the Sarvam price list of December 2026.
@@ -106,13 +107,22 @@ impl Sarvam {
             limits.afford(reader, listening)?;
         }
         let started = Instant::now();
+        let mut stalled = false;
         for attempt in 0..5 {
             let slot = slots.acquire().await?;
-            let reply = make()
-                .header("api-subscription-key", key)
-                .send()
-                .await
-                .context(NO_ANSWER)?;
+            let sent = make().header("api-subscription-key", key).send().await;
+            let reply = match sent {
+                Err(error) if !stalled => {
+                    stalled = true;
+                    let took = started.elapsed().as_millis();
+                    eprintln!(
+                        "Sarvam gave no answer in {took} ms, trying again: {}",
+                        error.without_url()
+                    );
+                    continue;
+                }
+                sent => sent.context(NO_ANSWER)?,
+            };
             let status = reply.status();
             if status.is_success() {
                 let reply = reply.json().await?;
@@ -177,6 +187,7 @@ impl Sarvam {
             "reasoning_effort": null,
         });
         let url = format!("{BASE}/v1/chat/completions");
+        let limit = Duration::from_millis(3000 + u64::from(max) * 15);
         let reply = self
             .send(
                 &self.line.chat,
@@ -185,7 +196,7 @@ impl Sarvam {
                     tokens("prompt_tokens") * price::CHAT_IN
                         + tokens("completion_tokens") * price::CHAT_OUT
                 },
-                || self.line.http.post(&url).json(&body),
+                || self.line.http.post(&url).json(&body).timeout(limit),
             )
             .await?;
         let text = reply["choices"][0]["message"]["content"]
@@ -201,7 +212,7 @@ impl Sarvam {
             .send(
                 &self.line.decide,
                 |r| r["usage"]["input_tokens"].as_f64().unwrap_or_default() * price::DECIDE_IN,
-                || self.line.http.post(&url).json(&body),
+                || self.line.http.post(&url).json(&body).timeout(DECIDE_LIMIT),
             )
             .await?;
         Ok(reply["answers"].take())
@@ -249,11 +260,13 @@ impl Sarvam {
             "model": "bulbul:v4-flash", "speaker": speaker,
         });
         let url = format!("{BASE}/text-to-speech");
+        let letters = text.chars().count();
+        let limit = Duration::from_millis(5000 + letters as u64 * 10);
         let reply = self
             .send(
                 &self.line.speak,
-                |_| text.chars().count() as f64 * price::SPEAK,
-                || self.line.http.post(&url).json(&body),
+                |_| letters as f64 * price::SPEAK,
+                || self.line.http.post(&url).json(&body).timeout(limit),
             )
             .await?;
         Ok(BASE64_STANDARD.decode(reply["audios"][0].as_str().context("no audio")?)?)
@@ -272,6 +285,7 @@ impl Sarvam {
             "voice.webm"
         };
         let seconds = seconds_of(&audio);
+        let limit = Duration::from_secs_f64((5.0 + seconds / 3.0).min(40.0));
         let url = format!("{BASE}/speech-to-text");
         let mime = mime.split(';').next().unwrap_or("audio/webm").to_owned();
         multipart::Part::bytes(Vec::new()).mime_str(&mime)?;
@@ -292,7 +306,7 @@ impl Sarvam {
                     if let Some(terms) = terms {
                         form = form.text("keyterms", terms.to_owned());
                     }
-                    self.line.http.post(&url).multipart(form)
+                    self.line.http.post(&url).multipart(form).timeout(limit)
                 },
             )
             .await?;
@@ -313,6 +327,31 @@ impl Sarvam {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn asks_again_when_a_connection_hangs() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", server.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (_silent, _) = server.accept().await.unwrap();
+            let (mut works, _) = server.accept().await.unwrap();
+            let _ = works.read(&mut [0; 1024]).await;
+            let reply = b"HTTP/1.1 200 OK\r\ncontent-length: 11\r\n\r\n{\"ok\":true}";
+            works.write_all(reply).await.unwrap();
+        });
+        let mut sarvam = Sarvam::new().unwrap();
+        Arc::get_mut(&mut sarvam.line).unwrap().key = Some("test".into());
+        let ask = || {
+            sarvam
+                .line
+                .http
+                .get(&url)
+                .timeout(Duration::from_millis(200))
+        };
+        let reply = sarvam.send(&sarvam.line.decide, |_| 0.0, ask).await;
+        assert_eq!(reply.unwrap()["ok"], true);
+    }
 
     #[test]
     fn charges_by_the_length_of_the_sound() {

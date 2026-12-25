@@ -2,33 +2,64 @@
 
 **Say a scene. Read that page.**
 
-Kitabolo is being built as a voice librarian for people who want to read more books in their own Indian language. You describe a scene you imagine, and it will find that page in a real book, translate it into your language and read it aloud with you.
+Kitabolo is a voice librarian for people who want to read more books in their own Indian language. You describe a scene, such as "a cat that disappears until only its smile is left", in Hindi, Tamil, Marathi or any mix. It finds that page in a real book, shows it in your language and reads it aloud with you.
 
 Built for the Sarvam Year-End Hackathon, in the Read More Books track.
 
 ## Status
 
-In progress. A local prototype works on a small set of books. Its code is not in this repository yet.
+In progress. It runs on your own computer today. The full voice guide in the interface, a public link and private shelves for each visitor are next.
 
 ## Setup
 
-There is nothing to run yet. Setup steps will be added with the code.
+You need [Rust](https://rustup.rs) 1.91 or newer, about 150 MB of disk space and a [Sarvam API key](https://dashboard.sarvam.ai).
 
-## How it will work
+```sh
+git clone https://github.com/ket3n/kitabolo
+cd kitabolo
+cargo run --release -- setup
+export SARVAM_API_KEY=your_key
+cargo run --release
+```
 
-1. Say or type a scene, such as "a cat that disappears until only its smile is left".
-2. Choose from the pages that match.
-3. Read the page yourself, or listen while each word is highlighted.
-4. Finished scenes are collected in My book, with a goal of one scene a day.
+Open http://localhost:4100 and allow the microphone. `setup` downloads about 60 books from a Project Gutenberg mirror into `data/` and takes a few minutes.
+
+## What works
+
+- Describe a scene, name a book, or say you do not know what to read.
+- Choose from up to three real pages, then read in one of nine languages.
+- Listen while the words are highlighted. Tap a word for its meaning, or ask about the page.
+- Turn pages, switch books and change the reading speed by voice, with no button to press.
+- Add your own EPUB, PDF or text books and search inside them.
+- If a book is missing and free to share, it is fetched while you wait. Otherwise you see where to find it.
+
+## How a scene becomes a page
+
+1. Saaras writes down what you said.
+2. Prism decides what you want and how sure it is, so talk that is not meant for the app can be ignored.
+3. Sarvam-105B names the likely book and words from that page.
+4. A full-text index, kept on disk and read through memory mapping, searches every page.
+5. Sarvam-105B picks the page that shows the scene and translates it.
+6. Bulbul reads it aloud.
 
 ## Sarvam models
 
 | Model | Job |
 | --- | --- |
-| Saaras (`saaras:v4`) | Turns the spoken request into text |
-| Sarvam-105B (`sarvam-105b`) | Understands the request, chooses the page and translates it |
-| Bulbul (`bulbul:v4-flash`) | Reads the page aloud |
+| Saaras (`saaras:v4`) | Speech to text |
+| Prism (`sarvam-prism`) | Understands commands |
+| Sarvam-105B (`sarvam-105b`) | Recalls books, picks pages, translates, answers questions |
+| Bulbul (`bulbul:v4-flash`) | Reads aloud |
 
-## Books
+## Tests
 
-The prototype uses English texts from Project Gutenberg. Every book in the released version will be checked for copyright in India first.
+```sh
+cargo test
+cargo test --test understanding -- --ignored --nocapture
+```
+
+The second command calls Sarvam and checks what the app understands from spoken-style phrases in Hindi, Hinglish, Marathi, Tamil, Bengali, Telugu and Gujarati.
+
+## Books and rights
+
+Books come from Project Gutenberg. A book is included only if every listed writer and translator died in 1965 or earlier, because copyright in India lasts 60 years after death. Books whose text names a translator missing from the catalogue are left out. This is an automatic check, not legal advice.

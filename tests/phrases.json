@@ -1,0 +1,740 @@
+{
+ "screens": {
+  "first": {},
+  "return": {
+   "past": [
+    "Alice's Adventures in Wonderland, today",
+    "Treasure Island, yesterday",
+    "Dracula, 3 days ago"
+   ]
+  },
+  "reading": {
+   "open": "Alice's Adventures in Wonderland, page 26 of 55",
+   "past": [
+    "Alice's Adventures in Wonderland, open now",
+    "Treasure Island, open in another tab",
+    "Dracula, 3 days ago"
+   ]
+  },
+  "cards": {
+   "cards": [
+    "Alice's Adventures in Wonderland, page 27",
+    "Peter Pan, page 4",
+    "Dracula, page 30"
+   ]
+  },
+  "confirm": {
+   "open": "Treasure Island, page 40 of 138",
+   "past": [
+    "Treasure Island, open now"
+   ],
+   "confirming": "Close this book?"
+  }
+ },
+ "phrases": [
+  {
+   "say": "agla page dikhao",
+   "screen": "reading",
+   "want": "next"
+  },
+  {
+   "say": "पन्ना पलटो",
+   "screen": "reading",
+   "want": "next"
+  },
+  {
+   "say": "flip the page",
+   "screen": "reading",
+   "want": "next"
+  },
+  {
+   "say": "aage",
+   "screen": "reading",
+   "want": "next"
+  },
+  {
+   "say": "பக்கத்தை திருப்பு",
+   "screen": "reading",
+   "want": "next"
+  },
+  {
+   "say": "पुढचं पान दाखव",
+   "screen": "reading",
+   "want": "next"
+  },
+  {
+   "say": "পরের পাতা দেখাও",
+   "screen": "reading",
+   "want": "next"
+  },
+  {
+   "say": "తర్వాతి పేజీ",
+   "screen": "reading",
+   "want": "next"
+  },
+  {
+   "say": "ek panna peeche jao",
+   "screen": "reading",
+   "want": "back"
+  },
+  {
+   "say": "पिछला पन्ना",
+   "screen": "reading",
+   "want": "back"
+  },
+  {
+   "say": "मागचं पान",
+   "screen": "reading",
+   "want": "back"
+  },
+  {
+   "say": "முந்தைய பக்கம்",
+   "screen": "reading",
+   "want": "back"
+  },
+  {
+   "say": "previous page please",
+   "screen": "reading",
+   "want": "back"
+  },
+  {
+   "say": "ruk jao zara",
+   "screen": "reading",
+   "want": "stop"
+  },
+  {
+   "say": "chup ho jao",
+   "screen": "reading",
+   "want": "stop"
+  },
+  {
+   "say": "bas",
+   "screen": "reading",
+   "want": "stop"
+  },
+  {
+   "say": "band karo",
+   "screen": "reading",
+   "want": "stop"
+  },
+  {
+   "say": "रुको",
+   "screen": "reading",
+   "want": "stop"
+  },
+  {
+   "say": "थांब जरा",
+   "screen": "reading",
+   "want": "stop"
+  },
+  {
+   "say": "நிறுத்து",
+   "screen": "reading",
+   "want": "stop"
+  },
+  {
+   "say": "থামো",
+   "screen": "reading",
+   "want": "stop"
+  },
+  {
+   "say": "ఆపు",
+   "screen": "reading",
+   "want": "stop"
+  },
+  {
+   "say": "mujhe padh kar sunao",
+   "screen": "reading",
+   "want": "read"
+  },
+  {
+   "say": "aage padhte raho",
+   "screen": "reading",
+   "want": "read"
+  },
+  {
+   "say": "वाचून दाखव",
+   "screen": "reading",
+   "want": "read"
+  },
+  {
+   "say": "எனக்கு படித்துக் காட்டு",
+   "screen": "reading",
+   "want": "read"
+  },
+  {
+   "say": "আমাকে পড়ে শোনাও",
+   "screen": "reading",
+   "want": "read"
+  },
+  {
+   "say": "ye dobara padho",
+   "screen": "reading",
+   "want": "again"
+  },
+  {
+   "say": "फिर से पढ़ो",
+   "screen": "reading",
+   "want": "again"
+  },
+  {
+   "say": "पुन्हा वाच",
+   "screen": "reading",
+   "want": "again"
+  },
+  {
+   "say": "thoda dheere padho",
+   "screen": "reading",
+   "want": "slower"
+  },
+  {
+   "say": "हळू वाच",
+   "screen": "reading",
+   "want": "slower"
+  },
+  {
+   "say": "மெதுவாக படி",
+   "screen": "reading",
+   "want": "slower"
+  },
+  {
+   "say": "jaldi jaldi padho",
+   "screen": "reading",
+   "want": "faster"
+  },
+  {
+   "say": "थोड़ा तेज़ पढ़ो",
+   "screen": "reading",
+   "want": "faster"
+  },
+  {
+   "say": "zor se padho",
+   "screen": "reading",
+   "want": "louder"
+  },
+  {
+   "say": "मोठ्याने वाच",
+   "screen": "reading",
+   "want": "louder"
+  },
+  {
+   "say": "volume badhao",
+   "screen": "reading",
+   "want": "louder"
+  },
+  {
+   "say": "dheemi aawaz mein padho",
+   "screen": "reading",
+   "want": "softer"
+  },
+  {
+   "say": "awaaz kam karo",
+   "screen": "reading",
+   "want": "softer"
+  },
+  {
+   "say": "ye shabd ka matlab kya hai",
+   "screen": "reading",
+   "want": "question"
+  },
+  {
+   "say": "yeh aadmi kaun hai",
+   "screen": "reading",
+   "want": "question"
+  },
+  {
+   "say": "is panne par kya ho raha hai samjhao",
+   "screen": "reading",
+   "want": "question"
+  },
+  {
+   "say": "याचा अर्थ काय",
+   "screen": "reading",
+   "want": "question"
+  },
+  {
+   "say": "இவர் யார்?",
+   "screen": "reading",
+   "want": "question"
+  },
+  {
+   "say": "agla chapter kholo",
+   "screen": "reading",
+   "want": "chapter"
+  },
+  {
+   "say": "पुढचा अध्याय",
+   "screen": "reading",
+   "want": "chapter"
+  },
+  {
+   "say": "pichla adhyay kholo",
+   "screen": "reading",
+   "want": "chapter_back"
+  },
+  {
+   "say": "kitaab shuru se kholo",
+   "screen": "reading",
+   "want": "start"
+  },
+  {
+   "say": "शुरुआत से पढ़ना है",
+   "screen": "reading",
+   "want": "start"
+  },
+  {
+   "say": "ye tab band karo",
+   "screen": "reading",
+   "want": "close"
+  },
+  {
+   "say": "ye kitaab band kar do",
+   "screen": "reading",
+   "want": "close"
+  },
+  {
+   "say": "हे पुस्तक बंद कर",
+   "screen": "reading",
+   "want": "close"
+  },
+  {
+   "say": "maine ye scene padh liya",
+   "screen": "reading",
+   "want": "done"
+  },
+  {
+   "say": "ye panna ho gaya mera",
+   "screen": "reading",
+   "want": "done"
+  },
+  {
+   "say": "angrezi mein asli kitaab dikhao",
+   "screen": "reading",
+   "want": "original"
+  },
+  {
+   "say": "show me the original text",
+   "screen": "reading",
+   "want": "original"
+  },
+  {
+   "say": "akshar bade karo",
+   "screen": "reading",
+   "want": "bigger"
+  },
+  {
+   "say": "अक्षर मोठे कर",
+   "screen": "reading",
+   "want": "bigger"
+  },
+  {
+   "say": "text size badhao",
+   "screen": "reading",
+   "want": "bigger"
+  },
+  {
+   "say": "text chhota karo",
+   "screen": "reading",
+   "want": "smaller"
+  },
+  {
+   "say": "lights band karo",
+   "screen": "reading",
+   "want": "lights"
+  },
+  {
+   "say": "turn off the side lights",
+   "screen": "reading",
+   "want": "lights"
+  },
+  {
+   "say": "arre nahi ye nahi",
+   "screen": "reading",
+   "want": "undo"
+  },
+  {
+   "say": "galat kitaab khul gayi",
+   "screen": "reading",
+   "want": "undo"
+  },
+  {
+   "say": "undo",
+   "screen": "reading",
+   "want": "undo"
+  },
+  {
+   "say": "नको हे, चुकलं",
+   "screen": "reading",
+   "want": "undo"
+  },
+  {
+   "say": "नहीं नहीं, वापस करो",
+   "screen": "reading",
+   "want": "undo"
+  },
+  {
+   "say": "meri library kholo",
+   "screen": "first",
+   "want": "home library mute help"
+  },
+  {
+   "say": "tum kya kya kar sakte ho",
+   "screen": "first",
+   "want": "home library mute help"
+  },
+  {
+   "say": "mic band karo",
+   "screen": "first",
+   "want": "home library mute help"
+  },
+  {
+   "say": "home par chalo",
+   "screen": "first",
+   "want": "home library mute help"
+  },
+  {
+   "say": "shuru wali screen par jao",
+   "screen": "reading",
+   "want": "home"
+  },
+  {
+   "say": "home",
+   "screen": "reading",
+   "want": "home"
+  },
+  {
+   "say": "meri library dikhao",
+   "screen": "reading",
+   "want": "library"
+  },
+  {
+   "say": "माझी लायब्ररी उघड",
+   "screen": "reading",
+   "want": "library"
+  },
+  {
+   "say": "maine jo scene padhe hain wo dikhao",
+   "screen": "reading",
+   "want": "finished"
+  },
+  {
+   "say": "sunna band karo mic off",
+   "screen": "reading",
+   "want": "mute"
+  },
+  {
+   "say": "ek nayi kitaab kholo",
+   "screen": "first",
+   "want": "unsure"
+  },
+  {
+   "say": "mujhe nahi pata kya padhun",
+   "screen": "first",
+   "want": "unsure"
+  },
+  {
+   "say": "तुम ही कुछ चुनो",
+   "screen": "first",
+   "want": "unsure"
+  },
+  {
+   "say": "bas ek kahani sunao",
+   "screen": "first",
+   "want": "unsure"
+  },
+  {
+   "say": "mujhe aaj bahut akela lag raha hai",
+   "screen": "first",
+   "want": "mood"
+  },
+  {
+   "say": "मन उदास है आज",
+   "screen": "first",
+   "want": "mood"
+  },
+  {
+   "say": "koi jasoosi kahani kholo",
+   "screen": "first",
+   "want": "book"
+  },
+  {
+   "say": "Premchand ki kahani",
+   "screen": "first",
+   "want": "book"
+  },
+  {
+   "say": "Sherlock Holmes padhna hai",
+   "screen": "first",
+   "want": "book"
+  },
+  {
+   "say": "मला भुताची गोष्ट हवी",
+   "screen": "first",
+   "want": "book"
+  },
+  {
+   "say": "ek billi jo gayab ho jaati hai aur sirf muskaan bachti hai",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "maa bachche ko doodh pilati hai aur kahani sunati hai",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "ek kutta apne maalik ka intezaar karta hai",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "लांब केसांची मुलगी मनोऱ्यात बंद आहे",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "ஒரு பெண் தன் முடியை விற்கிறாள்",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "ek vampire wali kahani dhoondo jo deewar par chadhta hai",
+   "screen": "reading",
+   "want": "scene"
+  },
+  {
+   "say": "ab wo kahani kholo jisme ladki khargosh ke peeche jaati hai",
+   "screen": "reading",
+   "want": "scene"
+  },
+  {
+   "say": "ek ladki ki kahani dhoondo jo rabbit ke peeche jaati hai",
+   "screen": "cards",
+   "want": "scene"
+  },
+  {
+   "say": "ye nahi, wo kahani jisme jahaaz doob jaata hai",
+   "screen": "cards",
+   "want": "scene"
+  },
+  {
+   "say": "ye teeno nahi chahiye",
+   "screen": "cards",
+   "want": "other"
+  },
+  {
+   "say": "इनमें से कोई नहीं",
+   "screen": "cards",
+   "want": "other"
+  },
+  {
+   "say": "kal exam hai yaar notes bhej dena",
+   "screen": "first",
+   "want": "none"
+  },
+  {
+   "say": "हाँ हाँ आ रहा हूँ",
+   "screen": "first",
+   "want": "none"
+  },
+  {
+   "say": "beta doodh garam kar do",
+   "screen": "reading",
+   "want": "none"
+  },
+  {
+   "say": "haan bolo main sun raha hoon phone par",
+   "screen": "reading",
+   "want": "none"
+  },
+  {
+   "say": "arre kutta bhaag gaya darwaza band karo",
+   "screen": "reading",
+   "want": "none"
+  },
+  {
+   "say": "अच्छा ठीक है",
+   "screen": "reading",
+   "want": "none"
+  },
+  {
+   "say": "aaj khaane mein kya bana hai",
+   "screen": "reading",
+   "want": "none"
+  },
+  {
+   "say": "आई मी बाहेर जाते",
+   "screen": "reading",
+   "want": "none"
+  },
+  {
+   "say": "hmm",
+   "screen": "reading",
+   "want": "none"
+  },
+  {
+   "say": "सीरियल कितने बजे आएगा",
+   "screen": "reading",
+   "want": "none"
+  },
+  {
+   "say": "tumne bijli ka bill bhara kya",
+   "screen": "reading",
+   "want": "none"
+  },
+  {
+   "say": "haan",
+   "screen": "confirm",
+   "want": "yes"
+  },
+  {
+   "say": "हाँ कर दो",
+   "screen": "confirm",
+   "want": "yes"
+  },
+  {
+   "say": "हो",
+   "screen": "confirm",
+   "want": "yes"
+  },
+  {
+   "say": "yes close it",
+   "screen": "confirm",
+   "want": "yes"
+  },
+  {
+   "say": "nahi",
+   "screen": "confirm",
+   "want": "no"
+  },
+  {
+   "say": "rehne do",
+   "screen": "confirm",
+   "want": "no"
+  },
+  {
+   "say": "नको",
+   "screen": "confirm",
+   "want": "no"
+  },
+  {
+   "say": "doosri wali",
+   "screen": "cards",
+   "want": "pick",
+   "item": 2
+  },
+  {
+   "say": "Peter Pan wali kholo",
+   "screen": "cards",
+   "want": "pick",
+   "item": 2
+  },
+  {
+   "say": "aakhri wali kholo",
+   "screen": "cards",
+   "want": "pick",
+   "item": 3
+  },
+  {
+   "say": "haan pehli theek hai",
+   "screen": "cards",
+   "want": "pick",
+   "item": 1
+  },
+  {
+   "say": "पहली वाली",
+   "screen": "cards",
+   "want": "pick",
+   "item": 1
+  },
+  {
+   "say": "तिसरी उघड",
+   "screen": "cards",
+   "want": "pick",
+   "item": 3
+  },
+  {
+   "say": "pichli kitaab kholo",
+   "screen": "return",
+   "want": "past"
+  },
+  {
+   "say": "kal wali kitaab kholo",
+   "screen": "return",
+   "want": "past",
+   "item": 2
+  },
+  {
+   "say": "wo vampire wali kitaab wapas kholo",
+   "screen": "return",
+   "want": "past",
+   "item": 3
+  },
+  {
+   "say": "jahan chhoda tha wahin se shuru karo",
+   "screen": "return",
+   "want": "past",
+   "item": 1
+  },
+  {
+   "say": "samudri daaku wali kitaab par wapas jao",
+   "screen": "reading",
+   "want": "past",
+   "item": 2
+  },
+  {
+   "say": "dracula wapas kholo",
+   "screen": "reading",
+   "want": "past",
+   "item": 3
+  },
+  {
+   "say": "page number 20 par jao",
+   "screen": "reading",
+   "want": "goto",
+   "number": 20
+  },
+  {
+   "say": "पेज चालीस पर जाओ",
+   "screen": "reading",
+   "want": "goto",
+   "number": 40
+  },
+  {
+   "say": "पान क्रमांक १२",
+   "screen": "reading",
+   "want": "goto",
+   "number": 12
+  },
+  {
+   "say": "bhasha badal kar Tamil karo",
+   "screen": "reading",
+   "want": "language",
+   "language": "ta-IN"
+  },
+  {
+   "say": "change language to Marathi",
+   "screen": "first",
+   "want": "language",
+   "language": "mr-IN"
+  },
+  {
+   "say": "इसे बंगाली में दिखाओ",
+   "screen": "reading",
+   "want": "language",
+   "language": "bn-IN"
+  },
+  {
+   "say": "मराठीत दाखव",
+   "screen": "reading",
+   "want": "language",
+   "language": "mr-IN"
+  },
+  {
+   "say": "hindi mein kar do",
+   "screen": "reading",
+   "want": "language",
+   "language": "hi-IN"
+  }
+ ]
+}

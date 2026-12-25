@@ -1,0 +1,1114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kitabolo</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Devanagari:wght@400;600;700&family=Anek+Latin:wght@400;600;700&family=Anek+Tamil:wght@400;600&family=Noto+Serif+Gujarati&family=Tiro+Bangla&family=Tiro+Devanagari+Hindi&family=Tiro+Devanagari+Marathi&family=Tiro+Gurmukhi&family=Tiro+Kannada&family=Tiro+Tamil&family=Tiro+Telugu&display=swap">
+<style>
+:root {
+  --almirah: #cfdcd8;
+  --shelf: #47685f;
+  --paper: #fbfcfc;
+  --ink: #1c2b4f;
+  --bahi: #a81f2d;
+  --thread: #f6e7c8;
+  --marker: #ffd95a;
+  --level: 0;
+  --size: 1.3125rem;
+  --ui: "Anek Latin", "Anek Devanagari", "Anek Tamil", system-ui, sans-serif;
+  --book: "Tiro Devanagari Hindi", "Tiro Devanagari Marathi", "Tiro Tamil", "Tiro Bangla", "Tiro Telugu", "Tiro Kannada", "Tiro Gurmukhi", "Noto Serif Gujarati", serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100dvh; background: var(--almirah); color: var(--ink); font: 400 1.0625rem/1.5 var(--ui); }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; border: 0; background: none; padding: 0; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+[hidden] { display: none !important; }
+svg { fill: currentColor; display: block; }
+
+.top { position: relative; z-index: 3; display: flex; align-items: center; gap: 1rem; padding: .75rem 1.25rem; }
+.brand { font-weight: 700; font-size: 1.25rem; }
+.top .push { margin-left: auto; }
+.top select { border: 0; background: none; font-weight: 600; min-height: 2.75rem; }
+.top .plain { font-weight: 600; min-height: 2.75rem; text-decoration: underline; text-underline-offset: .25em; }
+.top .shelfmark { background: var(--bahi); color: var(--thread); border-radius: .15rem .5rem .5rem .15rem; padding: .4rem .9rem; font-weight: 600; }
+
+.light { position: fixed; z-index: 1; top: 0; bottom: 0; width: clamp(1.25rem, 9vw, 9rem); pointer-events: none; opacity: 0; transition: opacity .6s; }
+.light::before { content: ""; position: absolute; inset: 8% 0; transform-origin: 0 50%; transform: scaleX(calc(.55 + var(--level) * .45)); transition: transform .12s linear;
+  background: radial-gradient(ellipse 100% 50% at 0 50%, var(--marker), rgb(255 217 90 / .45) 45%, transparent 72%); }
+.light.left { left: 0; }
+.light.right { right: 0; scale: -1 1; }
+[data-view=work] .light { opacity: .4; animation: breathe 5.5s ease-in-out infinite; }
+[data-view=work][data-mood=listening] .light { opacity: 1; animation: none; }
+[data-view=work][data-mood=thinking] .light { opacity: .9; animation: breathe 1.1s ease-in-out infinite; }
+[data-view=work][data-mood=speaking] .light { opacity: .85; animation: none; }
+[data-lights=off] .light { display: none; }
+@keyframes breathe { 50% { opacity: .16; } }
+
+.meet { max-width: 44rem; margin: 0 auto; padding: 1rem 1.25rem 3rem; display: grid; justify-items: center; text-align: center; }
+.kitab { position: relative; width: 12.5rem; height: 16rem; margin: 1rem 0 2.25rem; transform-style: preserve-3d; transition: translate .5s ease; animation: rest 5.5s ease-in-out infinite; }
+.cradle { perspective: 70rem; }
+@keyframes rest { 50% { transform: scale(1.025); } }
+.kitab i { position: absolute; inset: 0; border-radius: .2rem .7rem .7rem .2rem; transform-origin: 0 50%; }
+.kitab .under { background: #7f1421; transform: translateZ(-4px); }
+.kitab .leaf { --n: 0; inset: .35rem .3rem .35rem 0; background: linear-gradient(90deg, #d5dedb, var(--paper) 14%); box-shadow: inset -1px 0 0 #b9c8c4; transition: transform .16s linear; transform: translateZ(calc(var(--n) * .6px)) rotateY(calc(var(--level) * var(--n) * -11deg)); }
+.kitab .cover { background: var(--bahi); color: var(--thread); display: grid; place-items: center; transition: transform .16s linear; transform: translateZ(4px) rotateY(calc(-3deg + var(--level) * -75deg)); }
+.kitab .cover::before { content: ""; position: absolute; left: 1.1rem; top: .9rem; bottom: .9rem; border-left: 3px dashed var(--thread); }
+.kitab .cover svg { width: 3.75rem; margin-left: 1.1rem; transition: opacity .2s; }
+[data-mood=listening] .kitab { animation: none; }
+[data-mood=thinking] .kitab { animation: none; translate: 45% 0; }
+[data-mood=thinking] .kitab .cover { transition: transform .5s ease; transform: translateZ(-3px) rotateY(-168deg); }
+[data-mood=thinking] .kitab .cover svg { opacity: 0; }
+[data-mood=thinking] .kitab .leaf { transition: none; animation: riffle 1.5s calc(var(--n) * -.25s) ease-in-out infinite; }
+@keyframes riffle { from { transform: translateZ(2px) rotateY(0); } 85%, to { transform: translateZ(2px) rotateY(-164deg); } }
+[data-view=cards] .kitab { width: 5rem; height: 6.4rem; margin: 0 0 1rem; }
+[data-view=cards] .kitab .cover svg { width: 1.75rem; margin-left: .6rem; }
+[data-view=cards] .kitab .cover::before { left: .55rem; }
+
+h1 { font-size: clamp(1.9rem, 5vw, 3.1rem); line-height: 1.2; font-weight: 700; margin: 0; text-wrap: balance; }
+[data-view=cards] h1 { font-size: 1.6rem; }
+.status { min-height: 1.6rem; margin: .5rem 0 1rem; }
+.field { display: flex; align-items: center; width: 100%; background: var(--paper); border-radius: 2rem; padding: .3rem .3rem .3rem 1.4rem; }
+.field:focus-within { box-shadow: 0 0 0 3px var(--ink); }
+.field input { flex: 1; min-width: 0; border: 0; background: none; outline: 0; padding: .55rem 0; }
+.field button { flex: none; width: 2.75rem; height: 2.75rem; border-radius: 50%; background: var(--ink); color: var(--paper); display: grid; place-items: center; }
+.field svg { width: 1.2rem; }
+.offers { list-style: none; margin: 1.25rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: .6rem; justify-content: center; }
+.offers button { background: var(--almirah); border: 2px solid var(--shelf); border-radius: 1.5rem; padding: .5rem 1.1rem; text-align: left; }
+.offers button:hover { background: var(--paper); }
+.resume { margin-top: 1.5rem; font-weight: 600; text-decoration: underline; text-underline-offset: .25em; }
+
+.finds { max-width: 72rem; margin: 0 auto; padding: 0 1.25rem 3rem; display: grid; gap: 1.5rem; }
+.find { display: grid; grid-template-columns: 15rem minmax(0, 1fr); width: 100%; max-width: 58rem; margin: 0 auto; text-align: left; background: var(--paper); border-radius: .3rem .9rem .9rem .3rem; overflow: hidden; }
+.find .spine { background: var(--bahi); color: var(--thread); padding: 1.25rem 1.25rem 1.25rem 2rem; position: relative; display: flex; flex-direction: column; gap: .3rem; }
+.find .spine::before { content: ""; position: absolute; left: .8rem; top: .8rem; bottom: .8rem; border-left: 3px dashed var(--thread); }
+.find strong { font-size: 1.2rem; line-height: 1.25; }
+.find .spine small { font-size: .95rem; }
+.find .inside { padding: 1.25rem 1.5rem; display: grid; gap: .75rem; align-content: space-between; }
+.find .taste { font: 400 1.125rem/1.75 var(--book); display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+.find .taste.waiting { opacity: .4; }
+.find .go { font-weight: 600; text-decoration: underline; text-underline-offset: .25em; }
+.find:hover .go { text-decoration-thickness: 3px; }
+.find a { color: inherit; font-weight: 600; display: block; padding: .4rem 0; }
+.none { justify-self: center; font-weight: 600; text-decoration: underline; text-underline-offset: .25em; min-height: 2.75rem; }
+
+.library { max-width: 64rem; margin: 0 auto; padding: 1rem 1.5rem 4rem; }
+.library h1 { font-size: 2.25rem; }
+.library > p { margin: .25rem 0 1.75rem; min-height: 1.6rem; }
+.shelfrow { display: grid; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); gap: 2rem 1.75rem; }
+.own { display: grid; gap: .4rem; justify-items: start; }
+.own .face { width: 100%; aspect-ratio: 3 / 4; background: var(--shelf); color: var(--paper); border-radius: .2rem .7rem .7rem .2rem; padding: 1.1rem 1rem 1rem 2rem; position: relative; display: flex; flex-direction: column; justify-content: space-between; text-align: left; font-weight: 600; font-size: 1.15rem; line-height: 1.3; overflow: hidden; overflow-wrap: anywhere; }
+.own .face::before { content: ""; position: absolute; left: .8rem; top: .7rem; bottom: .7rem; border-left: 3px dashed var(--thread); }
+.own .face small { font-weight: 400; font-size: .95rem; }
+.own .take { min-height: 2.5rem; text-decoration: underline; text-underline-offset: .25em; }
+.own .bring { background: none; color: var(--ink); border: 2px dashed var(--shelf); padding: 1.1rem 1rem; cursor: pointer; }
+.own .bring::before { display: none; }
+.own .bring:focus-within, .dropping .bring { background: var(--paper); }
+.own .bring input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.own .bring b { font-size: 3rem; line-height: 1; font-weight: 400; }
+
+[data-view=work] { overflow: hidden; }
+.work { --pad: clamp(1.4rem, 4vw, 3.25rem); position: relative; z-index: 2; width: min(76rem, 100% - 2 * clamp(.6rem, 5vw, 5rem)); height: calc(100dvh - 4.25rem - 5.75rem); margin: 0 auto; display: flex; flex-direction: column; }
+.tabs { display: flex; gap: .35rem; overflow-x: auto; padding: 0 1rem; scrollbar-width: none; flex: none; }
+.tab { flex: 0 1 13rem; min-width: 7.5rem; display: flex; background: var(--shelf); color: var(--paper); border-radius: .5rem .5rem 0 0; }
+.tab button { min-height: 2.5rem; }
+.tab .name { flex: 1; min-width: 0; padding: 0 .25rem 0 .9rem; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tab .shut { width: 2.25rem; font-size: 1.2rem; }
+.tab.on { background: var(--bahi); color: var(--thread); }
+.spread { position: relative; flex: 1; min-height: 0; perspective: 150rem; perspective-origin: 50% 35%; }
+.board { position: absolute; inset: -.4rem -.45rem; background: var(--bahi); border-radius: .7rem; }
+.pane { position: absolute; inset: 0; overflow: hidden; background: var(--paper); border-radius: .4rem; }
+.pane::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(90deg, transparent 46%, rgb(28 43 79 / .13) 50%, transparent 54%); }
+.pane .top-line { position: absolute; top: .9rem; left: var(--pad); right: var(--pad); display: flex; justify-content: space-between; gap: 1rem; font-size: .95rem; font-weight: 600; white-space: nowrap; }
+.pane h2 { font-size: inherit; margin: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; max-width: 44%; }
+.text { position: absolute; top: 3.1rem; bottom: 1.5rem; left: var(--pad); width: calc(100% - 2 * var(--pad)); column-count: 2; column-gap: calc(2 * var(--pad)); column-fill: auto; font: 400 var(--size)/1.75 var(--book); }
+.text p { margin: 0 0 .95em; }
+.text p.waiting { opacity: .38; font-size: .8em; line-height: 1.6; }
+.text p.scene { box-shadow: -.8rem 0 0 var(--paper), -1.05rem 0 0 var(--marker); }
+.text span { border-radius: .2em; padding: .1em .06em; margin: 0 -.06em; cursor: pointer; }
+.text span:hover { box-shadow: inset 0 -2px 0 var(--shelf); }
+.text span.now { background: var(--marker); }
+.turning { position: absolute; inset: 0; transform-style: preserve-3d; pointer-events: none; }
+.half { position: absolute; top: 0; bottom: 0; overflow: hidden; }
+.half .pane { inset: 0 auto 0 0; }
+.sheetleaf { position: absolute; top: 0; bottom: 0; transform-style: preserve-3d; }
+.sheetleaf > div { position: absolute; inset: 0; overflow: hidden; backface-visibility: hidden; background: var(--paper); border-radius: .4rem; }
+.sheetleaf > .rear { transform: rotateY(180deg); }
+.sheetleaf > div::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgb(28 43 79 / .3), transparent 60%); opacity: var(--shade, 0); }
+.sheetleaf > .cloth { background: var(--bahi); color: var(--thread); display: grid; place-items: center; padding: 3rem; text-align: center; font-size: 2rem; font-weight: 700; line-height: 1.25; }
+.sheetleaf > .cloth::before { content: ""; position: absolute; left: 1.5rem; top: 1.25rem; bottom: 1.25rem; border-left: 3px dashed var(--thread); }
+.foot { flex: none; display: flex; align-items: center; justify-content: center; gap: 1.25rem; padding-top: .75rem; min-height: 3.5rem; font-weight: 600; }
+.foot .flip { width: 2.75rem; height: 2.75rem; border-radius: 50%; border: 2px solid var(--shelf); display: grid; place-items: center; }
+.foot .flip svg { width: 1.2rem; }
+.foot .flip:disabled { opacity: .35; }
+#back svg { rotate: 180deg; }
+.done { background: var(--bahi); color: var(--thread); border-radius: 2rem; padding: .5rem 1.4rem; min-height: 2.75rem; font-weight: 600; }
+.done:disabled { background: none; color: var(--shelf); }
+
+.dock { position: fixed; z-index: 4; left: 0; right: 0; bottom: 0; padding: 0 .75rem .75rem; display: grid; justify-items: center; gap: .6rem; pointer-events: none; }
+.dock > * { pointer-events: auto; }
+.reply { margin-bottom: 3.4rem; width: min(40rem, 100%); background: var(--ink); color: var(--paper); border-radius: 1rem; padding: 1rem 3rem 1rem 1.25rem; position: relative; font-size: 1.125rem; max-height: 40dvh; overflow: auto; }
+.reply button { position: absolute; right: .4rem; top: .4rem; width: 2.5rem; height: 2.5rem; font-size: 1.4rem; }
+.bar { width: min(44rem, 100%); background: var(--paper); border: 2px solid var(--shelf); border-radius: 2.25rem; padding: .4rem; display: flex; align-items: center; gap: .4rem; }
+.bar button { min-height: 2.9rem; border-radius: 2rem; padding: 0 1rem; font-weight: 600; white-space: nowrap; }
+.bar .main { background: var(--ink); color: var(--paper); }
+.bar .talk { width: 3.4rem; height: 3.4rem; padding: 0; background: var(--bahi); color: var(--thread); display: grid; place-items: center; flex: none; }
+.bar .talk svg { width: 1.6rem; }
+[data-ear=off] .bar .talk, [data-ear=off] .kitab .cover svg { opacity: .55; }
+[data-ear=off] .bar .talk { background: var(--shelf); }
+.bar .talk { position: relative; }
+[data-ear=off] .bar .talk::after { content: ""; position: absolute; width: 2.2rem; border-top: 3px solid var(--thread); rotate: -45deg; }
+[data-mood=listening] .bar .talk { box-shadow: 0 0 0 calc(.15rem + var(--level) * .6rem) rgb(168 31 45 / .3); }
+.bar form { flex: 1; min-width: 0; }
+.bar input[type=text] { width: 100%; border: 0; background: none; outline-offset: -2px; padding: .5rem; }
+.options { width: min(44rem, 100%); background: var(--paper); border: 2px solid var(--shelf); border-radius: 1.25rem; padding: .75rem 1.25rem; display: flex; flex-wrap: wrap; gap: .5rem 1.75rem; align-items: center; }
+.options button { min-height: 2.75rem; font-weight: 600; text-decoration: underline; text-underline-offset: .25em; }
+.options label { display: flex; align-items: center; gap: .6rem; }
+
+dialog { border: 0; padding: 2rem 1.5rem 2rem 3rem; width: min(26rem, 100%); height: 100dvh; max-height: none; margin: 0 0 0 auto; background: var(--bahi); color: var(--thread); }
+dialog::before { content: ""; position: absolute; left: 1.4rem; top: 1.25rem; bottom: 1.25rem; border-left: 3px dashed var(--thread); }
+dialog::backdrop { background: rgb(28 43 79 / .45); }
+dialog h2 { margin: 0 0 .25rem; font-size: 1.75rem; }
+dialog .close { position: absolute; right: .75rem; top: .75rem; width: 2.75rem; height: 2.75rem; font-size: 1.5rem; }
+dialog ol { list-style: none; padding: 0; margin: 1.5rem 0 0; display: grid; gap: 1rem; }
+dialog li button { text-align: left; line-height: 1.35; }
+dialog li small { display: block; opacity: .85; }
+dialog :focus-visible { outline-color: var(--thread); }
+
+@media (max-width: 44rem) {
+  :root { --size: 1.1875rem; }
+  .find { grid-template-columns: minmax(0, 1fr); }
+  .bar form { display: none; }
+  .text { column-count: 1; }
+  .pane::after { background: linear-gradient(90deg, rgb(28 43 79 / .13), transparent 6%); }
+  .pane h2 { max-width: 70%; }
+  .top { gap: .6rem; padding: .75rem .9rem; }
+  .top select { max-width: 5.6rem; }
+  .top .plain, .top .shelfmark { font-size: .95rem; }
+  .foot { gap: .6rem; }
+  .bar { justify-content: space-between; }
+  .bar button { padding: 0 .8rem; }
+  .kitab { width: 10rem; height: 12.8rem; margin: .25rem 0 1.5rem; }
+}
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body data-view="home" data-mood="ready">
+<div class="light left" aria-hidden="true"></div>
+<div class="light right" aria-hidden="true"></div>
+
+<nav class="top">
+  <button class="brand" id="home" type="button">Kitabolo</button>
+  <button class="plain push" id="library" type="button"></button>
+  <select id="language" aria-label="Language"></select>
+  <button class="shelfmark" id="mine" type="button"></button>
+</nav>
+
+<main>
+  <section class="meet" id="meet">
+    <div class="cradle"><button class="kitab" id="book" type="button" aria-label="Microphone">
+      <i class="under"></i><i class="leaf" style="--n:1"></i><i class="leaf" style="--n:2"></i><i class="leaf" style="--n:3"></i><i class="leaf" style="--n:4"></i><i class="leaf" style="--n:5"></i><i class="leaf" style="--n:6"></i>
+      <i class="cover"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="micpath" d="M12 15a4 4 0 0 0 4-4V6a4 4 0 0 0-8 0v5a4 4 0 0 0 4 4Zm7-4a1 1 0 1 0-2 0 5 5 0 0 1-10 0 1 1 0 1 0-2 0 7 7 0 0 0 6 6.9V21a1 1 0 1 0 2 0v-3.1A7 7 0 0 0 19 11Z"/></svg></i>
+    </button></div>
+    <h1 id="greet"></h1>
+    <p class="status" id="status" role="status"></p>
+    <form class="field" id="form">
+      <input id="wish" autocomplete="off" maxlength="600">
+      <button aria-label="Find"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11h11.2l-4.6-4.6L12 5l7 7-7 7-1.4-1.4 4.6-4.6H4z"/></svg></button>
+    </form>
+    <ul class="offers" id="offers"></ul>
+    <button class="resume" id="resume" type="button" hidden></button>
+  </section>
+  <section class="finds" id="finds" hidden></section>
+  <section class="library" id="own" hidden>
+    <h1></h1><p role="status"></p>
+    <div class="shelfrow" id="shelfrow"></div>
+  </section>
+  <section class="work" id="work" hidden>
+    <div class="tabs" id="tabs"></div>
+    <div class="spread" id="spread">
+      <div class="board"></div>
+      <article class="pane" id="pane">
+        <div class="top-line"><h2 id="title"></h2><span id="number"></span></div>
+        <div class="text" id="text"></div>
+      </article>
+    </div>
+    <div class="foot">
+      <button class="flip" id="back" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="arrow" d="M4 11h11.2l-4.6-4.6L12 5l7 7-7 7-1.4-1.4 4.6-4.6H4z"/></svg></button>
+      <button class="done" id="done" type="button"></button>
+      <button class="flip" id="next" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#arrow"/></svg></button>
+    </div>
+  </section>
+</main>
+
+<div class="dock" id="dock" hidden>
+  <div class="reply" id="reply" role="status" hidden><span></span><button type="button" aria-label="Close">×</button></div>
+  <div class="options" id="options" hidden>
+    <button id="smaller" type="button" aria-label="Smaller text">A−</button>
+    <button id="larger" type="button" aria-label="Larger text">A+</button>
+    <button id="original" type="button">Original</button>
+    <label>Speed <input id="speed" type="range" min="0.7" max="1.3" step="0.1" value="1"></label>
+    <label><input id="lights" type="checkbox" checked> Lights</label>
+  </div>
+  <div class="bar">
+    <button class="main" id="listen" type="button"></button>
+    <form id="form2"><input type="text" id="wish2" autocomplete="off" maxlength="600"></form>
+    <button class="talk" id="talk" type="button" aria-label="Microphone"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#micpath"/></svg></button>
+    <button id="aa" type="button" aria-expanded="false" aria-label="Reading settings">Aa</button>
+  </div>
+</div>
+
+<dialog id="shelf"><button class="close" type="button" aria-label="Close">×</button><h2></h2><p id="count"></p><ol id="kept"></ol></dialog>
+
+<script>
+const $ = id => document.getElementById(id);
+const make = (tag, text = "", className = "") => Object.assign(document.createElement(tag), { textContent: text, className });
+const load = (name, other) => { try { return JSON.parse(localStorage.getItem(name)) ?? other; } catch { return other; } };
+const keep = (name, value) => localStorage.setItem(name, JSON.stringify(value));
+const MOST_TABS = 5, SCENE_LETTERS = 700, DAY = 864e5;
+const STILL = matchMedia("(prefers-reduced-motion: reduce)");
+
+const memory = Object.assign({ tabs: [], on: 0, language: "", size: 0, speed: 1, lights: true, ear: true, places: {} }, load("kitabolo", {}));
+const mine = load("kitabolo-mine", []);
+const state = { turn: 0, leaf: 0, spread: 0, spreads: 1, anchor: null, cards: [], saying: "", hush: false, reading: 0, page: null, chat: [], request: "", original: false, labels: {}, aloud: false };
+const player = new Audio();
+const remember = () => keep("kitabolo", memory);
+const t = name => state.labels[name] || "";
+const mood = name => { document.body.dataset.mood = name; if (name !== "listening") level(0); };
+const level = value => document.body.style.setProperty("--level", value.toFixed(2));
+const status = text => { $("status").textContent = text; };
+
+async function send(url, body) {
+  const reply = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const data = await reply.json().catch(() => ({ error: "The server did not answer." }));
+  if (!reply.ok) throw new Error(data.error);
+  return data;
+}
+
+function view(name) {
+  document.body.dataset.view = name;
+  $("meet").hidden = name === "work" || name === "library";
+  $("finds").hidden = name !== "cards";
+  $("offers").hidden = name === "cards";
+  $("own").hidden = name !== "library";
+  $("work").hidden = $("dock").hidden = name !== "work";
+  $("resume").hidden = name !== "home" || !memory.tabs.length;
+  if (name !== "cards") state.cards = [];
+  scrollTo(0, 0);
+}
+
+function offers(list, act) {
+  $("offers").replaceChildren(...list.map(text => {
+    const item = make("li"), button = make("button", text);
+    button.type = "button";
+    button.onclick = () => act(text);
+    item.append(button);
+    return item;
+  }));
+}
+
+function home() {
+  halt();
+  state.turn++;
+  state.chat = [];
+  mood("ready");
+  $("greet").textContent = t("greet");
+  $("wish").value = "";
+  offers([t("first"), t("second"), t("third")], text => { state.aloud = false; ask(text); });
+  view("home");
+  showEar();
+}
+
+async function dress(code) {
+  memory.language = code;
+  remember();
+  document.documentElement.lang = code;
+  state.labels = await (await fetch(`/api/labels?language=${code}`)).json();
+  $("listen").textContent = t("listen");
+  $("next").setAttribute("aria-label", t("next"));
+  $("back").setAttribute("aria-label", t("back"));
+  $("library").textContent = t("library");
+  $("resume").textContent = t("resume");
+  $("wish").placeholder = t("hint");
+  $("wish").setAttribute("aria-label", t("greet"));
+  $("wish2").placeholder = t("ask");
+  $("wish2").setAttribute("aria-label", t("ask"));
+  showMine();
+}
+
+function showMine() {
+  const days = new Set(mine.map(m => new Date(m.when).toDateString()));
+  const has = back => days.has(new Date(Date.now() - back * DAY).toDateString());
+  let run = 0;
+  for (let back = has(0) ? 0 : 1, missed = 0; missed < 2; back++) has(back) ? (run++, missed = 0) : missed++;
+  $("mine").textContent = `${t("mine")} ${mine.length || ""}`;
+  $("shelf").querySelector("h2").textContent = t("mine");
+  $("count").textContent = !mine.length ? t("empty") : `${has(0) ? t("goal") : t("togo")}${run > 1 ? ` (${run})` : ""}`;
+  $("kept").replaceChildren(...mine.slice().reverse().map(m => {
+    const item = make("li"), button = make("button", m.wish);
+    button.append(make("small", m.title));
+    button.onclick = () => { $("shelf").close(); openTab({ id: m.id, scene: m.scene, wish: m.wish, title: m.title }); };
+    item.append(button);
+    return item;
+  }));
+}
+
+async function play(text) {
+  const run = ++state.reading;
+  state.saying = text;
+  const sound = await send("/api/speak", { text, language: memory.language });
+  if (run === state.reading) await sing(sound, run);
+  return run === state.reading;
+}
+
+const nap = time => new Promise(done => setTimeout(done, time));
+async function sing(sound, run, onword = () => {}) {
+  while (state.hush && run === state.reading) await nap(80);
+  if (run !== state.reading) return;
+  mood("speaking");
+  player.src = `data:audio/wav;base64,${sound.audio}`;
+  player.playbackRate = memory.speed;
+  return new Promise((resolve, reject) => {
+    let last = -1, beat = 0;
+    const follow = () => {
+      if (run !== state.reading || player.ended) return resolve();
+      const at = Math.max(0, sound.words.findLastIndex(w => w <= player.currentTime));
+      if (at !== last) { onword(at); last = at; beat = .55 + Math.random() * .45; }
+      if (!state.hush) level(beat *= .94);
+      requestAnimationFrame(follow);
+    };
+    player.onended = resolve;
+    player.onerror = () => run === state.reading && reject(new Error("The audio could not play."));
+    player.play().then(follow, reject);
+  });
+}
+
+async function speak(text) {
+  if (!state.aloud || !text) return;
+  try { if (await play(text)) mood("ready"); } catch { mood("ready"); }
+}
+
+function halt() {
+  state.reading++;
+  player.pause();
+  document.querySelectorAll(".now").forEach(w => w.classList.remove("now"));
+  if (document.body.dataset.mood === "speaking") mood("ready");
+  $("listen").textContent = t("listen");
+}
+
+function reply(text, aloud = true) {
+  $("reply").hidden = !text;
+  $("reply").firstElementChild.textContent = text;
+  if (aloud) speak(text);
+}
+
+async function ask(text, voice = false, letBe = () => {}) {
+  text = text.trim();
+  if (!text) return;
+  if (!voice) { halt(); state.hush = false; }
+  const turn = ++state.turn, place = document.body.dataset.view, working = place === "work";
+  const chatting = place === "home" && state.chat.length && state.chat.at(-1)[1] === "";
+  const chat = chatting ? [...state.chat.slice(0, -1), [state.chat.at(-1)[0], text]] : [];
+  const request = chatting ? state.request : text;
+  mood("thinking");
+  if (working) reply(`“${text}”`, false);
+  else { $("wish").value = text; status(t("think")); }
+  const screen = {
+    open: working ? `${state.page.title}, page ${state.page.number} of ${state.page.of}` : null,
+    cards: state.cards.map(c => `${c.title}, page ${c.number}`),
+    past: memory.tabs.map(x => `${x.title}: ${x.wish}`),
+  };
+  const body = { text: request, language: memory.language, chat, voice, screen };
+  try {
+    const found = await send("/api/ask", body);
+    if (turn !== state.turn) return;
+    const { kind, item } = found.intent;
+    if (found.act !== "do") {
+      if (working) reply("", false); else { $("wish").value = ""; showEar(); }
+      return letBe();
+    }
+    halt();
+    state.hush = false;
+    mood("ready");
+    if (found.question || found.cards) Object.assign(state, { request, chat });
+    if (found.question) return talkMore(found);
+    if (found.cards) return await cards(found, turn);
+    if (working) reply("", false);
+    const act = {
+      next: () => turnBy(1), back: () => turnBy(-1), stop: halt, read: listen, home, other: home,
+      slower: () => speed(memory.speed - .2), faster: () => speed(memory.speed + .2),
+      past: () => memory.tabs.length && pickTab(Math.min(Math.max(item, 1), memory.tabs.length) - 1),
+      library: () => showLibrary(),
+      pick: () => item && openCard(state.cards[item - 1]), own: () => found.book && openOwn(found.book),
+      question: () => question(text),
+    }[kind];
+    return act?.();
+  } catch (error) {
+    if (turn !== state.turn) return;
+    halt();
+    state.hush = false;
+    mood("ready");
+    trouble(error);
+  }
+}
+const trouble = error => document.body.dataset.view === "work" ? reply(error.message, false) : status(error.message);
+
+async function talkMore(found) {
+  state.chat.push([found.question, ""]);
+  view("home");
+  $("resume").hidden = true;
+  $("greet").textContent = found.question;
+  $("wish").value = "";
+  status("");
+  offers(found.answers, ask);
+  speak(found.question);
+}
+
+async function cards(found, turn) {
+  const { missing } = found;
+  const list = found.cards;
+  let line = found.exact ? t("found") : t("near");
+  if (!list.length && !missing) {
+    view("home");
+    $("greet").textContent = t("greet");
+    $("wish").value = state.request;
+    state.chat = [];
+    status(t("none"));
+    offers([t("first"), t("second"), t("third")], ask);
+    return speak(t("none"));
+  }
+  if (!list.length && missing.add) return bringBook(found, turn);
+  if (!list.length) line = t("elsewhere");
+  return showCards(list, line, missing, true, found);
+}
+
+async function bringBook(found, turn) {
+  const { missing } = found;
+  await showCards([], t("getting"), missing);
+  mood("thinking");
+  speak(t("getting"));
+  const more = await send("/api/bring", { id: missing.add, text: state.request, language: memory.language, wanted: found.intent.kind, plan: found.plan }).catch(() => null);
+  if (turn !== state.turn) return;
+  mood("ready");
+  if (!more) return showCards([], t("elsewhere"), { ...missing, add: null }, true);
+  if (!more.cards.length) return cards({ cards: [], missing: null }, turn);
+  return showCards(more.cards, more.exact ? t("found") : t("near"), null, true);
+}
+
+function openCard(card) {
+  return openTab({ id: card.id, scene: card.scene, wish: state.request, title: card.title });
+}
+
+async function showCards(list, line, missing, aloud, found) {
+  const turn = state.turn;
+  $("greet").textContent = line;
+  $("wish").value = state.request;
+  status("");
+  const books = list.map(card => {
+    const button = make("button", "", "find"), spine = make("span", "", "spine"), inside = make("span", "", "inside");
+    const words = card.parts.flat().join(" ").split(" ").length;
+    spine.append(make("strong", card.title), make("small", card.author), make("small", `${card.number} / ${card.of}, ${Math.max(1, Math.round(words / 200))} min`));
+    const before = card.parts.slice(0, card.part).flat().length;
+    const taste = make("span", card.parts.flat()[card.scene], "taste waiting");
+    if (card.why) inside.append(make("span", card.why));
+    inside.append(taste, make("span", t("open"), "go"));
+    button.append(spine, inside);
+    button.onclick = () => openCard(card);
+    fetch(`/api/page/${card.id}/part/${card.part}?language=${memory.language}`).then(r => r.ok ? r.json() : Promise.reject()).then(lines => {
+      taste.textContent = lines[card.scene - before];
+      taste.classList.remove("waiting");
+    }).catch(() => taste.classList.remove("waiting"));
+    return button;
+  });
+  if (missing) {
+    const box = make("div", "", "find"), spine = make("span", "", "spine"), inside = make("div", "", "inside");
+    spine.append(make("strong", missing.title), make("small", missing.author));
+    if (missing.add && list.length) inside.append(Object.assign(make("button", t("open"), "go"), { onclick: () => bringBook(found, ++state.turn) }));
+    else if (missing.add) inside.append(make("span", t("getting")));
+    else {
+      const name = encodeURIComponent(`${missing.title} ${missing.author}`);
+      inside.append(make("span", t("elsewhere")));
+      for (const [site, url] of [["Open Library", "https://openlibrary.org/search?q="], ["Google Books", "https://www.google.com/search?udm=36&q="]])
+        inside.append(Object.assign(make("a", site), { href: url + name, target: "_blank", rel: "noreferrer" }));
+    }
+    box.append(spine, inside);
+    books.push(box);
+  }
+  if (list.length || !missing?.add) books.push(Object.assign(make("button", t("other"), "none"), { onclick: () => { home(); $("wish").value = state.request; $("wish").focus(); } }));
+  $("finds").replaceChildren(...books);
+  view("cards");
+  state.cards = list;
+  if (aloud && turn === state.turn) speak(line);
+}
+
+function openTab(tab) {
+  const have = memory.tabs.findIndex(x => x.id === tab.id);
+  if (have < 0) {
+    if (memory.tabs.length === MOST_TABS) memory.tabs.shift();
+    memory.tabs.push({ ...tab, at: 0 });
+  }
+  return pickTab(have < 0 ? memory.tabs.length - 1 : have);
+}
+
+function pickTab(n) {
+  memory.on = n;
+  remember();
+  return showPage("open");
+}
+
+function shutTab(n) {
+  memory.tabs.splice(n, 1);
+  if (memory.on >= n && memory.on > 0) memory.on--;
+  remember();
+  memory.tabs.length ? showPage("open") : home();
+}
+
+function drawTabs() {
+  $("tabs").replaceChildren(...memory.tabs.map((tab, n) => {
+    const box = make("div", "", n === memory.on ? "tab on" : "tab");
+    const name = make("button", tab.wish, "name"), shut = make("button", "×", "shut");
+    name.title = tab.title;
+    if (n === memory.on) name.setAttribute("aria-current", "true");
+    shut.setAttribute("aria-label", `Close ${tab.wish}`);
+    name.onclick = () => pickTab(n);
+    shut.onclick = () => shutTab(n);
+    box.append(name, shut);
+    return box;
+  }));
+  $("tabs").children[memory.on]?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
+function fill(p, line) {
+  p.classList.remove("waiting");
+  p.replaceChildren(...line.split(/\s+/).filter(Boolean).flatMap(w => [make("span", w), " "]));
+}
+
+const across = () => $("pane").clientWidth;
+const spreadOf = el => state.spread + Math.floor((el.getBoundingClientRect().left - $("pane").getBoundingClientRect().left + 2) / across());
+const inSight = el => el.getClientRects().length > 0 && spreadOf(el) === state.spread;
+
+function layout(to = state.spread) {
+  const text = $("text"), columns = innerWidth < 704 ? 1 : 2;
+  const gap = parseFloat(getComputedStyle(text).columnGap);
+  state.spreads = Math.max(1, Math.ceil(Math.round((text.scrollWidth + gap) / (across() / columns)) / columns));
+  state.spread = Math.min(Math.max(to, 0), state.spreads - 1);
+  text.style.transform = `translateX(${-state.spread * across()}px)`;
+  const { number, of } = state.page;
+  $("back").disabled = number === 1 && state.spread === 0;
+  $("next").disabled = number === of && state.spread === state.spreads - 1;
+}
+
+function settle() {
+  const { anchor } = state;
+  if (anchor === "end") layout(1e6);
+  else if (anchor?.isConnected) { layout(); layout(spreadOf(anchor.querySelector("span") || anchor)); }
+  else layout();
+}
+
+function notePlace() {
+  const tab = memory.tabs[memory.on], paras = [...$("text").children];
+  const seen = paras.findIndex(p => [...p.children].some(inSight) || (!p.children.length && inSight(p)));
+  tab.place = Math.max(0, seen);
+  memory.places[state.page.id - state.page.number + 1] = { id: tab.id, place: tab.place };
+  remember();
+}
+
+function picture() {
+  const copy = $("pane").cloneNode(true);
+  copy.querySelectorAll("[id]").forEach(e => e.removeAttribute("id"));
+  copy.removeAttribute("id");
+  copy.style.width = `${across()}px`;
+  return copy;
+}
+
+function half(side, copy, className = "half") {
+  const box = make("div", "", className), wide = innerWidth < 704;
+  if (className === "half") Object.assign(box.style, { left: side === "right" ? "50%" : 0, width: wide ? "100%" : "50%" });
+  if (copy) { if (!wide && side === "right") copy.style.left = `${-across() / 2}px`; box.append(copy); }
+  return box;
+}
+
+function settleLeaf() {
+  state.motion?.forEach(m => m.finish());
+  state.motion = null;
+  document.querySelectorAll(".turning").forEach(e => e.remove());
+  $("pane").style.clipPath = "";
+}
+
+function turnLeaf(way, change) {
+  settleLeaf();
+  if (STILL.matches) return change();
+  const single = innerWidth < 704, opening = way === "open", forward = way !== -1;
+  const before = opening ? null : [picture(), picture()];
+  change();
+  const box = make("div", "", "turning"), leaf = make("div", "", "sheetleaf");
+  box.setAttribute("aria-hidden", "true");
+  box.inert = true;
+  let front, rear, from = 0, to = forward ? -180 : 180, origin = forward ? "0 50%" : "100% 50%";
+  if (opening) {
+    front = make("div", memory.tabs[memory.on].title, "cloth");
+    rear = single ? make("div", "", "cloth rear") : half("left", picture(), "rear");
+    if (!single) $("pane").style.clipPath = "inset(0 0 0 50%)";
+  } else if (single) {
+    [front, rear] = [half("", forward ? before[0] : picture(), "front"), make("div", "", "rear")];
+    if (!forward) { box.append(half("", before[0])); [from, to, origin] = [-180, 0, "0 50%"]; }
+  } else {
+    box.append(half(forward ? "left" : "right", before[1]));
+    front = half(forward ? "right" : "left", before[0], "front");
+    rear = half(forward ? "left" : "right", picture(), "rear");
+  }
+  leaf.append(front, rear);
+  Object.assign(leaf.style, { left: single || !forward ? 0 : "50%", width: single ? "100%" : "50%", transformOrigin: origin });
+  box.append(leaf);
+  $("spread").append(box);
+  const timing = { duration: opening ? 1100 : 800, easing: "cubic-bezier(.45, .05, .35, 1)", fill: "forwards" };
+  const swing = leaf.animate([{ transform: `rotateY(${from}deg)` }, { transform: `rotateY(${to}deg)` }], timing);
+  const motion = state.motion = [swing];
+  if (opening && !single) motion.push($("spread").animate([{ translate: "-25% 0" }, { translate: "0 0" }], timing));
+  for (const face of [front, rear]) motion.push(face.animate([{ filter: "brightness(1)" }, { filter: "brightness(.82)" }, { filter: "brightness(1)" }], timing));
+  swing.finished.then(() => state.motion === motion && settleLeaf()).catch(() => {});
+}
+
+function turnBy(way) {
+  const to = state.spread + way;
+  if (to >= 0 && to < state.spreads) {
+    state.anchor = null;
+    turnLeaf(way, () => layout(to));
+    notePlace();
+    ahead();
+    return;
+  }
+  const tab = memory.tabs[memory.on], number = state.page.number + way;
+  if (number < 1 || number > state.page.of) return;
+  Object.assign(tab, { id: tab.id + way, scene: null, at: 0, place: way < 0 ? "end" : 0 });
+  remember();
+  return showPage(way);
+}
+
+function ahead() {
+  if (state.spread < state.spreads - 1 || state.page.number === state.page.of) return;
+  const id = state.page.id + 1;
+  if (state.ahead === id) return;
+  state.ahead = id;
+  fetch(`/api/page/${id}/translate?language=${shown()}`).then(r => r.text()).catch(() => { state.ahead = 0; });
+}
+const shown = () => state.original ? state.page.language : memory.language;
+
+async function showPage(way) {
+  halt();
+  state.turn++;
+  const visit = ++state.leaf, tab = memory.tabs[memory.on];
+  mood("ready");
+  reply("");
+  try {
+    const got = await fetch(`/api/page/${tab.id}`);
+    if (!got.ok) throw new Error("This page could not be opened.");
+    const page = await got.json();
+    if (visit !== state.leaf) return;
+    const paras = page.parts.map(part => part.map(line => make("p", line, "waiting")));
+    const flat = paras.flat();
+    if (tab.scene != null) flat[tab.scene]?.classList.add("scene");
+    view("work");
+    turnLeaf(way, () => {
+      state.page = page;
+      $("title").textContent = page.title;
+      $("number").textContent = `${page.number} / ${page.of}`;
+      $("text").lang = shown();
+      $("text").replaceChildren(...flat);
+      state.anchor = tab.place === "end" ? "end" : flat[tab.place ?? tab.scene ?? 0];
+      state.spread = 0;
+      settle();
+      showDone();
+      drawTabs();
+    });
+    const stream = await fetch(`/api/page/${page.id}/translate?language=${shown()}`);
+    const reader = stream.body.pipeThrough(new TextDecoderStream()).getReader();
+    for (let rest = ""; ;) {
+      const { value, done } = await reader.read();
+      if (done || visit !== state.leaf) break;
+      const lines = (rest + value).split("\n");
+      rest = lines.pop();
+      for (const raw of lines) {
+        const part = JSON.parse(raw);
+        if (part.error) { reply(`Part of this page is not translated yet. ${part.error}`, false); continue; }
+        part.lines.forEach((line, i) => fill(paras[part.part][i], line));
+      }
+      settle();
+    }
+    if (visit !== state.leaf) return;
+    notePlace();
+    ahead();
+  } catch (error) { if (visit === state.leaf) trouble(error); }
+}
+
+function sentences() {
+  const out = [];
+  for (const p of $("text").children) {
+    if (p.classList.contains("waiting")) continue;
+    let words = [], size = 0;
+    const push = () => { if (words.length) out.push(words); words = []; size = 0; };
+    for (const span of p.children) {
+      words.push(span);
+      size += span.textContent.length + 1;
+      if ((/[।.!?॥]["'”’)]*$/.test(span.textContent) && size > 35) || (/[,;:]$/.test(span.textContent) && size > 80) || size > 150) push();
+    }
+    push();
+  }
+  return out;
+}
+
+function startLine(lines, tab) {
+  if (tab.at && tab.at < lines.length && lines[tab.at].some(inSight)) return tab.at;
+  const scene = lines.findIndex(l => l[0].parentNode.classList.contains("scene"));
+  if (scene >= 0 && lines[scene].some(inSight)) return scene;
+  return Math.max(0, lines.findIndex(l => inSight(l[0])));
+}
+
+async function listen() {
+  if ($("listen").textContent === t("pause")) return halt();
+  halt();
+  reply("");
+  if (state.ended === state.page.id && state.page.number < state.page.of) {
+    state.spread = state.spreads - 1;
+    await turnBy(1);
+  }
+  const tab = memory.tabs[memory.on], lines = sentences(), language = shown();
+  if (!lines.length) return reply(t("think"), false);
+  let at = startLine(lines, tab);
+  const run = ++state.reading;
+  $("listen").textContent = t("pause");
+  const fetchLine = n => {
+    if (!lines[n]) return null;
+    const sound = send("/api/speak", { text: lines[n].map(w => w.textContent).join(" "), language });
+    sound.catch(() => {});
+    return sound;
+  };
+  try {
+    let ready = fetchLine(at), letters = 0;
+    while (at < lines.length && letters < SCENE_LETTERS) {
+      const line = lines[at], sound = await ready;
+      state.saying = line.map(w => w.textContent).join(" ");
+      if (run !== state.reading) return;
+      letters += line.map(w => w.textContent).join(" ").length;
+      ready = letters < SCENE_LETTERS ? fetchLine(at + 1) : null;
+      await sing(sound, run, n => {
+        document.querySelectorAll(".now").forEach(w => w.classList.remove("now"));
+        const word = line[n];
+        if (!word) return;
+        word.classList.add("now");
+        const to = spreadOf(word);
+        if (to !== state.spread) { state.anchor = null; turnLeaf(to > state.spread ? 1 : -1, () => layout(to)); ahead(); }
+      });
+      if (run !== state.reading) return;
+      tab.at = ++at;
+      remember();
+    }
+    halt();
+    finish(true);
+    notePlace();
+    state.ended = at >= lines.length ? state.page.id : 0;
+    $("listen").textContent = t("more");
+  } catch (error) {
+    if (run !== state.reading) return;
+    halt();
+    reply(error.message, false);
+  }
+}
+
+function showDone() {
+  const have = mine.some(m => m.id === state.page.id);
+  $("done").disabled = have;
+  $("done").textContent = have ? `✓ ${t("mine")}` : t("done");
+}
+
+function finish(quiet) {
+  const tab = memory.tabs[memory.on];
+  if (mine.some(m => m.id === tab.id)) return;
+  mine.push({ id: tab.id, scene: tab.scene, wish: tab.wish, title: tab.title, when: Date.now() });
+  keep("kitabolo-mine", mine);
+  showMine();
+  showDone();
+  if (!quiet) reply(t("goal"), false);
+}
+
+async function question(text, sentence) {
+  const turn = state.turn;
+  mood("thinking");
+  try {
+    const got = await send("/api/answer", { page: state.page.id, text, sentence, language: memory.language });
+    if (turn !== state.turn) return;
+    mood("ready");
+    reply(sentence ? `${text}: ${got.text}` : got.text, !sentence);
+  } catch (error) { mood("ready"); reply(error.message, false); }
+}
+
+function speed(value) {
+  memory.speed = Math.min(1.3, Math.max(.7, value));
+  player.playbackRate = memory.speed;
+  $("speed").value = memory.speed;
+  remember();
+}
+
+const ear = { floor: .004, before: [], sound: [], loud: 0, voiced: 0, quiet: 0, talking: false };
+const TAP = `registerProcessor("tap", class extends AudioWorkletProcessor {
+  constructor() { super(); this.box = new Float32Array(1024); this.at = 0; }
+  process([[channel]]) {
+    if (channel) for (const v of channel) { this.box[this.at++] = v; if (this.at === 1024) { this.port.postMessage(this.box.slice()); this.at = 0; } }
+    return true;
+  }
+})`;
+
+function showEar() {
+  const on = memory.ear && !!ear.stream, awake = on && ear.context.state === "running";
+  document.body.dataset.ear = on ? "on" : "off";
+  for (const id of ["book", "talk"]) $(id).setAttribute("aria-pressed", on);
+  if (document.body.dataset.view === "home") status(ear.refused ? "Allow the microphone in your browser, or type instead." : awake ? t("hearing") : on ? t("wake") : t("muted"));
+}
+
+async function earOn() {
+  if (ear.stream || ear.starting || !memory.ear || document.hidden) return;
+  ear.starting = true;
+  try {
+    ear.refused = false;
+    ear.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    const context = ear.context = new AudioContext();
+    context.onstatechange = showEar;
+    const file = URL.createObjectURL(new Blob([TAP], { type: "text/javascript" }));
+    await context.audioWorklet.addModule(file);
+    URL.revokeObjectURL(file);
+    const tap = new AudioWorkletNode(context, "tap"), mute = new GainNode(context, { gain: 0 });
+    context.createMediaStreamSource(ear.stream).connect(tap).connect(mute).connect(context.destination);
+    tap.port.onmessage = e => hearing(e.data, 1024 / context.sampleRate * 1000);
+  } catch { earOff(); ear.refused = true; }
+  ear.starting = false;
+  showEar();
+}
+
+function earOff() {
+  ear.stream?.getTracks().forEach(track => track.stop());
+  ear.context?.close();
+  Object.assign(ear, { stream: null, context: null, talking: false, before: [], sound: [], loud: 0 });
+  letGo();
+  showEar();
+}
+
+function letGo() {
+  if (!state.hush) return;
+  state.hush = false;
+  if (ear.held) player.play().catch(() => {});
+  mood(ear.held ? "speaking" : ear.mood === "listening" ? "ready" : ear.mood);
+}
+
+function hearing(chunk, time) {
+  let power = 0;
+  for (const v of chunk) power += v * v;
+  const loud = Math.sqrt(power / chunk.length);
+  const playing = !player.paused && !player.ended;
+  const bar = Math.max(.009, ear.floor * 3.2) * (playing ? 2 : 1);
+  if (!ear.talking) {
+    ear.before.push(chunk);
+    if (ear.before.length * time > 550) ear.before.shift();
+    if (!playing) ear.floor += (loud - ear.floor) * (loud < ear.floor ? .2 : .008);
+    ear.loud = loud > bar ? ear.loud + time : Math.max(0, ear.loud - time);
+    if (ear.loud < (playing ? 260 : 150)) return;
+    Object.assign(ear, { talking: true, sound: ear.before, before: [], voiced: ear.loud, quiet: 0, loud: 0, held: playing, mood: document.body.dataset.mood });
+    state.hush = true;
+    if (playing) player.pause();
+    mood("listening");
+    return;
+  }
+  ear.sound.push(chunk);
+  level(Math.min(1, loud * 7));
+  if (loud > bar * .6) { ear.voiced += time; ear.quiet = 0; } else ear.quiet += time;
+  if (ear.quiet < 1000 && ear.sound.length * time < 28000) return;
+  const { sound, voiced } = ear;
+  Object.assign(ear, { talking: false, sound: [], before: sound.slice(-8) });
+  voiced < 320 ? letGo() : understand(sound, ear.context.sampleRate);
+}
+
+function wav(chunks, rate) {
+  const step = rate / 16000, whole = new Float32Array(chunks.length * 1024);
+  chunks.forEach((c, i) => whole.set(c, i * 1024));
+  const count = Math.floor(whole.length / step), view = new DataView(new ArrayBuffer(44 + count * 2));
+  const word = (at, text) => [...text].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
+  word(0, "RIFF"); view.setUint32(4, 36 + count * 2, true); word(8, "WAVEfmt ");
+  view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+  view.setUint32(24, 16000, true); view.setUint32(28, 32000, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+  word(36, "data"); view.setUint32(40, count * 2, true);
+  for (let i = 0; i < count; i++) {
+    const from = Math.floor(i * step), to = Math.max(from + 1, Math.floor((i + 1) * step));
+    let sum = 0;
+    for (let k = from; k < to; k++) sum += whole[k];
+    view.setInt16(44 + i * 2, Math.max(-1, Math.min(1, sum / (to - from))) * 32767, true);
+  }
+  return view.buffer;
+}
+
+function readingAlong(text) {
+  const words = x => x.toLowerCase().match(/[\p{L}\p{M}]+/gu) || [];
+  const said = words(text), echo = new Set(words(state.saying));
+  const share = set => said.filter(w => set.has(w)).length / said.length;
+  if (ear.held && said.length > 1 && share(echo) > .75) return true;
+  return document.body.dataset.view === "work" && said.length > 3 && share(new Set(words($("text").textContent))) > .75;
+}
+
+async function understand(chunks, rate) {
+  mood("thinking");
+  const heardAt = ear.hearings = (ear.hearings || 0) + 1;
+  try {
+    const got = await fetch("/api/hear", { method: "POST", headers: { "content-type": "audio/wav" }, body: wav(chunks, rate) });
+    const heard = await got.json();
+    if (!got.ok) throw new Error(heard.error);
+    if (heardAt !== ear.hearings || ear.talking) return;
+    if (!heard.text || readingAlong(heard.text)) return letGo();
+    state.aloud = true;
+    await ask(heard.text, true, letGo);
+  } catch (error) { letGo(); trouble(error); }
+}
+
+function toggleEar() {
+  if (ear.context?.state === "suspended") return ear.context.resume();
+  memory.ear = !ear.stream;
+  remember();
+  memory.ear ? earOn() : earOff();
+}
+
+const ownSay = text => { $("own").querySelector("p").textContent = text; };
+async function showLibrary(note) {
+  halt();
+  state.turn++;
+  state.leaf++;
+  mood("ready");
+  view("library");
+  $("own").querySelector("h1").textContent = t("library");
+  ownSay(note || t("bare"));
+  const tile = make("div", "", "own"), face = make("label", "", "face bring"), input = make("input");
+  Object.assign(input, { type: "file", accept: ".epub,.pdf,.txt", multiple: true });
+  input.onchange = () => bring([...input.files]);
+  face.append(make("b", "+"), make("span", t("upload")), make("small", t("kinds")), input);
+  tile.append(face);
+  $("shelfrow").replaceChildren(tile);
+  try {
+    const books = await (await fetch("/api/library")).json();
+    $("shelfrow").replaceChildren(tile, ...books.reverse().map(book => {
+      const box = make("div", "", "own"), open = make("button", "", "face"), take = make("button", t("remove"), "take");
+      const place = memory.places[book.first];
+      open.append(make("span", book.title), make("small", [book.author, `${place ? place.id - book.first + 1 : 1} / ${book.pages}`].filter(Boolean).join(", ")));
+      open.onclick = () => openOwn(book);
+      take.setAttribute("aria-label", `${t("remove")}: ${book.title}`);
+      take.onclick = async () => {
+        if (!take.dataset.sure) { take.dataset.sure = 1; take.textContent = t("sure"); return; }
+        const gone = await fetch(`/api/library/${book.book}`, { method: "DELETE" });
+        if (!gone.ok) return ownSay("This book could not be removed. Try again.");
+        memory.tabs = memory.tabs.filter(x => x.id < book.first || x.id >= book.first + book.pages);
+        memory.on = Math.max(0, Math.min(memory.on, memory.tabs.length - 1));
+        delete memory.places[book.first];
+        remember();
+        showLibrary();
+      };
+      box.append(open, take);
+      return box;
+    }));
+  } catch { ownSay("Your library could not be loaded. Try again."); }
+}
+
+async function bring(files) {
+  let note = "";
+  for (const file of files) {
+    ownSay(`${t("adding")}: ${file.name}`);
+    mood("thinking");
+    try {
+      if (file.size > 30 * 2 ** 20) throw new Error("This file is larger than 30 MB.");
+      const got = await fetch(`/api/library?name=${encodeURIComponent(file.name)}`, { method: "POST", body: file });
+      const book = await got.json().catch(() => ({ error: "The server did not answer." }));
+      if (!got.ok) throw new Error(book.error);
+      note = `✓ ${book.title}`;
+    } catch (error) { note = `${file.name}: ${error.message}`; }
+  }
+  showLibrary(note);
+}
+
+function openOwn(book) {
+  const last = memory.places[book.first];
+  return openTab({ id: last?.id ?? book.id, scene: null, place: last ? last.place : book.scene, wish: book.title, title: book.title });
+}
+
+$("book").onclick = $("talk").onclick = toggleEar;
+$("library").onclick = () => showLibrary();
+document.addEventListener("visibilitychange", () => document.hidden ? earOff() : earOn());
+for (const kind of ["pointerdown", "keydown"]) document.addEventListener(kind, e => { if (ear.context?.state === "suspended" && !e.target.closest?.("#book, #talk")) ear.context.resume(); }, true);
+document.ondragover = e => { e.preventDefault(); if (document.body.dataset.view === "library") document.body.classList.add("dropping"); };
+document.ondragleave = () => document.body.classList.remove("dropping");
+document.ondrop = e => { e.preventDefault(); document.body.classList.remove("dropping"); if (e.dataTransfer.files.length) showLibrary().then(() => bring([...e.dataTransfer.files])); };
+document.addEventListener("keydown", e => {
+  if (document.body.dataset.view !== "work" || e.target.matches("input") || $("shelf").open) return;
+  if (e.key === "ArrowRight" && !$("next").disabled) byHand(1);
+  if (e.key === "ArrowLeft" && !$("back").disabled) byHand(-1);
+});
+let grip;
+$("spread").onpointerdown = e => { grip = e.pointerType === "mouse" ? null : [e.clientX, e.clientY]; };
+$("spread").onpointerup = e => {
+  if (!grip) return;
+  const [x, y] = [e.clientX - grip[0], e.clientY - grip[1]];
+  if (Math.abs(x) > 50 && Math.abs(x) > 2 * Math.abs(y) && !$(x < 0 ? "next" : "back").disabled) byHand(x < 0 ? 1 : -1);
+};
+addEventListener("resize", () => { if (document.body.dataset.view === "work" && state.page) { settleLeaf(); state.anchor ||= $("text").children[memory.tabs[memory.on].place]; settle(); } });
+$("form").onsubmit = e => { e.preventDefault(); state.aloud = false; ask($("wish").value); };
+$("form2").onsubmit = e => { e.preventDefault(); state.aloud = false; ask($("wish2").value); $("wish2").value = ""; };
+$("home").onclick = home;
+$("resume").onclick = () => pickTab(memory.on);
+$("listen").onclick = listen;
+function byHand(way) { halt(); reply("", false); turnBy(way); }
+$("next").onclick = () => byHand(1);
+$("back").onclick = () => byHand(-1);
+$("done").onclick = () => finish(false);
+$("text").onclick = e => {
+  if (e.target.tagName !== "SPAN") return;
+  halt();
+  const word = e.target.textContent.replace(/^[^\p{L}\p{M}]+|[^\p{L}\p{M}]+$/gu, "");
+  const line = sentences().find(l => l.includes(e.target)) || [...e.target.parentNode.children];
+  if (word) question(word, line.map(w => w.textContent).join(" "));
+};
+$("reply").querySelector("button").onclick = () => { halt(); reply(""); };
+$("aa").onclick = () => { const open = $("options").hidden; $("options").hidden = !open; $("aa").setAttribute("aria-expanded", open); };
+const size = by => {
+  if (state.page && by) state.anchor = $("text").children[memory.tabs[memory.on].place] || null;
+  memory.size = Math.min(6, Math.max(-3, memory.size + by)); document.body.style.setProperty("--size", `${(innerWidth < 704 ? 1.1875 : 1.3125) + memory.size * .125}rem`);
+  remember();
+  if (state.page && by) settle();
+};
+$("smaller").onclick = () => size(-1);
+$("larger").onclick = () => size(1);
+$("original").onclick = () => { state.original = !state.original; $("original").textContent = state.original ? $("language").selectedOptions[0].textContent : "Original"; memory.tabs[memory.on].at = 0; showPage("open"); };
+$("speed").oninput = () => speed(+$("speed").value);
+$("lights").onchange = () => { memory.lights = $("lights").checked; document.body.dataset.lights = memory.lights ? "on" : "off"; remember(); };
+$("mine").onclick = () => $("shelf").showModal();
+$("shelf").querySelector(".close").onclick = () => $("shelf").close();
+$("language").onchange = async () => {
+  const place = document.body.dataset.view;
+  halt();
+  memory.tabs.forEach(tab => { tab.at = 0; });
+  try { await dress($("language").value); } catch { return trouble(new Error("This language could not be loaded. Try again.")); }
+  place === "work" ? showPage("open") : place === "library" ? showLibrary() : home();
+};
+
+(async () => {
+  const info = await (await fetch("/api/info")).json();
+  $("language").append(...info.languages.map(([code, name]) => Object.assign(make("option", name), { value: code })));
+  const wanted = memory.language || info.languages.find(l => l[0].slice(0, 2) === navigator.language.slice(0, 2) && l[0] !== "en-IN")?.[0] || "hi-IN";
+  $("language").value = wanted;
+  size(0);
+  $("speed").value = memory.speed;
+  $("lights").checked = memory.lights;
+  document.body.dataset.lights = memory.lights ? "on" : "off";
+  await dress(wanted);
+  home();
+  earOn();
+})();
+</script>
+</body>
+</html>

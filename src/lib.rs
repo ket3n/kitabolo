@@ -1,7 +1,11 @@
 pub mod bench;
 pub mod catalogue;
+pub mod finder;
 pub mod import;
 pub mod index;
+pub mod intent;
 pub mod library;
+pub mod sarvam;
+pub mod server;
 pub mod setup;
 pub mod shelf;

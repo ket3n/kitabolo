@@ -1,0 +1,297 @@
+{
+ "screens": {
+  "first": {},
+  "return": {
+   "past": [
+    "Alice's Adventures in Wonderland, today",
+    "Treasure Island, yesterday",
+    "Dracula, 3 days ago"
+   ]
+  },
+  "reading": {
+   "open": "Alice's Adventures in Wonderland, page 26 of 55",
+   "past": [
+    "Alice's Adventures in Wonderland, open now",
+    "Treasure Island, open in another tab",
+    "Dracula, 3 days ago"
+   ]
+  },
+  "cards": {
+   "cards": [
+    "Alice's Adventures in Wonderland, page 27",
+    "Peter Pan, page 4",
+    "Dracula, page 30"
+   ]
+  },
+  "confirm": {
+   "open": "Treasure Island, page 40 of 138",
+   "past": [
+    "Treasure Island, open now"
+   ],
+   "confirming": "Close this book?"
+  }
+ },
+ "phrases": [
+  {
+   "say": "Kitab ka agla page palat do.",
+   "screen": "reading",
+   "want": "next"
+  },
+  {
+   "say": "पुस्तकाचं पुढचं पान उलट.",
+   "screen": "reading",
+   "want": "next"
+  },
+  {
+   "say": "புக்க அடுத்த பேஜுக்கு திருப்புங்க",
+   "screen": "reading",
+   "want": "next"
+  },
+  {
+   "say": "एक पन्ना पीछे कर दो।",
+   "screen": "reading",
+   "want": "back"
+  },
+  {
+   "say": "ஒரு பக்கம் பின்னாடி போங்க.",
+   "screen": "reading",
+   "want": "back"
+  },
+  {
+   "say": "এক পাতা উল্টো দিক।",
+   "screen": "reading",
+   "want": "back"
+  },
+  {
+   "say": "मोठ्याने वाचायचं थांबव जरा.",
+   "screen": "reading",
+   "want": "stop"
+  },
+  {
+   "say": "জো জোরে পড়ছিস, একটু থাম।",
+   "screen": "reading",
+   "want": "stop"
+  },
+  {
+   "say": "బిగ్గరగా చదవడం ఆపేయ్.",
+   "screen": "reading",
+   "want": "stop"
+  },
+  {
+   "say": "இந்த பேஜ்ல இருக்கறத எனக்குப் படிச்சுக் காட்டுங்க.",
+   "screen": "reading",
+   "want": "read"
+  },
+  {
+   "say": "ఈ పేజీని కొంచెం గట్టిగా చదివి వినిపించు.",
+   "screen": "reading",
+   "want": "read"
+  },
+  {
+   "say": "Is page ko zara padh ke sunao mujhe.",
+   "screen": "reading",
+   "want": "read"
+  },
+  {
+   "say": "একটু আস্তে পড়ো তো।",
+   "screen": "reading",
+   "want": "slower"
+  },
+  {
+   "say": "Thoda dheere padho na.",
+   "screen": "reading",
+   "want": "slower"
+  },
+  {
+   "say": "ज़रा धीरे-धीरे पढ़ो।",
+   "screen": "reading",
+   "want": "slower"
+  },
+  {
+   "say": "గట్టిగా చదువు",
+   "screen": "reading",
+   "want": "louder"
+  },
+  {
+   "say": "ज़रा ज़ोर से पढ़ो।",
+   "screen": "reading",
+   "want": "louder"
+  },
+  {
+   "say": "आवाज वाढवून वाच ना.",
+   "screen": "reading",
+   "want": "louder"
+  },
+  {
+   "say": "Is page pe likha ek mushkil word thoda samjha do na.",
+   "screen": "reading",
+   "want": "question"
+  },
+  {
+   "say": "या पानावरील एक कठीण शब्द थोडा सोप्या भाषेत सांगशील का?",
+   "screen": "reading",
+   "want": "question"
+  },
+  {
+   "say": "இந்த பேஜ்ல இருக்குற ஒரு கஷ்டமான வார்த்தைக்கு அர்த்தம் சொல்லுங்க.",
+   "screen": "reading",
+   "want": "question"
+  },
+  {
+   "say": "ये किताब बंद कर दो।",
+   "screen": "reading",
+   "want": "close"
+  },
+  {
+   "say": "இந்தப் புத்தகத்தை மூடுங்க.",
+   "screen": "reading",
+   "want": "close"
+  },
+  {
+   "say": "বইটা বন্ধ করো।",
+   "screen": "reading",
+   "want": "close"
+  },
+  {
+   "say": "तू चुकीचं केलंस, ते परत घे.",
+   "screen": "reading",
+   "want": "undo"
+  },
+  {
+   "say": "তুমি ভুল কাজ করেছ, কথাটা ফিরিয়ে নাও।",
+   "screen": "reading",
+   "want": "undo"
+  },
+  {
+   "say": "తప్పు చేశావ్, వెనక్కి తీసుకో.",
+   "screen": "reading",
+   "want": "undo"
+  },
+  {
+   "say": "அ எழுத்து கொஞ்சம் பெருசாக்குங்க",
+   "screen": "reading",
+   "want": "bigger"
+  },
+  {
+   "say": "టెక్స్ట్ కొంచెం పెద్దది చేయండి.",
+   "screen": "reading",
+   "want": "bigger"
+  },
+  {
+   "say": "Text bada kar do.",
+   "screen": "reading",
+   "want": "bigger"
+  },
+  {
+   "say": "চল পরের চ্যাপ্টারে যাই।",
+   "screen": "reading",
+   "want": "chapter"
+  },
+  {
+   "say": "Agla chapter chalao.",
+   "screen": "reading",
+   "want": "chapter"
+  },
+  {
+   "say": "अगला चैप्टर लगा दो।",
+   "screen": "reading",
+   "want": "chapter"
+  },
+  {
+   "say": "આને ગુજરાટીમાં બતાવો.",
+   "screen": "reading",
+   "want": "language",
+   "language": "gu-IN"
+  },
+  {
+   "say": "આ ગુજરાતીમાં બતાવો.",
+   "screen": "reading",
+   "want": "language",
+   "language": "gu-IN"
+  },
+  {
+   "say": "આને ગુજરાટીમાં બતાવો.",
+   "screen": "reading",
+   "want": "language",
+   "language": "gu-IN"
+  },
+  {
+   "say": "mera library khol do.",
+   "screen": "first",
+   "want": "library"
+  },
+  {
+   "say": "माझं लायब्ररी उघड.",
+   "screen": "first",
+   "want": "library"
+  },
+  {
+   "say": "என் லைப்ரரிய ஓபன் பண்ணுங்க.",
+   "screen": "first",
+   "want": "library"
+  },
+  {
+   "say": "काय वाचायचं ते समजत नाहीये, तूच निवड.",
+   "screen": "first",
+   "want": "unsure"
+  },
+  {
+   "say": "কী যে পড়ব বুঝতে পারছি না, তুই ঠিক কর।",
+   "screen": "first",
+   "want": "unsure"
+  },
+  {
+   "say": "ఏది చదవాలో నాకు తెలియట్లేదు, నువ్వే ఒకటి చూడు.",
+   "screen": "first",
+   "want": "unsure"
+  },
+  {
+   "say": "இன்னைக்கு எனக்கு ரொம்ப மனசு கஷ்டமா இருக்கு.",
+   "screen": "first",
+   "want": "mood"
+  },
+  {
+   "say": "ఈ రోజు నాకు చాలా బాధగా ఉంది.",
+   "screen": "first",
+   "want": "mood"
+  },
+  {
+   "say": "Aaj mood bahut off hai.",
+   "screen": "first",
+   "want": "mood"
+  },
+  {
+   "say": "বাড়িতে তোমার বোনকে বলো যে ডিনার রেডি।",
+   "screen": "reading",
+   "want": "none"
+  },
+  {
+   "say": "Ghar pe apni behen ko bol do ki khana ready hai.",
+   "screen": "reading",
+   "want": "none"
+  },
+  {
+   "say": "घर पर अपनी बहन को बोल दो कि खाना तैयार है।",
+   "screen": "reading",
+   "want": "none"
+  },
+  {
+   "say": "నిన్న నేను చదివిన బుక్ తీయ్.",
+   "screen": "return",
+   "want": "past",
+   "item": 2
+  },
+  {
+   "say": "वो किताब खोल दो जो मैंने कल पढ़ी थी।",
+   "screen": "return",
+   "want": "past",
+   "item": 2
+  },
+  {
+   "say": "काल मी वाचलेलं पुस्तक उघड.",
+   "screen": "return",
+   "want": "past",
+   "item": 2
+  }
+ ]
+}

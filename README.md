@@ -1,8 +1,8 @@
 # Kitabolo
 
-**Say a scene. Read that page.**
+**Say what you want to read, in your own language.**
 
-Kitabolo is a voice librarian for people who want to read more books in their own Indian language. You describe a scene, such as "a cat that disappears until only its smile is left", in Hindi, Tamil, Marathi or any mix. It finds that page in a real book, shows it in your language and reads it aloud with you.
+Kitabolo is a voice librarian for people who want to read more in their own Indian language. Ask for a topic, a story, a writer or a book, or describe a scene you half remember, such as "a cat that disappears until only its smile is left". Speak Hindi, Tamil, Marathi or any mix. It finds something real to read, shows it in your language and reads it aloud with you.
 
 Built for the Sarvam Year-End Hackathon, in the Read More Books track.
 
@@ -24,16 +24,24 @@ cargo run --release
 
 Open http://localhost:4100, tap the red book and allow the microphone. The three example scenes on the first screen read themselves aloud even without a key or a microphone. `setup` downloads about 60 books from a Project Gutenberg mirror into `data/` and takes a few minutes.
 
+To find scenes better from the first request, also run `cargo run --release -- prepare` once with the key set. It takes a few minutes and costs about ₹20 of Sarvam credit. Without it, each book is prepared in the background the first time a scene in it is asked for.
+
 ## What works
 
-- Describe a scene, name a book, or say you do not know what to read.
-- Choose from up to three real pages, then read in one of nine languages.
+- Ask for anything to read:
+  - **a topic or a question**: articles from Wikipedia, guides from Wikibooks and Wikivoyage, and links to other websites
+  - **a story, a poem or a writer**: Indian originals from Wikisource, such as Premchand's "ईदगाह", and books from Project Gutenberg
+  - **a scene you remember**: the page of the book where it happens
+  - **nothing in particular**: it asks you a short question first
+- Read it in one of nine languages. Articles are often fetched in English, where there is more to read, and translated. Works first written in an Indian language are offered in the original when it is found.
+- Change the language you speak at any time. Kitabolo notices and answers in it, without being told. An open book stays in its language until you ask to change it.
+- Send it to sleep with "Kitabolo, stop" or "Kitabolo, bandh ho jao", and wake it with "Kitabolo, suno". The button at the top does the same. These few calls are matched by their sound, without a language model.
 - Listen while the words are highlighted. Tap a word for its meaning, or ask about the page.
 - Do all of it by voice, in your own words, with no button to press. There is no list of commands to learn: "go back five pages and read slower", "take me to the middle", "open the second one in Marathi".
 - When Kitabolo does not understand, or cannot do something, it says so aloud, asks a short question and then goes on reading.
 - See what you said before in the help window. The list is kept only in your browser.
 - Keep reading while the room talks. Kitabolo tries to ignore speech that is not meant for it, and asks when it is unsure. So far this is tested with typed phrases, not with real voices in a noisy room.
-- Add your own EPUB, PDF or text books and search inside them. Only your browser can open them.
+- Add your own EPUB, PDF or text books, a scanned PDF of up to 100 pages, or a photo of a printed page. Kitabolo reads the words in the pictures, and you can ask for a scene in one language and find it in a book in another. Only your browser can open your books.
 - Find the books you opened and the scenes you finished in one library.
 - If a book is missing and free to share, it is fetched while you wait. Otherwise you see where to find it.
 
@@ -48,23 +56,43 @@ Each request also carries what is needed to understand it:
 - the titles of up to ten books you read before, with the words you used to find them
 - the titles and authors of books you added yourself
 
-The history of requests stays in your browser until you clear it. Translated pages and everything Kitabolo says aloud, including its replies to you, are saved on the computer that runs it, so the same words are not paid for twice.
+When you ask for something to read, the search words go to Wikipedia and its sister sites, to StoryWeaver for children's stories, and to Exa or RustXNG if you set them up. Your voice and name do not.
 
-Books you add are stored on that computer too. Parts of their text go to Sarvam when Kitabolo searches, translates, explains or reads them aloud.
+When Kitabolo sleeps, it still sends nearby speech to Sarvam, because that is how it hears its own name. It drops everything else at once. Choose "Turn microphone off" to stop completely; then only the button can wake it.
+
+The history of requests stays in your browser until you clear it. Articles you open, translated pages and everything Kitabolo says aloud, including its replies to you, are saved on the computer that runs it, so the same words are not paid for twice.
+
+Books you add are stored on that computer too. Their text goes to Sarvam once, to get them ready for search, and parts of it again when Kitabolo translates, explains or reads them aloud. Photos and scanned books are sent to Sarvam to be read, which keeps them for up to 8 days.
 
 When a scene is hard to place, a plain English version of it is searched on Wikipedia.
 
-## How a scene becomes a page
+## How a request becomes a page
 
 1. Saaras writes down what you said.
 2. Prism decides whether it was meant for the app and how sure it is, so other talk can be ignored.
 3. At the same time, Sarvam-105B turns your words into steps for the page, using what is on the screen and what you said before.
-4. For a new scene, Sarvam-105B names the likely book and words from that page.
-5. A full-text index, kept on disk and read through memory mapping, searches every page.
-6. Sarvam-105B picks the page that shows the scene and translates it.
-7. Bulbul reads it aloud.
+4. For a topic, a story or a writer, Sarvam-105B chooses the sites and the search words, all of them are searched at once, and it picks what suits you.
+5. For a scene, Sarvam-105B names the likely book and words from that page.
+6. A full-text index, kept on disk and read through memory mapping, searches every page by its words. EmbeddingGemma finds pages by their meaning, in any of the languages, in the books that are prepared.
+7. Sarvam-105B picks the page that shows the scene and translates it.
+8. Bulbul reads it aloud.
+
+## Web search (optional)
+
+Without anything else, Kitabolo searches Wikipedia, Wikisource, Wikibooks, Wikivoyage and, for children's stories, StoryWeaver. There are two ways to add other websites. With a key from [Exa](https://exa.ai), set `EXA_API_KEY`. Or run [RustXNG](https://github.com/RustXNG/RustXNG), a free search program that needs no key, beside it. It also takes over when Exa fails.
+
+```sh
+cargo install rustxng --locked
+rustxng
+```
+
+Kitabolo looks for it at `http://127.0.0.1:29483`. Set `KITABOLO_WEB_SEARCH` to use another address. Other websites are only linked to, because their text usually belongs to someone. StoryWeaver stories are free to share, but its text needs a login, so they are links too.
+
+Set `KITABOLO_CONTACT` to your email or website if you run Kitabolo for others. Wikipedia asks for this and may slow down programs that do not say who runs them.
 
 ## Limits for a shared server
+
+Reading a scanned page costs ₹0.50, so a 100-page scan costs ₹50.
 
 Set `KITABOLO_DAILY_RUPEES` to stop calling Sarvam once that much is spent in a day. One visitor can use a quarter of it, and listening can use at most 40%. Examples and pages that were already opened keep working. Without it there is no spending limit, only a limit on requests per minute.
 
@@ -74,7 +102,9 @@ Set `KITABOLO_DAILY_RUPEES` to stop calling Sarvam once that much is spent in a 
 | --- | --- |
 | Saaras (`saaras:v4`) | Speech to text |
 | Prism (`sarvam-prism`) | Decides if speech is for the app, and what kind of request it is |
-| Sarvam-105B (`sarvam-105b`) | Turns speech into steps, talks back, recalls books, picks pages, translates, answers questions |
+| Sarvam-105B (`sarvam-105b`) | Turns speech into steps, talks back, recalls books, chooses what to search and offer, translates, answers questions |
+| EmbeddingGemma 2 (`embeddinggemma-2`), on Sarvam | Finds pages by meaning across languages |
+| Sarvam Vision (`sarvam-vision-v1`) | Reads photos and scanned books |
 | Bulbul (`bulbul:v4-flash`) | Reads aloud |
 
 ## Tests
@@ -96,5 +126,7 @@ cargo run --release -- build data data/books.jsonl more.jsonl
 ```
 
 ## Books and rights
+
+Articles that open inside Kitabolo come from Wikimedia sites, whose text can be shared under free licences, mostly CC BY-SA 4.0. Each page names its site and links to the original.
 
 Books come from Project Gutenberg. A book is included only if every listed writer and translator died in 1965 or earlier, because copyright in India lasts 60 years after death. Books that seem to have an unnamed translator are left out, except a few editions checked by hand and listed in `src/catalogue.rs`. This is an automatic check, not legal advice.

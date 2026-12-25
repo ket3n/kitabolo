@@ -132,3 +132,7 @@ cargo run --release -- build data data/books.jsonl more.jsonl
 Articles that open inside Kitabolo come from Wikimedia sites, whose text can be shared under free licences, mostly CC BY-SA 4.0. Each page names its site and links to the original.
 
 Books come from Project Gutenberg. A book is included only if every listed writer and translator died in 1965 or earlier, because copyright in India lasts 60 years after death. Books that seem to have an unnamed translator are left out, except a few editions checked by hand and listed in `src/catalogue.rs`. This is an automatic check, not legal advice.
+
+## Licence
+
+The code is under the [MIT licence](LICENSE). Books and articles keep their own rights, as described above.

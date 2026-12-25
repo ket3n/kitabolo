@@ -4,8 +4,8 @@ import { ahead, inSight, lastSpread, loading, notePlace, sentences, showDone, sh
 import { finishedAlready } from "./library.js";
 import { confirm, quiet, tell } from "./screen.js";
 
-const SCENE_LETTERS = 700, SHORT_SCENE = 450;
-let ended = 0, from = 0;
+const SCENE_LETTERS = 700, SHORT_SCENE = 450, MOST_WORDLESS = 3;
+let ended = 0, from = 0, wordless = 0;
 
 function startLine(lines, tab) {
   if (tab.at && tab.at < lines.length && lines[tab.at].some(inSight)) return tab.at;
@@ -20,7 +20,15 @@ async function pastPage(page, spent) {
   await spoken;
   if (run !== voice.run || state.page.id !== page) return;
   ended = page;
-  if (state.page.number < state.page.of) return listen(false, spent);
+  if (state.page.number === state.page.of) return;
+  if (++wordless < MOST_WORDLESS) return listen(false, spent);
+  wordless = 0;
+  askOn();
+}
+
+function askOn() {
+  confirm(t("go_on"), () => listen(), 15000);
+  if (memory.ear) speak(t("go_on"));
 }
 
 export async function listen(again = false, spent = 0) {
@@ -35,7 +43,8 @@ export async function listen(again = false, spent = 0) {
   }
   if (!sentences().length && !loading() && !await showPage(0)) return;
   const tab = tabNow(), lines = sentences(), language = shown(), page = state.page.id;
-  if (!lines.length) return state.page.state === "ready" ? tell(t("think"), [], 4000) : pastPage(page, spent);
+  if (lines.length) wordless = 0;
+  if (!lines.length) return /\p{L}/u.test(state.page.parts.flat().join("")) ? tell(t("think"), [], 4000) : pastPage(page, spent);
   let at = again ? Math.min(from, lines.length - 1) : startLine(lines, tab), letters = spent;
   from = at;
   const run = ++voice.run;
@@ -72,8 +81,7 @@ export async function listen(again = false, spent = 0) {
   if (ended && letters < SHORT_SCENE && state.page.number < state.page.of) return listen(false, letters);
   $("listen").textContent = t("more");
   if (state.page.number === state.page.of && ended) return;
-  confirm(t("go_on"), () => listen(), 15000);
-  if (memory.ear) speak(t("go_on"));
+  askOn();
 }
 
 function light(word) {

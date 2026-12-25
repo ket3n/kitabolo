@@ -10,7 +10,7 @@ use crate::{
     intent::{Act, Intent, Screen, call, understand, wakes},
     limits::{Kind, Limits, Stop},
     sarvam::{Busy, Heard},
-    shelf::{No, Sheet, Shelf},
+    shelf::{No, Shelf},
     sources::{self, Site},
 };
 use anyhow::{Context, Result, ensure};
@@ -577,7 +577,7 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
     let cards: Vec<Value> = answer.picks.iter().filter_map(|p| desk.card(p)).collect();
     let unread: Vec<Value> = own
         .iter()
-        .filter(|b| intent.kind == "scene" && b.2.count(|s| *s == Sheet::Unread) > 0)
+        .filter(|b| intent.kind == "scene" && !desk.app.shelf.whole(b.1.range.start))
         .map(|b| json!({"book": b.0, "title": b.2.title, "scan": desk.progress(b.0)}))
         .collect();
     let unseen = answer

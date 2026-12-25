@@ -1,5 +1,4 @@
 use crate::{
-    index,
     library::split_pages,
     shelf::{No, ROOM},
 };
@@ -27,10 +26,16 @@ const SECONDS: u64 = 20;
 const MOST_DRAWN: usize = 8 << 20;
 /// A page that only holds a few spaces is empty.
 const MOST_SPACES: usize = 40;
+const MOST_SHAPES: usize = 150;
+const MOST_STEPS: usize = 1_000_000;
+const FORM_STEPS: usize = 5000;
+/// The size of a page that does not say how large it is.
+const LETTER_PAPER: f32 = 612.0 * 792.0;
 const LARGE_PICTURE: f32 = 0.3;
 const FULL_PAGE: usize = 600;
 const CAPTION: usize = 20;
-const DEEPEST: usize = 6;
+const MOST_DRAWINGS: usize = 300;
+const DEEPEST: usize = 12;
 const PRIVATE: [&[u8]; 5] = [
     b"Metadata",
     b"PieceInfo",
@@ -202,11 +207,14 @@ pub fn read(name: &str, bytes: &[u8]) -> Result<Opened> {
             }
         })?,
         "pdf" => match leaves(bytes)? {
-            Leaves::Words(text) => Raw {
-                title: String::new(),
-                author: String::new(),
-                text,
-            },
+            Leaves::Words(text) => {
+                ensure!(signs(&text) > 0, UNREADABLE);
+                return Ok(Opened::Book(bound(Raw {
+                    title: named_after(stem),
+                    author: String::new(),
+                    text,
+                })?));
+            }
             Leaves::Mixed(leaves) => return Ok(Opened::Scan(named_after(stem), leaves)),
         },
         "txt" => Raw {
@@ -289,11 +297,19 @@ fn is_image(stream: &Stream) -> bool {
     kind.is_ok_and(|k| k == b"Image")
 }
 
+/// The steps that draw a page, or none if it is too large or could be followed only in part.
 fn steps(content: &[u8]) -> Option<Vec<Operation>> {
-    let small = content.len() < MOST_DRAWN;
-    small
-        .then(|| Content::decode(content).ok())?
-        .map(|c| c.operations)
+    if content.len() >= MOST_DRAWN {
+        return None;
+    }
+    let steps = Content::decode(content).ok()?.operations;
+    let whole = [&b"Do"[..], b"Tj", b"TJ"].iter().all(|step| {
+        steps.iter().any(|s| s.operator.as_bytes() == *step)
+            || !content
+                .split(|c| c.is_ascii_whitespace() || b")]>".contains(c))
+                .any(|word| word == *step)
+    });
+    whole.then_some(steps)
 }
 
 fn numbers(operands: &[Object]) -> Option<[f32; 6]> {
@@ -301,65 +317,137 @@ fn numbers(operands: &[Object]) -> Option<[f32; 6]> {
     all.try_into().ok()
 }
 
-/// How much of the page its pictures cover, or none when that cannot be known.
-fn covered(pdf: &Document, page: ObjectId, content: &[u8]) -> Option<f32> {
-    let shown = kind_of(pdf, &resources(pdf, page), b"XObject").unwrap_or_default();
-    let area = inherited(pdf, page, b"MediaBox")?;
-    let area: Vec<f32> = area
-        .as_array()
-        .ok()?
-        .iter()
-        .filter_map(|o| o.as_float().ok())
-        .collect();
-    let [left, low, right, high] = area[..] else {
-        return None;
+/// What a page draws besides the words that could be taken from it.
+#[derive(Default)]
+struct Drawn {
+    /// The area of its pictures.
+    pictures: f32,
+    /// Lines and curves, which can be the outlines of letters.
+    shapes: usize,
+    /// Bytes of text, also in fonts that do not say which letters they show.
+    text: usize,
+    painted: bool,
+    unknown: bool,
+    steps: usize,
+    deep: usize,
+}
+
+fn watch(pdf: &Document, content: &[u8], all: &Dictionary, scale: f32, seen: &mut Drawn) {
+    let Some(steps) = steps(content) else {
+        seen.unknown = true;
+        return;
     };
-    let page_size = ((right - left) * (high - low)).abs();
-    let (mut size, mut before, mut pictures) = (1.0_f32, Vec::new(), 0.0);
-    for step in steps(content)? {
+    let shown = kind_of(pdf, all, b"XObject").unwrap_or_default();
+    let (mut size, mut before) = (scale, Vec::new());
+    for step in steps {
+        seen.steps += 1;
+        if seen.steps > MOST_STEPS {
+            seen.unknown = true;
+            return;
+        }
         match step.operator.as_str() {
             "q" => before.push(size),
-            "Q" => size = before.pop().unwrap_or(1.0),
-            "cm" => {
-                let [a, b, c, d, _, _] = numbers(&step.operands)?;
-                size *= (a * d - b * c).abs();
+            "Q" => size = before.pop().unwrap_or(scale),
+            "cm" => size *= stretch(&step.operands).unwrap_or(1.0),
+            "m" | "c" | "v" | "y" => seen.shapes += 1,
+            "f" | "F" | "f*" | "B" | "B*" | "b" | "b*" | "S" | "s" | "sh" => seen.painted = true,
+            "scn" | "SCN" => {
+                seen.unknown |= step.operands.last().is_some_and(|o| o.as_name().is_ok());
             }
-            "BI" => return None,
+            "Tj" | "'" | "\"" | "TJ" => {
+                seen.text += step.operands.iter().map(text_bytes).sum::<usize>();
+            }
+            "BI" => seen.pictures += size,
             "Do" => {
-                let name = step.operands.first()?.as_name().ok()?;
-                let Ok(object) = shown.get(name).and_then(|o| pdf.dereference(o)) else {
+                let name = step.operands.first().and_then(|o| o.as_name().ok());
+                let object = name.and_then(|n| pdf.dereference(shown.get(n).ok()?).ok());
+                let Some(stream) = object.and_then(|o| o.1.as_stream().ok()) else {
                     continue;
                 };
-                let stream = object.1.as_stream().ok()?;
                 if is_image(stream) {
-                    pictures += size;
-                } else if kind_of(pdf, &stream.dict, b"Resources")
-                    .is_none_or(|own| kind_of(pdf, &own, b"XObject").is_some())
-                {
-                    return None;
+                    seen.pictures += size;
+                    continue;
                 }
+                let inside = stream.decompressed_content();
+                let inside = inside.unwrap_or_else(|_| stream.content.clone());
+                let own = kind_of(pdf, &stream.dict, b"Resources");
+                let matrix = stream.dict.get(b"Matrix").and_then(Object::as_array);
+                let matrix = matrix.ok().and_then(|m| stretch(m)).unwrap_or(1.0);
+                if seen.deep == DEEPEST {
+                    seen.unknown = true;
+                    return;
+                }
+                seen.steps += FORM_STEPS;
+                seen.deep += 1;
+                watch(
+                    pdf,
+                    &inside,
+                    own.as_ref().unwrap_or(all),
+                    size * matrix,
+                    seen,
+                );
+                seen.deep -= 1;
             }
             _ => {}
         }
     }
-    Some(pictures / page_size)
 }
 
-/// Whether a page without letters shows nothing, rather than words that are drawn or in an unknown font.
-fn empty(content: &[u8], text: &str) -> bool {
-    const PAINT: [&str; 12] = [
-        "f", "F", "f*", "B", "B*", "b", "b*", "S", "s", "sh", "Do", "BI",
-    ];
-    let Some(steps) = steps(content) else {
-        return false;
+/// How many times larger a matrix makes an area.
+fn stretch(matrix: &[Object]) -> Option<f32> {
+    let [a, b, c, d, _, _] = numbers(matrix)?;
+    Some((a * d - b * c).abs())
+}
+
+fn text_bytes(shown: &Object) -> usize {
+    match shown {
+        Object::String(text, _) => text.len(),
+        Object::Array(all) => all.iter().map(text_bytes).sum(),
+        _ => 0,
+    }
+}
+
+/// The area that is seen of a page.
+fn page_size(pdf: &Document, page: ObjectId) -> f32 {
+    let sides = |key| {
+        let area = inherited(pdf, page, key)?;
+        let area = area.as_array().ok()?.iter();
+        let [left, low, right, high] =
+            area.filter_map(|o| o.as_float().ok()).collect::<Vec<_>>()[..]
+        else {
+            return None;
+        };
+        Some(((right - left) * (high - low)).abs())
     };
-    let painted = steps.iter().any(|s| PAINT.contains(&s.operator.as_str()));
-    let hidden: usize = steps
-        .iter()
-        .filter(|s| ["Tj", "TJ", "'", "\""].contains(&s.operator.as_str()))
-        .map(|s| format!("{:?}", s.operands).len())
-        .sum();
-    !painted && (hidden < MOST_SPACES || !text.trim().is_empty())
+    let found = sides(b"CropBox").or_else(|| sides(b"MediaBox"));
+    found.filter(|&size| size > 0.0).unwrap_or(LETTER_PAPER)
+}
+
+/// Takes the words of a page if they are all of it. A page under a large picture needs many words,
+/// because a scan can carry a typed caption or a notice.
+fn leaf(pdf: &Document, page: ObjectId, text: &str, repeated: bool) -> Leaf {
+    let content = pdf.get_page_content(page).unwrap_or_default();
+    let mut seen = Drawn::default();
+    watch(pdf, &content, &resources(pdf, page), 1.0, &mut seen);
+    let large = seen.pictures >= LARGE_PICTURE * page_size(pdf, page);
+    let needed = if large || seen.unknown || seen.shapes > MOST_SHAPES {
+        FULL_PAGE
+    } else if seen.pictures > 0.0 {
+        CAPTION
+    } else {
+        1
+    };
+    let marks = text.chars().filter(|c| !c.is_whitespace()).count();
+    let missed = seen.text > MOST_SPACES && marks * 4 < seen.text;
+    if missed || broken(text) || large && repeated {
+        Leaf::Picture
+    } else if signs(text) >= needed {
+        Leaf::Words(text.to_owned())
+    } else if signs(text) > 0 || seen.pictures > 0.0 || seen.painted || seen.unknown {
+        Leaf::Picture
+    } else {
+        Leaf::Blank
+    }
 }
 
 fn names_in(steps: &[Operation], out: &mut HashSet<Vec<u8>>) {
@@ -368,7 +456,13 @@ fn names_in(steps: &[Operation], out: &mut HashSet<Vec<u8>>) {
 }
 
 /// Keeps only the resources that the content uses, also inside the drawings it is made of.
-fn trimmed(pdf: &mut Document, content: &[u8], all: &Dictionary, depth: usize) -> Dictionary {
+fn trimmed(
+    pdf: &mut Document,
+    content: &[u8],
+    all: &Dictionary,
+    left_to_open: &mut usize,
+    deep: usize,
+) -> Dictionary {
     let mut used = HashSet::new();
     let Some(drawn) = steps(content) else {
         return all.clone();
@@ -392,12 +486,13 @@ fn trimmed(pdf: &mut Document, content: &[u8], all: &Dictionary, depth: usize) -
                 .ok()
                 .and_then(|o| o.1.as_stream().ok().cloned());
             let drawing = stream.filter(|s| !is_image(s));
-            if let Some(mut drawing) = drawing.filter(|_| depth > 0) {
+            if let Some(mut drawing) = drawing.filter(|_| *left_to_open > 0 && deep < DEEPEST) {
+                *left_to_open -= 1;
                 let inside = drawing
                     .decompressed_content()
                     .unwrap_or(drawing.content.clone());
                 if let Some(own) = kind_of(pdf, &drawing.dict, b"Resources") {
-                    let own = trimmed(pdf, &inside, &own, depth - 1);
+                    let own = trimmed(pdf, &inside, &own, left_to_open, deep + 1);
                     drawing.dict.set("Resources", own);
                 } else if let Some(steps) = steps(&inside) {
                     names_in(&steps, &mut used);
@@ -430,8 +525,6 @@ fn trimmed(pdf: &mut Document, content: &[u8], all: &Dictionary, depth: usize) -
 }
 
 /// Looks at every page by itself, so a page that is only a picture is never lost among pages of text.
-/// A page under a large picture counts as text only with many words, because a scan can carry a
-/// typed caption or a notice.
 fn leaves(bytes: &[u8]) -> Result<Leaves> {
     let pdf = open_pdf(bytes)?;
     let pages = pdf.get_pages();
@@ -443,26 +536,7 @@ fn leaves(bytes: &[u8]) -> Result<Leaves> {
     let leaves: Vec<Leaf> = texts
         .iter()
         .zip(pages.values())
-        .map(|(text, &page)| {
-            let content = pdf.get_page_content(page).unwrap_or_default();
-            let letters = letters(text);
-            let covered = covered(&pdf, page, &content).unwrap_or(1.0);
-            let needed = if covered >= LARGE_PICTURE {
-                FULL_PAGE
-            } else if covered > 0.0 {
-                CAPTION
-            } else {
-                1
-            };
-            let repeated = covered >= LARGE_PICTURE && times[text.trim()] > 1;
-            if letters >= needed && !broken(text) && !repeated {
-                Leaf::Words(text.clone())
-            } else if letters == 0 && covered == 0.0 && empty(&content, text) {
-                Leaf::Blank
-            } else {
-                Leaf::Picture
-            }
-        })
+        .map(|(text, &page)| leaf(&pdf, page, text, times[text.trim()] > 1))
         .collect();
     let pictures = leaves.iter().filter(|l| **l == Leaf::Picture).count();
     if pictures == 0 || leaves.len() > MOST_SHEETS && pictures * 20 < leaves.len() {
@@ -493,7 +567,7 @@ pub fn sheet(bytes: &[u8], number: u32) -> Result<String> {
         alone.set("Contents", content.clone());
     }
     let all = resources(&pdf, page);
-    let own = trimmed(&mut pdf, &content, &all, DEEPEST);
+    let own = trimmed(&mut pdf, &content, &all, &mut { MOST_DRAWINGS }, 0);
     alone.set("Resources", own);
     let root = pdf.new_object_id();
     alone.set("Parent", root);
@@ -520,8 +594,14 @@ fn letters(text: &str) -> usize {
     text.chars().filter(|c| c.is_alphabetic()).count()
 }
 
+/// Letters and digits.
+fn signs(text: &str) -> usize {
+    text.chars().filter(|c| c.is_alphanumeric()).count()
+}
+
 fn broken(text: &str) -> bool {
-    text.chars().filter(|&c| c == '\u{fffd}').count() * 20 >= letters(text)
+    let unknown = text.chars().filter(|&c| c == '\u{fffd}').count();
+    unknown > 0 && unknown * 20 >= signs(text)
 }
 
 fn legible(text: &str) -> bool {
@@ -536,7 +616,7 @@ fn named_after(stem: &str) -> String {
 fn bound(book: Raw) -> Result<Imported> {
     let mut pages = split_pages(&book.text, 450);
     ensure!(pages.len() <= ROOM as usize, TOO_LARGE);
-    pages.retain(|p| p.chars().any(index::letter));
+    pages.retain(|p| signs(p) > 0);
     Ok(Imported {
         title: book.title,
         author: book.author,
@@ -548,7 +628,7 @@ fn bound(book: Raw) -> Result<Imported> {
 /// The words of one sheet as one page, or none when there are none.
 pub fn one_page(text: &str) -> Option<String> {
     let page = split_pages(text, usize::MAX).pop()?;
-    page.chars().any(index::letter).then_some(page)
+    (signs(&page) > 0).then_some(page)
 }
 
 /// What kind of picture this is, if it is one that Sarvam can read.
@@ -813,6 +893,7 @@ mod tests {
             "wpw"
         );
         assert_eq!(kinds(&[(&full, Some(1)), (&story, Some(2))]), "wp");
+        assert_eq!(kinds(&[("1947 2500", None), ("", Some(1))]), "wp");
         assert_eq!(kinds(&[(&full, Some(1)), (&full, Some(2))]), "pp");
         assert_eq!(kinds(&[(&story, None), (&story, None)]), "book");
         let mut long = vec![("", Some(1)); MOST_SHEETS];

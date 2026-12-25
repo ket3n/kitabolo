@@ -106,15 +106,39 @@ Every reply with steps has `feedback`, so that the reader can see what was done:
 
 | Request | Reply |
 | --- | --- |
-| `GET /api/page/{id}` | `title`, `author`, `number`, `of`, `language`, `url` and `parts`, each a list of paragraphs. The next page is `id + 1`. |
+| `GET /api/page/{id}` | `title`, `author`, `number`, `of`, `language`, `url` and `parts`, each a list of paragraphs. The next page is `id + 1`. `scan` is true for a page of a scanned PDF, and `state` says whether its words are here. See [Scanned books](#scanned-books). |
 | `GET /api/page/{id}/translate?language=ta-IN` | one JSON line for each part as it is ready: `{"part": 0, "lines": ["…"]}`, or `error` and `code`. Parts can arrive in any order. |
 | `GET /api/page/{id}/part/{part}?language=ta-IN` | the lines of one part, to try again |
-| `GET /api/page/{id}/go/{to}` | `id` and `scene` of a chapter, where `to` is `start`, `next` or `back`, or null |
+| `GET /api/page/{id}/go/{to}` | `id` and `scene` of a chapter, where `to` is `start`, `next` or `back`, or null. Add `?scene=` with the paragraph the reader is at to find a chapter further down the same page. It is also null when a page on the way has not been read yet. |
 | `POST /api/article` with `site`, `language`, `title` from a piece | the first page of the article |
 | `POST /api/bring` with `id`, `text`, `language`, `plan`, `wanted` | fetches a missing book: `cards` and `exact`. `id` is `missing.add`, `plan` comes from the reply and `wanted` is its `intent.kind`. |
 | `POST /api/answer` with `page`, `text`, `language` | `text`, an answer from the page. Add `sentence` to get the meaning of a word in it. |
-| `GET /api/library`, `POST /api/library?name=file.pdf`, `DELETE /api/library/{id}` | the reader's own books: list, add, remove |
+| `GET /api/library`, `POST /api/library?name=file.pdf`, `DELETE /api/library/{id}` | the reader's own books: list, add, remove. Each has `book`, `title`, `author`, `language`, `pages`, `first`, `id` and `scene`, and `scan` for a scanned PDF. Open it at `id`, and remove it with `book`. A file can have 30 MB and a reader 30 books. |
 | `GET /api/examples`, `GET /api/info`, `GET /api/labels?language=ta-IN` | example scenes, the languages, and all words for buttons in that language |
+
+### Scanned books
+
+A scanned PDF opens after its first page is read. The other pages are read when the reader gets to them, for ₹0.50 each, and only once. The page numbers are those of the PDF. Only the two `POST` requests below cost money.
+
+| `state` | Meaning |
+| --- | --- |
+| `ready` | The words are in `parts`. Every page of other books is ready. |
+| `unread` | Not read yet. `parts` is empty. |
+| `reading` | It was sent to Sarvam. |
+| `blank` | There are no words on this page. |
+| `failed` | The words could not be read. Asking again costs another ₹0.50. |
+
+| Request | Reply |
+| --- | --- |
+| `POST /api/page/{id}/read` with `ahead` | Reads this page if needed, in about 2 seconds, and replies like `GET /api/page/{id}`. `ahead` is 0, 1 or 2 more pages to read in the background. They stop when the reader opens another page. |
+| `POST /api/library/{book}/scan` with `rupees` | Reads all the pages that are left. Send the price the reader said yes to. |
+| `DELETE /api/library/{book}/scan` | Stops that. Pages already read are kept. |
+
+When the reader opens a page, send `ahead` 0 if it is `unread` or `reading`. After about 4 seconds on the page, send it again with `ahead` 2, so that skipping through pages costs little.
+
+In the library, `scan` is `{"read": 7, "failed": 0, "pages": 100, "rupees": 46.5, "reading": false}`, or null for other books. `rupees` is the price of the pages that are left, and `reading` is true while all of them are being read.
+
+When the reader looks for a scene, the reply of `/api/ask` has `unread`: the scans that could be searched only in part, each with `book`, `title` and the same `scan`. Use it to say "I searched 7 of 100 pages. Shall I read the rest for ₹46.50?"
 
 ### `POST /api/speak`
 
@@ -130,4 +154,5 @@ Failed requests have `error` in English and a `code`. The labels have a sentence
 | `used`, `quiet` | today's credit is used up, or only the part for listening |
 | `busy` | Sarvam is busy, or there is no room |
 | `full`, `long` | the reader's library is full, or the book is too long |
+| `unscanned`, `blank`, `unclear` | this page of a scan has not been read yet, is empty, or could not be read |
 | `trouble` | anything else |

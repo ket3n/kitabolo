@@ -41,7 +41,7 @@ To find scenes better from the first request, also run `cargo run --release -- p
 - When Kitabolo does not understand, or cannot do something, it says so aloud, asks a short question and then goes on reading.
 - See what you said before in the help window. The list is kept only in your browser.
 - Keep reading while the room talks. Kitabolo tries to ignore speech that is not meant for it, and asks when it is unsure. So far this is tested with typed phrases, not with real voices in a noisy room.
-- Add your own EPUB, PDF or text books, a scanned PDF of up to 100 pages, or a photo of a printed page. Kitabolo reads the words in the pictures, and you can ask for a scene in one language and find it in a book in another. Only your browser can open your books.
+- Add your own EPUB, PDF or text books, a scanned PDF of up to 1,000 pages, or a photo of a printed page. A scan opens as soon as its first page is read. Kitabolo reads the next two pages while you read, keeps the page numbers of the PDF, and does not read the rest unless you ask. In a scan you can search only the pages read so far. In all your books you can ask for a scene in one language and find it in a book in another. Only your browser can open your books.
 - Find the books you opened and the scenes you finished in one library.
 - If a book is missing and free to share, it is fetched while you wait. Otherwise you see where to find it.
 
@@ -62,7 +62,7 @@ When Kitabolo sleeps, it still sends nearby speech to Sarvam, because that is ho
 
 The history of requests stays in your browser until you clear it. Articles you open, translated pages and everything Kitabolo says aloud, including its replies to you, are saved on the computer that runs it, so the same words are not paid for twice.
 
-Books you add are stored on that computer too. Their text goes to Sarvam once, to get them ready for search, and parts of it again when Kitabolo translates, explains or reads them aloud. Photos and scanned books are sent to Sarvam to be read. Sarvam keeps them and the results for 45 days by default, according to its [documentation](https://docs.sarvam.ai/doc-ai/resources/data-retention).
+Books you add are stored on that computer too. Their text goes to Sarvam once, to get them ready for search, and parts of it again when Kitabolo translates, explains or reads them aloud. The PDF of a scan is kept as well until you remove the book. Photos and the scanned pages you reach are sent to Sarvam to be read. Sarvam keeps them and the results for 45 days by default, according to its [documentation](https://docs.sarvam.ai/doc-ai/resources/data-retention).
 
 When a scene is hard to place, a plain English version of it is searched on Wikipedia.
 
@@ -94,9 +94,9 @@ Set `KITABOLO_CONTACT` to your email or website if you run Kitabolo for others. 
 
 See how long each step took and what it cost with `cargo run --release -- usage`. The notes are kept in `data/usage.jsonl` and never hold what was said or read.
 
-Reading a scanned page costs ₹0.50, so a 100-page scan costs ₹50.
+Reading a scanned page costs ₹0.50, once. Adding a scan reads only its first page, or up to three if it starts with blank ones. Pages with their own text cost nothing.
 
-Set `KITABOLO_DAILY_RUPEES` to stop calling Sarvam once that much is spent in a day. One visitor can use a quarter of it, and listening can use at most 40%. A scan that does not fit in what is left is refused before it is read. Examples and pages that were already opened keep working. Without it there is no spending limit, only a limit on requests per minute.
+Set `KITABOLO_DAILY_RUPEES` to stop calling Sarvam once that much is spent in a day. One visitor can use a quarter of it, and listening can use at most 40%. Use at least ₹5, because reading aloud sets ₹1.20 aside for each sentence and must fit in one visitor's quarter. Examples and pages that were already opened keep working. Without it there is no spending limit, only a limit on requests per minute.
 
 ## Sarvam models
 

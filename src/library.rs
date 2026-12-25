@@ -118,6 +118,21 @@ fn paragraphs(text: &str) -> Vec<String> {
     out
 }
 
+/// Drops the underscores that mark italics, and keeps those inside a word.
+fn without_marks(text: &str) -> String {
+    let mut before = ' ';
+    let mut rest = text.chars().peekable();
+    let mut out = String::with_capacity(text.len());
+    while let Some(c) = rest.next() {
+        let inside = before.is_alphanumeric() && rest.peek().is_some_and(|n| n.is_alphanumeric());
+        if c != '_' || inside {
+            out.push(c);
+        }
+        before = c;
+    }
+    out
+}
+
 pub fn split_pages(text: &str, words: usize) -> Vec<String> {
     let text = text.replace('\r', "");
     let mut out = Vec::new();
@@ -131,7 +146,7 @@ pub fn split_pages(text: &str, words: usize) -> Vec<String> {
             continue;
         }
         for mut piece in pieces(block) {
-            piece.retain(|c| c != '_');
+            piece = without_marks(&piece);
             if piece.is_empty() {
                 continue;
             }
@@ -485,6 +500,14 @@ mod tests {
         assert_eq!(
             split_pages(&unbroken, 900)[0].lines().last(),
             Some("“Come in,” he said.")
+        );
+    }
+
+    #[test]
+    fn keeps_underscores_inside_words() {
+        assert_eq!(
+            without_marks("_Never_ open red_fox, _he said._"),
+            "Never open red_fox, he said."
         );
     }
 

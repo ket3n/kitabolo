@@ -1,0 +1,132 @@
+use crate::intent::Screen;
+use serde_json::{Value, json};
+
+/// What the steps change on the reader's screen, so that any page can show it, and how to take it back.
+///
+/// `did` has one entry for each step, with `from` and `to` where the step sets a value. `limit` is
+/// true when the value could not move as far as was asked. `undo` holds the steps that put the old
+/// values back, or null when only the page itself can go back, such as after opening another book.
+pub fn feedback(steps: &[Value], screen: &Screen) -> Value {
+    let mut now = json!({
+        "page": screen.now.page, "speed": screen.now.speed, "volume": screen.now.volume,
+        "letters": screen.now.letters, "language": screen.now.language,
+        "lights": screen.now.lights, "night": screen.now.night,
+    });
+    let of = f64::from(screen.now.of);
+    let mut undo = Some(Vec::new());
+    let did: Vec<Value> = steps
+        .iter()
+        .map(|step| {
+            let name = step["do"].as_str().unwrap_or_default();
+            let old = now[name].clone();
+            let range = match name {
+                "page" => (1.0, of),
+                "speed" => (0.7, 1.3),
+                "volume" => (10.0, 100.0),
+                "letters" => (-3.0, 6.0),
+                "language" | "lights" | "night" => {
+                    let new = step["to"].clone();
+                    if let Some(undo) = &mut undo
+                        && new != old
+                    {
+                        undo.push(json!({"do": name, "to": old}));
+                    }
+                    now[name] = new.clone();
+                    return json!({"do": name, "from": old, "to": new});
+                }
+                _ => {
+                    if !["read", "again", "stop", "help", "explain"].contains(&name) {
+                        undo = None;
+                    }
+                    return step.clone();
+                }
+            };
+            if name == "page" && of < 1.0 {
+                return json!({"do": name, "limit": true});
+            }
+            let before = old.as_f64().unwrap_or_default();
+            let asked = if let Some(by) = step["by"].as_f64() {
+                before + by
+            } else if let Some(part) = step["part"].as_f64() {
+                (of * part / 100.0).round()
+            } else if let Some(last) = step["last"].as_f64() {
+                of - last
+            } else {
+                step["to"].as_f64().unwrap_or(before)
+            };
+            let asked = (asked * 10.0).round() / 10.0;
+            let after = asked.clamp(range.0, range.1);
+            if let Some(undo) = &mut undo
+                && after != before
+            {
+                undo.push(json!({"do": name, "to": before}));
+            }
+            now[name] = after.into();
+            let mut done =
+                json!({"do": name, "from": before, "to": after, "limit": asked != after});
+            if name == "page" {
+                done["of"] = of.into();
+            }
+            done
+        })
+        .collect();
+    if let Some(undo) = &mut undo {
+        undo.reverse();
+    }
+    json!({"did": did, "undo": undo.filter(|u| !u.is_empty())})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn screen() -> Screen {
+        serde_json::from_value(json!({"now": {
+            "page": 27, "of": 55, "speed": 1.0, "volume": 100, "letters": 0, "language": "hi-IN", "lights": true,
+        }}))
+        .unwrap()
+    }
+
+    #[test]
+    fn says_what_changed_and_how_to_undo_it() {
+        let steps = [
+            json!({"do": "page", "by": 2}),
+            json!({"do": "letters", "by": 1}),
+            json!({"do": "language", "to": "ta-IN"}),
+        ];
+        let told = feedback(&steps, &screen());
+        assert_eq!(
+            told["did"][0],
+            json!({"do": "page", "from": 27.0, "to": 29.0, "of": 55.0, "limit": false})
+        );
+        assert_eq!(told["undo"][0], json!({"do": "language", "to": "hi-IN"}));
+        assert_eq!(told["undo"][2], json!({"do": "page", "to": 27.0}));
+    }
+
+    #[test]
+    fn stops_at_the_ends_and_adds_up() {
+        let steps = [
+            json!({"do": "page", "last": 0}),
+            json!({"do": "page", "by": -5}),
+            json!({"do": "volume", "by": 25}),
+        ];
+        let told = feedback(&steps, &screen());
+        assert_eq!(
+            (&told["did"][1]["from"], &told["did"][1]["to"]),
+            (&json!(55.0), &json!(50.0))
+        );
+        assert_eq!(told["did"][2]["limit"], true);
+        assert_eq!(told["undo"].as_array().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn opening_a_book_is_undone_by_the_page() {
+        let told = feedback(&[json!({"do": "find", "text": "moon"})], &screen());
+        assert_eq!(
+            (&told["did"][0]["text"], &told["undo"]),
+            (&json!("moon"), &Value::Null)
+        );
+        let closed = feedback(&[json!({"do": "page", "by": 1})], &Screen::default());
+        assert_eq!(closed["did"][0]["limit"], true);
+    }
+}

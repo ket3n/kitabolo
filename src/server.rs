@@ -3,6 +3,7 @@ use crate::{
     desk::{
         self, App, Desk, LANGUAGES, WEB, groups, language, language_name, page_json, word_times,
     },
+    feedback::feedback,
     finder::{Plan, books_for, english, recall},
     import::{self, Opened},
     intent::{Act, Intent, Screen, call, understand, wakes},
@@ -448,7 +449,7 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
         if let Some(step) = plan.unasked(&intent) {
             intent.kind = step.to_owned();
             return Ok(Json(json!({
-                "act": Act::Check, "intent": intent, "steps": plan.steps, "wrote": plan.wrote, "ms": ms,
+                "act": Act::Check, "intent": intent, "steps": plan.steps, "wrote": plan.wrote, "feedback": feedback(&plan.steps, &screen), "ms": ms,
             })));
         }
         if let Some(text) = &plan.say {
@@ -460,7 +461,7 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
             Act::Do
         };
         return Ok(Json(json!({
-            "act": act, "intent": intent, "steps": plan.steps, "wrote": plan.wrote, "text": plan.say, "ms": ms,
+            "act": act, "intent": intent, "steps": plan.steps, "wrote": plan.wrote, "text": plan.say, "feedback": feedback(&plan.steps, &screen), "ms": ms,
         })));
     }
     if act != Act::Do || !intent.searches() {

@@ -3,6 +3,7 @@ pub mod agent;
 pub mod bench;
 pub mod catalogue;
 pub mod desk;
+pub mod feedback;
 pub mod finder;
 pub mod import;
 pub mod index;

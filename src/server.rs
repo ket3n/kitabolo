@@ -3,8 +3,10 @@ use crate::{
     finder::{Plan, books_for, english, recall},
     import,
     intent::{Act, Intent, Screen, understand},
+    limits::{Kind, Limits, Stop},
+    sarvam::Busy,
 };
-use anyhow::{Context, Result, anyhow, ensure};
+use anyhow::{Context, Result, ensure};
 use axum::{
     Json, Router,
     body::{Body, Bytes},
@@ -30,14 +32,36 @@ impl<E: Into<anyhow::Error>> From<E> for Fail {
     }
 }
 
+#[derive(Debug)]
+struct Refused(&'static str);
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
+impl std::error::Error for Refused {}
+
+fn require(right: bool, otherwise: &'static str) -> Result<()> {
+    ensure!(right, Refused(otherwise));
+    Ok(())
+}
+
 impl IntoResponse for Fail {
     fn into_response(self) -> Response {
         eprintln!("{:#}", self.0);
-        (
-            StatusCode::BAD_GATEWAY,
-            Json(json!({"error": self.0.to_string()})),
-        )
-            .into_response()
+        let (status, code) = if let Some(stop) = self.0.downcast_ref::<Stop>() {
+            (StatusCode::TOO_MANY_REQUESTS, stop.code())
+        } else if self.0.is::<Busy>() {
+            (StatusCode::SERVICE_UNAVAILABLE, "busy")
+        } else if self.0.is::<Refused>() {
+            (StatusCode::BAD_REQUEST, "trouble")
+        } else {
+            (StatusCode::BAD_GATEWAY, "trouble")
+        };
+        let error = json!({"error": self.0.to_string(), "code": code});
+        (status, Json(error)).into_response()
     }
 }
 
@@ -87,16 +111,13 @@ async fn go(desk: Desk, Param((id, to)): Param<(u32, String)>) -> Result<Json<Va
 }
 
 async fn hear(desk: Desk, headers: HeaderMap, audio: Bytes) -> Result<Json<Value>, Fail> {
+    desk.pace(Kind::Listen)?;
     let clock = Instant::now();
     let mime = headers
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("audio/webm");
-    let heard = desk
-        .app
-        .sarvam
-        .listen(audio.to_vec(), mime, "unknown")
-        .await?;
+    let heard = desk.sarvam.listen(audio.to_vec(), mime, "unknown").await?;
     Ok(Json(
         json!({"text": heard.text, "language": heard.language, "ms": ms(clock)}),
     ))
@@ -117,10 +138,10 @@ struct Ask {
 }
 
 fn short<'a>(texts: impl IntoIterator<Item = &'a String>) -> Result<()> {
-    ensure!(
+    require(
         texts.into_iter().all(|t| t.chars().count() <= LONGEST_SAID),
         "That is too long. Say it in a few sentences.",
-    );
+    )?;
     Ok(())
 }
 
@@ -134,10 +155,10 @@ impl Ask {
             last,
             ..
         } = &self.screen;
-        ensure!(
+        require(
             self.chat.len() <= 4 && cards.len() <= 12 && past.len() <= 12,
             "That is too much at once.",
-        );
+        )?;
         short(
             [&self.text]
                 .into_iter()
@@ -155,6 +176,7 @@ impl Ask {
 }
 
 async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
+    desk.pace(Kind::Ask)?;
     ask.check()?;
     let clock = Instant::now();
     let finder = desk.finder(&ask.language)?;
@@ -184,14 +206,14 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
                 language: None,
                 meant: 1.0,
             }),
-            None => understand(&desk.app.sarvam, &request, &screen).await,
+            None => understand(&desk.sarvam, &request, &screen).await,
         }
     };
     let (sorted, early) = tokio::join!(sorted, async {
         if reading {
             None
         } else {
-            Some(english(&desk.app.sarvam, &request).await)
+            Some(english(&desk.sarvam, &request).await)
         }
     });
     let mut intent = sorted?;
@@ -226,16 +248,16 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
 
     let looking = Instant::now();
     let (plan, answer) = if intent.kind == "book" {
-        let plan = books_for(&desk.app.sarvam, &request).await?;
+        let plan = books_for(&desk.sarvam, &request).await?;
         let answer = finder.suggest(&request, &plan).await?;
         (plan, answer)
     } else {
         let plainly = match early {
             Some(text) => text?,
-            None => english(&desk.app.sarvam, &request).await?,
+            None => english(&desk.sarvam, &request).await?,
         };
         let (recalled, native) =
-            tokio::join!(recall(&desk.app.sarvam, &plainly), finder.native(&plainly));
+            tokio::join!(recall(&desk.sarvam, &plainly), finder.native(&plainly));
         let mut plan = recalled?;
         plan.words = format!("{} {native}", plan.words);
         let answer = finder.scene(&request, &plan).await?;
@@ -264,10 +286,10 @@ impl Bring {
             books,
             words,
         } = &self.plan;
-        ensure!(
+        require(
             books.len() <= 10 && words.chars().count() <= 4 * LONGEST_SAID,
             "That is too much at once.",
-        );
+        )?;
         short(
             [&self.text, &self.wanted, scene]
                 .into_iter()
@@ -277,6 +299,7 @@ impl Bring {
 }
 
 async fn bring(desk: Desk, Json(bring): Json<Bring>) -> Result<Json<Value>, Fail> {
+    desk.pace(Kind::Ask)?;
     bring.check()?;
     let clock = Instant::now();
     let book = desk.app.shelf.add(bring.id).await?;
@@ -309,6 +332,7 @@ struct Question {
 }
 
 async fn answer(desk: Desk, Json(q): Json<Question>) -> Result<Json<Value>, Fail> {
+    desk.pace(Kind::Ask)?;
     let (_, name, _) = *language(&q.language)?;
     let page = desk.page(q.page)?;
     let cut = |s: &str, n: usize| s.chars().take(n).collect::<String>();
@@ -317,8 +341,7 @@ async fn answer(desk: Desk, Json(q): Json<Question>) -> Result<Json<Value>, Fail
             let system = format!(
                 "Explain what the given word means in the given sentence, in very simple {name}, under 15 words. Do not repeat the sentence. Output only the meaning."
             );
-            desk.app
-                .sarvam
+            desk.sarvam
                 .chat(
                     &system,
                     &format!(
@@ -335,8 +358,7 @@ async fn answer(desk: Desk, Json(q): Json<Question>) -> Result<Json<Value>, Fail
                 "A reader asks about the page they are reading from \"{}\". Answer in simple spoken {name}, in at most 3 short sentences, using only what this page says. If the page does not answer it, say so. Do not use lists or symbols.",
                 page.title
             );
-            desk.app
-                .sarvam
+            desk.sarvam
                 .chat(
                     &system,
                     &format!("Page:\n{}\n\nReader: {}", page.text, cut(&q.text, 600)),
@@ -379,6 +401,7 @@ struct Upload {
 }
 
 async fn upload(desk: Desk, Query(file): Query<Upload>, bytes: Bytes) -> Result<Json<Value>, Fail> {
+    desk.pace(Kind::Upload)?;
     let _slot = desk.app.imports.acquire().await?;
     let id = tokio::task::spawn_blocking({
         let desk = desk.clone();
@@ -410,6 +433,7 @@ async fn part(
     Param((id, part)): Param<(u32, usize)>,
     Query(q): Query<In>,
 ) -> Result<Json<Value>, Fail> {
+    desk.pace(Kind::Read)?;
     let page = desk.page(id)?;
     Ok(Json(json!(
         desk.translated(&page, part, &q.language).await?
@@ -421,6 +445,7 @@ async fn translate(
     Param(id): Param<u32>,
     Query(q): Query<In>,
 ) -> Result<Response, Fail> {
+    desk.pace(Kind::Read)?;
     language(&q.language)?;
     let page = Arc::new(desk.page(id)?);
     let clock = Instant::now();
@@ -450,9 +475,11 @@ struct Say {
 }
 
 async fn speak(desk: Desk, Json(say): Json<Say>) -> Result<Json<Value>, Fail> {
-    if say.text.chars().count() > LONGEST_SAID {
-        return Err(anyhow!("That line is too long to read at once").into());
-    }
+    desk.pace(Kind::Speak)?;
+    require(
+        say.text.chars().count() <= LONGEST_SAID,
+        "That line is too long to read at once",
+    )?;
     let audio = desk.voice(&say.text, &say.language).await?;
     Ok(Json(
         json!({"audio": BASE64_STANDARD.encode(&audio), "words": word_times(&say.text, &audio)}),
@@ -467,7 +494,12 @@ pub fn run(dir: &Path) -> Result<()> {
 }
 
 async fn serve(dir: &Path) -> Result<()> {
-    let app = Arc::new(App::open(dir)?);
+    let cap = std::env::var("KITABOLO_DAILY_RUPEES")
+        .ok()
+        .map(|c| c.parse().context("KITABOLO_DAILY_RUPEES must be a number"))
+        .transpose()?;
+    let limits = Limits::open(dir.join("spent.json"), cap);
+    let app = Arc::new(App::open(dir, limits)?);
     let routes = Router::new()
         .route(
             "/",

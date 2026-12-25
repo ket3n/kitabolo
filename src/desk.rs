@@ -1,5 +1,6 @@
 use crate::{
     finder::{Finder, Pick},
+    limits::{Kind, Limits},
     sarvam::Sarvam,
     shelf::{Page, Shelf},
 };
@@ -93,16 +94,18 @@ type Shared<T> = Mutex<HashMap<PathBuf, Arc<OnceCell<T>>>>;
 pub struct App {
     pub shelf: Shelf,
     pub imports: Semaphore,
-    pub sarvam: Sarvam,
+    sarvam: Sarvam,
+    limits: Arc<Limits>,
     saved: PathBuf,
     texts: Shared<Vec<String>>,
 }
 
-/// One visitor's view of the app: with their own books.
+/// One visitor's view of the app: their own books, their share of the limits.
 #[derive(Clone)]
 pub struct Desk {
     pub app: Arc<App>,
     pub reader: String,
+    pub sarvam: Sarvam,
 }
 
 fn key(parts: &[&str]) -> String {
@@ -144,13 +147,14 @@ pub fn groups(text: &str) -> Vec<Vec<&str>> {
 }
 
 impl App {
-    pub fn open(dir: &Path) -> Result<Self> {
+    pub fn open(dir: &Path, limits: Limits) -> Result<Self> {
         let saved = dir.join("saved");
         std::fs::create_dir_all(&saved)?;
         Ok(Self {
             shelf: Shelf::open(dir)?,
             imports: Semaphore::new(2),
             sarvam: Sarvam::new()?,
+            limits: Arc::new(limits),
             saved,
             texts: Shared::default(),
         })
@@ -160,6 +164,7 @@ impl App {
         Desk {
             app: self.clone(),
             reader: reader.to_owned(),
+            sarvam: self.sarvam.paid_by(&self.limits, reader),
         }
     }
 
@@ -183,6 +188,10 @@ impl App {
 }
 
 impl Desk {
+    pub fn pace(&self, kind: Kind) -> Result<()> {
+        self.app.limits.pace(&self.reader, kind)
+    }
+
     pub fn page(&self, id: u32) -> Result<Page> {
         self.app
             .shelf
@@ -242,13 +251,13 @@ impl Desk {
                     "Translate {about} into natural, flowing {name}, written fully in the {name} script. Keep every detail. Use the right verb gender for each person. The paragraphs are numbered. Return the same numbers, each paragraph on one line. Output only the numbered lines."
                 );
                 let user: String = paras.iter().enumerate().map(|(n, p)| format!("{}. {p}\n", n + 1)).collect();
-                let reply = self.app.sarvam.chat(&system, &user, 3500).await?;
+                let reply = self.sarvam.chat(&system, &user, 3500).await?;
                 let lines = match numbered(&reply, paras.len()) {
                     Some(lines) => lines,
                     None => {
                         let system = &system;
                         try_join_all(paras.iter().map(|p| async move {
-                            let one = self.app.sarvam.chat(system, &format!("1. {p}"), 3500).await?;
+                            let one = self.sarvam.chat(system, &format!("1. {p}"), 3500).await?;
                             anyhow::Ok(numbered(&one, 1).map_or(one.replace('\n', " "), |mut l| l.remove(0)))
                         }))
                         .await?
@@ -282,7 +291,7 @@ impl Desk {
         if let Ok(raw) = tokio::fs::read(&file).await {
             return Ok(raw);
         }
-        let audio = self.app.sarvam.speak(text, code, speaker).await?;
+        let audio = self.sarvam.speak(text, code, speaker).await?;
         ensure!(audio.len() > 44, "The voice did not arrive. Try again.");
         tokio::fs::write(&file, &audio).await?;
         Ok(audio)
@@ -304,7 +313,7 @@ impl Desk {
 
     pub fn finder<'a>(&'a self, code: &str) -> Result<Finder<'a>> {
         Ok(Finder {
-            sarvam: &self.app.sarvam,
+            sarvam: &self.sarvam,
             shelf: &self.app.shelf,
             language: language(code)?.1,
             reader: &self.reader,

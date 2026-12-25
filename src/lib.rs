@@ -7,6 +7,7 @@ pub mod import;
 pub mod index;
 pub mod intent;
 pub mod library;
+pub mod limits;
 pub mod sarvam;
 pub mod server;
 pub mod setup;

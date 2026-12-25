@@ -1,12 +1,26 @@
+use crate::limits::Limits;
 use anyhow::{Context, Result, bail};
 use base64::{Engine, prelude::BASE64_STANDARD};
 use reqwest::{Client, RequestBuilder, StatusCode, multipart};
 use serde_json::{Value, json};
-use std::time::{Duration, Instant};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 use tokio::{sync::Semaphore, time::sleep};
 
 const BASE: &str = "https://api.sarvam.ai";
 const PATIENCE: u64 = 12;
+const NO_ANSWER: &str = "The reading service did not answer. Try again in a moment.";
+
+/// Rupees per token, character and second, from the Sarvam price list of December 2026.
+mod price {
+    pub const CHAT_IN: f64 = 10.0 / 1e6;
+    pub const CHAT_OUT: f64 = 25.0 / 1e6;
+    pub const DECIDE_IN: f64 = 4.0 / 1e6;
+    pub const SPEAK: f64 = 2.0 / 1e3;
+    pub const LISTEN: f64 = 0.49 / 60.0;
+}
 
 #[derive(Debug)]
 pub struct Busy;
@@ -19,7 +33,13 @@ impl std::fmt::Display for Busy {
 
 impl std::error::Error for Busy {}
 
+#[derive(Clone)]
 pub struct Sarvam {
+    line: Arc<Line>,
+    payer: Option<(Arc<Limits>, String)>,
+}
+
+struct Line {
     http: Client,
     key: Option<String>,
     chat: Semaphore,
@@ -33,9 +53,17 @@ pub struct Heard {
     pub language: String,
 }
 
+fn seconds_of(audio: &[u8]) -> f64 {
+    let each_second = audio
+        .strip_prefix(b"RIFF")
+        .and_then(|_| audio.get(28..32))
+        .map_or(4000, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    audio.len() as f64 / f64::from(each_second.clamp(4000, 192_000))
+}
+
 impl Sarvam {
     pub fn new() -> Result<Self> {
-        Ok(Self {
+        let line = Line {
             http: Client::builder()
                 .timeout(Duration::from_secs(40))
                 .pool_idle_timeout(Duration::from_secs(300))
@@ -48,29 +76,59 @@ impl Sarvam {
             decide: Semaphore::new(10),
             listen: Semaphore::new(10),
             speak: Semaphore::new(10),
+        };
+        Ok(Self {
+            line: Arc::new(line),
+            payer: None,
         })
     }
 
-    async fn send(&self, slots: &Semaphore, make: impl Fn() -> RequestBuilder) -> Result<Value> {
+    pub fn paid_by(&self, limits: &Arc<Limits>, reader: &str) -> Self {
+        Self {
+            line: self.line.clone(),
+            payer: Some((limits.clone(), reader.to_owned())),
+        }
+    }
+
+    async fn send(
+        &self,
+        slots: &Semaphore,
+        cost: impl Fn(&Value) -> f64,
+        make: impl Fn() -> RequestBuilder,
+    ) -> Result<Value> {
+        let listening = std::ptr::eq(slots, &self.line.listen);
         let key = self
+            .line
             .key
             .as_deref()
             .context("SARVAM_API_KEY is not set, so only saved scenes work")?;
+        if let Some((limits, reader)) = &self.payer {
+            limits.afford(reader, listening)?;
+        }
         let started = Instant::now();
         for attempt in 0..5 {
             let slot = slots.acquire().await?;
-            let reply = make().header("api-subscription-key", key).send().await?;
+            let reply = make()
+                .header("api-subscription-key", key)
+                .send()
+                .await
+                .context(NO_ANSWER)?;
             let status = reply.status();
             if status.is_success() {
-                return Ok(reply.json().await?);
+                let reply = reply.json().await?;
+                if let Some((limits, reader)) = &self.payer {
+                    limits.spend(reader, cost(&reply), listening);
+                }
+                return Ok(reply);
             }
             if status != StatusCode::TOO_MANY_REQUESTS && status != StatusCode::SERVICE_UNAVAILABLE
             {
                 let text = reply.text().await?;
-                bail!(
+                eprintln!(
                     "Sarvam {status}: {}",
                     text.chars().take(200).collect::<String>()
                 );
+                bail!(NO_ANSWER);
             }
             let wait = reply
                 .headers()
@@ -96,7 +154,15 @@ impl Sarvam {
         });
         let url = format!("{BASE}/v1/chat/completions");
         let reply = self
-            .send(&self.chat, || self.http.post(&url).json(&body))
+            .send(
+                &self.line.chat,
+                |r| {
+                    let tokens = |kind: &str| r["usage"][kind].as_f64().unwrap_or_default();
+                    tokens("prompt_tokens") * price::CHAT_IN
+                        + tokens("completion_tokens") * price::CHAT_OUT
+                },
+                || self.line.http.post(&url).json(&body),
+            )
             .await?;
         let text = reply["choices"][0]["message"]["content"]
             .as_str()
@@ -108,7 +174,11 @@ impl Sarvam {
         let body = json!({"model": "sarvam-prism", "state": state, "questions": questions});
         let url = format!("{BASE}/v2/systemone");
         let mut reply = self
-            .send(&self.decide, || self.http.post(&url).json(&body))
+            .send(
+                &self.line.decide,
+                |r| r["usage"]["input_tokens"].as_f64().unwrap_or_default() * price::DECIDE_IN,
+                || self.line.http.post(&url).json(&body),
+            )
             .await?;
         Ok(reply["answers"].take())
     }
@@ -122,6 +192,7 @@ impl Sarvam {
             ("srsearch", query),
         ];
         let reply: Value = self
+            .line
             .http
             .get("https://en.wikipedia.org/w/api.php")
             .header("user-agent", "book-finder/0.1")
@@ -155,7 +226,11 @@ impl Sarvam {
         });
         let url = format!("{BASE}/text-to-speech");
         let reply = self
-            .send(&self.speak, || self.http.post(&url).json(&body))
+            .send(
+                &self.line.speak,
+                |_| text.chars().count() as f64 * price::SPEAK,
+                || self.line.http.post(&url).json(&body),
+            )
             .await?;
         Ok(BASE64_STANDARD.decode(reply["audios"][0].as_str().context("no audio")?)?)
     }
@@ -166,22 +241,27 @@ impl Sarvam {
         } else {
             "voice.webm"
         };
+        let seconds = seconds_of(&audio);
         let url = format!("{BASE}/speech-to-text");
         let mime = mime.split(';').next().unwrap_or("audio/webm").to_owned();
         multipart::Part::bytes(Vec::new()).mime_str(&mime)?;
         let reply = self
-            .send(&self.listen, || {
-                let part = multipart::Part::bytes(audio.clone())
-                    .file_name(name)
-                    .mime_str(&mime)
-                    .expect("checked above");
-                let form = multipart::Form::new()
-                    .part("file", part)
-                    .text("model", "saaras:v4")
-                    .text("mode", "transcribe")
-                    .text("language_code", language.to_owned());
-                self.http.post(&url).multipart(form)
-            })
+            .send(
+                &self.line.listen,
+                |_| seconds * price::LISTEN,
+                || {
+                    let part = multipart::Part::bytes(audio.clone())
+                        .file_name(name)
+                        .mime_str(&mime)
+                        .expect("checked above");
+                    let form = multipart::Form::new()
+                        .part("file", part)
+                        .text("model", "saaras:v4")
+                        .text("mode", "transcribe")
+                        .text("language_code", language.to_owned());
+                    self.line.http.post(&url).multipart(form)
+                },
+            )
             .await?;
         Ok(Heard {
             text: reply["transcript"]
@@ -194,5 +274,22 @@ impl Sarvam {
                 .unwrap_or_default()
                 .to_owned(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn charges_by_the_length_of_the_sound() {
+        let mut wav = vec![0u8; 64_000];
+        wav[..4].copy_from_slice(b"RIFF");
+        wav[28..32].copy_from_slice(&32_000u32.to_le_bytes());
+        assert_eq!(seconds_of(&wav), 2.0);
+        wav[28..32].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(seconds_of(&wav) > 0.3);
+        assert_eq!(seconds_of(&[1; 8000]), 2.0);
+        assert_eq!(seconds_of(&[]), 0.0);
     }
 }

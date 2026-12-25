@@ -2,7 +2,7 @@ use crate::{
     desk::Desk,
     import,
     limits::Stop,
-    sarvam::{Busy, SEE_PRICE, Unsure},
+    sarvam::{Gone, SEE_PRICE, Unsure},
     shelf::{No, Sheet, Shelf},
 };
 use anyhow::{Context, Result};
@@ -78,17 +78,17 @@ impl Desk {
     async fn sheet(&self, id: u32, asked: bool) -> Result<()> {
         let shelf = &self.app.shelf;
         let _turn = self.app.scans.turns.take(format!("sheet {id}")).await;
-        let (job, new) = match shelf.sheet(id).context(No::Missing)? {
+        let job = match shelf.sheet(id).context(No::Missing)? {
             Sheet::Ready { .. } | Sheet::Blank => return Ok(()),
             Sheet::Failed if !asked => return Ok(()),
-            Sheet::Sent(job) => (job, false),
-            Sheet::Unread | Sheet::Failed => (self.hand_in(id).await?, true),
+            Sheet::Sent(job) => job,
+            Sheet::Unread | Sheet::Failed => self.hand_in(id).await?,
         };
         let sheet = match self.sarvam.collect(&job).await {
             Ok(Some(words)) => Sheet::with(&words),
             Ok(None) => Sheet::Failed,
             Err(error) => {
-                if !new && !error.is::<Busy>() {
+                if error.is::<Gone>() {
                     shelf.set_sheet(id, Sheet::Failed)?;
                 }
                 return Err(error);

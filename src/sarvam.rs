@@ -18,6 +18,12 @@ const BASE: &str = "https://api.sarvam.ai";
 const PATIENCE: u64 = 12;
 const DECIDE_LIMIT: Duration = Duration::from_millis(2500);
 const LONGEST_LOOK: Duration = Duration::from_secs(150);
+const GONE: &[StatusCode] = &[
+    StatusCode::BAD_REQUEST,
+    StatusCode::NOT_FOUND,
+    StatusCode::GONE,
+    StatusCode::UNPROCESSABLE_ENTITY,
+];
 const LOOK_AGAIN: Duration = Duration::from_millis(400);
 const NO_ANSWER: &str = "The reading service did not answer. Try again in a moment.";
 
@@ -56,6 +62,18 @@ impl std::fmt::Display for Unsure {
 }
 
 impl std::error::Error for Unsure {}
+
+/// Sarvam no longer has this job.
+#[derive(Debug)]
+pub struct Gone;
+
+impl std::fmt::Display for Gone {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(NO_ANSWER)
+    }
+}
+
+impl std::error::Error for Gone {}
 
 #[derive(Clone)]
 pub struct Sarvam {
@@ -258,6 +276,9 @@ impl Sarvam {
                     text.chars().take(200).collect::<String>()
                 );
                 self.failed(room, started);
+                if GONE.contains(&status) {
+                    bail!(Gone);
+                }
                 bail!(NO_ANSWER);
             }
             let wait = reply

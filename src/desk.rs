@@ -1,8 +1,10 @@
 use crate::{
     finder::{Finder, Pick},
     limits::{Kind, Limits},
+    meaning::Meaning,
     sarvam::Sarvam,
     shelf::{No, Page, Shelf},
+    sources::Sources,
 };
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use futures::future::try_join_all;
@@ -11,6 +13,7 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, VecDeque},
+    ops::Range,
     path::{Path, PathBuf},
     sync::{Arc, LazyLock, Mutex},
 };
@@ -50,6 +53,8 @@ type Shared<T> = Mutex<HashMap<PathBuf, Arc<OnceCell<T>>>>;
 pub struct App {
     pub shelf: Shelf,
     pub imports: Arc<Semaphore>,
+    pub sources: Sources,
+    pub meaning: Meaning,
     sarvam: Sarvam,
     limits: Arc<Limits>,
     saved: PathBuf,
@@ -130,9 +135,12 @@ impl App {
     pub fn open(dir: &Path, limits: Limits) -> Result<Self> {
         let saved = dir.join("saved");
         std::fs::create_dir_all(&saved)?;
+        let shelf = Shelf::open(dir)?;
         Ok(Self {
-            shelf: Shelf::open(dir)?,
+            meaning: Meaning::open(dir.join("meaning"), &shelf)?,
+            shelf,
             imports: Arc::new(Semaphore::new(2)),
+            sources: Sources::new()?,
             sarvam: Sarvam::new()?,
             limits: Arc::new(limits),
             saved,
@@ -156,6 +164,7 @@ impl App {
     }
 
     pub fn forget(&self, own_book: u32) -> Result<()> {
+        self.meaning.forget(Shelf::first_of_own(own_book))?;
         let folder = self.folder(Some(own_book));
         self.texts
             .lock()
@@ -364,10 +373,24 @@ impl Desk {
         Some(card)
     }
 
+    /// Gets books ready for finding pages by meaning, without making the reader wait.
+    pub fn prepare(&self, books: Vec<Range<u32>>) {
+        let desk = self.clone();
+        tokio::spawn(async move {
+            let App { meaning, shelf, .. } = &*desk.app;
+            for book in books {
+                if let Err(error) = meaning.prepare(&desk.sarvam, shelf, &book).await {
+                    eprintln!("A book was not prepared: {error:#}");
+                }
+            }
+        });
+    }
+
     pub fn finder<'a>(&'a self, code: &str) -> Result<Finder<'a>> {
         Ok(Finder {
             sarvam: &self.sarvam,
             shelf: &self.app.shelf,
+            meaning: &self.app.meaning,
             language: language(code)?.1,
             reader: &self.reader,
         })
@@ -478,7 +501,7 @@ pub fn word_times(text: &str, sound: &Sound) -> Vec<f32> {
 pub fn page_json(page: &Page) -> Value {
     json!({
         "id": page.id, "title": page.title, "author": page.author,
-        "number": page.id - page.first + 1, "of": page.of, "parts": groups(&page.text), "language": page.language,
+        "number": page.id - page.first + 1, "of": page.of, "parts": groups(&page.text), "language": page.language, "url": page.url,
     })
 }
 

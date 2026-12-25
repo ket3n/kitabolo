@@ -4,11 +4,12 @@ use crate::{
         self, App, Desk, LANGUAGES, WEB, groups, language, language_name, page_json, word_times,
     },
     finder::{Plan, books_for, english, recall},
-    import,
-    intent::{Act, Intent, Screen, understand},
+    import::{self, Opened},
+    intent::{Act, Intent, Screen, call, understand, wakes},
     limits::{Kind, Limits, Stop},
-    sarvam::Busy,
+    sarvam::{Busy, Heard},
     shelf::{No, Shelf},
+    sources::{self, Site},
 };
 use anyhow::{Context, Result, ensure};
 use axum::{
@@ -20,7 +21,7 @@ use axum::{
     routing::{delete, get, post},
 };
 use base64::{Engine, prelude::BASE64_STANDARD};
-use futures::{StreamExt, stream::FuturesUnordered};
+use futures::{StreamExt, future::try_join_all, stream::FuturesUnordered};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -165,10 +166,25 @@ struct Speech {
     #[serde(default)]
     language: String,
     #[serde(default)]
-    short: bool,
+    hint: String,
+    #[serde(default)]
+    asleep: bool,
+    #[serde(default)]
+    long: u32,
 }
 
-/// A short clip is too little for finding the language, so the reader's usual one is used.
+const SHORT: u32 = 3000;
+const CLEAR: u32 = 1700;
+
+/// Whether the reader has changed language. A very short clip must agree with the one before it.
+fn changed(speech: &Speech, heard: &Heard) -> bool {
+    heard.language != speech.language
+        && heard.sure >= 0.9
+        && LANGUAGES.iter().any(|l| l.0 == heard.language)
+        && (speech.long >= CLEAR || heard.language == speech.hint)
+}
+
+/// Hears short clips twice: finding the language by itself, and expecting command words in the usual one.
 async fn hear(
     desk: Desk,
     Query(speech): Query<Speech>,
@@ -181,14 +197,38 @@ async fn hear(
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("audio/webm");
-    let terms = desk::terms(&speech.language).filter(|_| speech.short);
-    let code = terms.as_ref().map_or("unknown", |_| &speech.language);
-    let heard = desk
-        .sarvam
-        .listen(audio.to_vec(), mime, code, terms.as_deref())
-        .await?;
+    let terms = desk::terms(&speech.language).filter(|_| speech.long < SHORT);
+    if speech.asleep {
+        let code = terms.as_ref().map_or("unknown", |_| &speech.language);
+        let heard = desk
+            .sarvam
+            .listen(audio.to_vec(), mime, code, terms.as_deref())
+            .await?;
+        let text = if wakes(&heard.text) { &heard.text } else { "" };
+        return Ok(Json(json!({"text": text, "call": call(text)})));
+    }
+    let free = desk.sarvam.listen(audio.to_vec(), mime, "unknown", None);
+    let (heard, told, hint) = if let Some(terms) = &terms {
+        let usual = desk
+            .sarvam
+            .listen(audio.to_vec(), mime, &speech.language, Some(terms));
+        let (free, usual) = tokio::join!(free, usual);
+        let named = [&usual, &free]
+            .into_iter()
+            .flatten()
+            .find(|h| wakes(&h.text));
+        let (called, told) = (named.is_some(), named.and_then(|h| call(&h.text)));
+        match free {
+            Ok(free) if usual.is_err() || !called && changed(&speech, &free) => (free, told, None),
+            free => (usual?, told, free.ok().map(|f| f.language)),
+        }
+    } else {
+        let free = free.await?;
+        let told = call(&free.text);
+        (free, told, None)
+    };
     Ok(Json(
-        json!({"text": heard.text, "language": heard.language, "ms": ms(clock)}),
+        json!({"text": heard.text, "language": heard.language, "hint": hint, "call": told, "ms": ms(clock)}),
     ))
 }
 
@@ -271,6 +311,7 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
         .map(|(q, a)| format!("Librarian: {q}\nReader: {a}\n"))
         .collect();
     let request = format!("{}\n{talk}", ask.text);
+    let said = ask.chat.last().map_or(&ask.text, |(_, answer)| answer);
     let own = desk.app.shelf.own_books(&desk.reader);
     let screen = Screen {
         own: own
@@ -284,6 +325,15 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
 
     let sorted = async {
         match &ask.agreed {
+            // The planner asked for a search, and what kind it is depends on the words.
+            Some(kind) if kind == "find" => {
+                let mut found = understand(&desk.sarvam, &request, &Screen::default()).await?;
+                if !found.searches() {
+                    found.kind = "material".to_owned();
+                }
+                (found.sure, found.meant) = (1.0, 1.0);
+                Ok(found)
+            }
             Some(kind) => Ok(Intent {
                 kind: kind.clone(),
                 sure: 1.0,
@@ -298,7 +348,7 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
     let planned = ask.agreed.is_none().then(|| {
         let (desk, said, screen, name) = (
             desk.clone(),
-            ask.text.clone(),
+            said.clone(),
             screen.clone(),
             spoken.to_owned(),
         );
@@ -314,7 +364,7 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
     let mut intent = sorted?;
     let understood = ms(clock);
     if !ask.voice && intent.kind == "none" {
-        intent.kind = "scene".to_owned();
+        intent.kind = "material".to_owned();
     }
     let act = if intent.kind == "chat" && !ask.voice {
         Act::Reply
@@ -326,10 +376,10 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
     let mut plan = None;
     if act == Act::Do || act == Act::Reply {
         let agreed = ask.agreed.is_some();
-        let made = agent::respond(&intent, agreed, &ask.text, &screen, async {
+        let made = agent::respond(&intent, agreed, said, &screen, async {
             match planned {
                 Some(planned) => planned.await?,
-                None => agent::plan(&desk.sarvam, &ask.text, &screen, spoken).await,
+                None => agent::plan(&desk.sarvam, said, &screen, spoken).await,
             }
         });
         let own_way = !intent.controls() && act == Act::Do;
@@ -339,15 +389,29 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
             plan = made
                 .await
                 .ok()
+                .map(|mut p| {
+                    if intent.searches() {
+                        p.without_language(&ask.language);
+                    }
+                    p
+                })
                 .filter(|p| p.say.is_none() && !p.steps.is_empty() && !p.only_searches())
-                .filter(|_| intent.kind != "no" || !bare(&ask.text));
+                .filter(|_| intent.kind != "no" || !bare(said))
+                // The page holds what the reader is agreeing to, so a new plan would only ask again.
+                .filter(|_| intent.kind != "yes");
         }
     }
-    if let Some(plan) = plan {
+    if let Some(mut plan) = plan {
+        let past = screen.past.get(intent.item.wrapping_sub(1));
+        if let Some(book) = past.filter(|_| intent.kind == "past") {
+            plan.open_instead(book.split(": ").next().unwrap_or(book));
+        }
         let ms = json!({"understand": understood, "plan": ms(clock) - understood});
         if let Some(step) = plan.unasked(&intent) {
             intent.kind = step.to_owned();
-            return Ok(Json(json!({"act": Act::Check, "intent": intent, "ms": ms})));
+            return Ok(Json(json!({
+                "act": Act::Check, "intent": intent, "steps": plan.steps, "wrote": plan.wrote, "ms": ms,
+            })));
         }
         if let Some(text) = &plan.say {
             desk.said(text, None);
@@ -383,6 +447,17 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
     }
 
     let looking = Instant::now();
+    let look = || {
+        let sources = &desk.app.sources;
+        sources.look(&desk.sarvam, &request, &ask.language, spoken)
+    };
+    if intent.kind == "material" {
+        let pieces = look().await?;
+        return Ok(Json(json!({
+            "act": act, "intent": intent, "cards": [], "pieces": pieces, "missing": null, "exact": true,
+            "ms": {"understand": understood, "find": ms(looking)},
+        })));
+    }
     let (plan, answer) = if intent.kind == "book" {
         let plan = books_for(&desk.sarvam, &request).await?;
         let answer = finder.suggest(&request, &plan).await?;
@@ -392,16 +467,31 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
             Some(text) => text?,
             None => english(&desk.sarvam, &request).await?,
         };
-        let (recalled, native) =
-            tokio::join!(recall(&desk.sarvam, &plainly), finder.native(&plainly));
+        let (recalled, native, sense) = tokio::join!(
+            recall(&desk.sarvam, &plainly),
+            finder.native(&plainly),
+            finder.sense(&request)
+        );
         let mut plan = recalled?;
         plan.words = format!("{} {native}", plan.words);
-        let answer = finder.scene(&request, &plan).await?;
+        let answer = finder.scene(&request, &plan, &sense).await?;
+        let named = plan.books.iter().take(2);
+        let named = named.filter_map(|(t, a)| desk.app.shelf.book(&desk.reader, t, a));
+        desk.prepare(named.map(|b| b.range).collect());
         (plan, answer)
     };
     let cards: Vec<Value> = answer.picks.iter().filter_map(|p| desk.card(p)).collect();
+    let unseen = answer
+        .missing
+        .as_ref()
+        .map_or(cards.is_empty(), |m| m["add"].is_null());
+    let pieces = if unseen {
+        look().await.unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     Ok(Json(json!({
-        "act": act, "intent": intent, "cards": cards, "missing": answer.missing, "exact": answer.exact,
+        "act": act, "intent": intent, "cards": cards, "pieces": pieces, "missing": answer.missing, "exact": answer.exact,
         "plan": plan, "ms": {"understand": understood, "find": ms(looking)},
     })))
 }
@@ -441,9 +531,10 @@ async fn bring(desk: Desk, Json(bring): Json<Bring>) -> Result<Json<Value>, Fail
     let book = desk.app.shelf.add(bring.id).await?;
     let fetched = ms(clock);
     let finder = desk.finder(&bring.language)?;
+    desk.prepare(vec![book.range.clone()]);
     let mut picks = Vec::new();
     if bring.wanted == "scene" {
-        picks = finder.inside(&bring.text, &bring.plan, &book).await?;
+        picks = finder.inside(&bring.text, &bring.plan, &[], &book).await?;
     }
     let exact = bring.wanted != "scene" || !picks.is_empty();
     if picks.is_empty() {
@@ -457,6 +548,30 @@ async fn bring(desk: Desk, Json(bring): Json<Bring>) -> Result<Json<Value>, Fail
     Ok(Json(
         json!({"kind": "cards", "cards": cards, "exact": exact, "ms": {"fetch": fetched, "all": ms(clock)}}),
     ))
+}
+
+#[derive(Deserialize)]
+struct Wanted {
+    site: Site,
+    language: String,
+    title: String,
+}
+
+async fn article(desk: Desk, Json(wanted): Json<Wanted>) -> Result<Json<Value>, Fail> {
+    desk.pace(Kind::Ask)?;
+    short([&wanted.title])?;
+    let App { shelf, sources, .. } = &*desk.app;
+    let url = sources::link(wanted.site, &wanted.language, &wanted.title);
+    let id = match shelf.article(&url) {
+        Some(id) => id,
+        None => {
+            let found = sources
+                .article(wanted.site, &wanted.language, &wanted.title)
+                .await?;
+            shelf.keep_article(&found)?
+        }
+    };
+    Ok(Json(page_json(&desk.page(id)?)))
 }
 
 #[derive(Deserialize)]
@@ -551,15 +666,31 @@ async fn upload(desk: Desk, Query(file): Query<Upload>, body: Body) -> Result<Js
         .context(Refused(
             "The file did not arrive. It must be smaller than 30 MB.",
         ))?;
-    let id = tokio::task::spawn_blocking({
-        let desk = desk.clone();
-        move || {
-            let _slot = slot;
-            let book = import::read_apart(&file.name, bytes)?;
-            desk.app.shelf.keep(&desk.reader, book)
+    let photo = import::photo(&file.name);
+    let opened = match photo {
+        Some(_) => Opened::Pictures(vec![bytes.to_vec()]),
+        None => {
+            let name = file.name.clone();
+            tokio::task::spawn_blocking(move || import::open_apart(&name, bytes)).await??
         }
-    })
-    .await??;
+    };
+    let book = match opened {
+        Opened::Book(book) => book,
+        Opened::Pictures(parts) => {
+            let mime = photo.unwrap_or("application/pdf");
+            let read = parts.iter().map(|p| desk.sarvam.see(&file.name, mime, p));
+            import::from_pictures(&file.name, try_join_all(read).await?.join("\n\n"))?
+        }
+    };
+    drop(slot);
+    let id = desk.app.shelf.keep(&desk.reader, book)?;
+    let own = desk.app.shelf.own_books(&desk.reader);
+    desk.prepare(
+        own.into_iter()
+            .filter(|b| b.0 == id)
+            .map(|b| b.1.range)
+            .collect(),
+    );
     Ok(Json(own_json(&desk, id).context("The book was not kept")?))
 }
 
@@ -674,6 +805,7 @@ async fn serve(dir: &Path) -> Result<()> {
         .route("/api/hear", post(hear))
         .route("/api/ask", post(ask))
         .route("/api/bring", post(bring))
+        .route("/api/article", post(article))
         .route("/api/answer", post(answer))
         .route("/api/page/{id}", get(page))
         .route("/api/page/{id}/part/{part}", get(part))

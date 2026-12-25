@@ -4,7 +4,9 @@ use crate::{
     shelf::{No, ROOM},
 };
 use anyhow::{Context, Result, anyhow, bail, ensure};
-use serde::{Deserialize, Serialize};
+use axum::body::Bytes;
+use base64::{Engine, prelude::BASE64_STANDARD};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
     collections::HashMap,
     io::{Cursor, Read, Write},
@@ -16,6 +18,10 @@ const MOST_REPLY: u64 = 160 << 20;
 const MEMORY: u64 = 1 << 30;
 const SECONDS: u64 = 20;
 const TOO_LARGE: &str = "This book is too large";
+/// Sarvam reads at most this many pages in one request.
+const SHEETS: usize = 20;
+const MOST_SCANNED: usize = 100;
+const PICTURES: &str = "The pages are pictures, so their words must be read by eye.";
 const UNREADABLE: &str = "This file could not be read. Try an EPUB or text file of the same book.";
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -177,36 +183,45 @@ pub fn read(name: &str, bytes: &[u8]) -> Result<Imported> {
                 anyhow!("This EPUB file is damaged")
             }
         })?,
-        "pdf" => Raw {
-            title: String::new(),
-            author: String::new(),
-            text: pdf_extract::extract_text_from_mem(bytes)
-                .context("This PDF could not be read. It may be locked or damaged.")?,
-        },
+        "pdf" => {
+            let text = pdf_extract::extract_text_from_mem(bytes).unwrap_or_default();
+            ensure!(legible(&text), PICTURES);
+            Raw {
+                title: String::new(),
+                author: String::new(),
+                text,
+            }
+        }
         "txt" => Raw {
             title: String::new(),
             author: String::new(),
             text: plain_text(bytes).context(UNREADABLE)?,
         },
-        _ => bail!("Use an EPUB, PDF or text file"),
+        _ => bail!("Use an EPUB, PDF or text file, or a photo of a page"),
     };
-    let letters = book.text.chars().filter(|c| c.is_alphabetic()).count();
-    ensure!(
-        letters > 200,
-        "No readable text was found. If the pages are scanned pictures, they cannot be read yet."
-    );
-    let broken = book.text.chars().filter(|&c| c == '\u{fffd}').count();
-    ensure!(
-        broken * 20 < letters,
-        "The letters in this file could not be read. Try an EPUB or text file of the same book."
-    );
+    ensure!(legible(&book.text), UNREADABLE);
     if book.title.is_empty() {
-        book.title = stem
-            .replace(['_', '-'], " ")
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ");
+        book.title = named_after(stem);
     }
+    bound(book)
+}
+
+fn letters(text: &str) -> usize {
+    text.chars().filter(|c| c.is_alphabetic()).count()
+}
+
+fn legible(text: &str) -> bool {
+    let broken = text.chars().filter(|&c| c == '\u{fffd}').count();
+    let letters = letters(text);
+    letters > 200 && broken * 20 < letters
+}
+
+fn named_after(stem: &str) -> String {
+    let name = stem.replace(['_', '-'], " ");
+    name.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn bound(book: Raw) -> Result<Imported> {
     let mut pages = split_pages(&book.text, 450);
     ensure!(pages.len() <= ROOM as usize, TOO_LARGE);
     pages.retain(|p| p.chars().any(index::letter));
@@ -216,6 +231,48 @@ pub fn read(name: &str, bytes: &[u8]) -> Result<Imported> {
         language: language_of(&book.text).to_owned(),
         pages,
     })
+}
+
+/// What kind of picture this is, if it is one that Sarvam can read.
+pub fn photo(name: &str) -> Option<&'static str> {
+    match name.rsplit_once('.')?.1.to_lowercase().as_str() {
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "png" => Some("image/png"),
+        _ => None,
+    }
+}
+
+/// Makes a book from words that were read from pictures.
+pub fn from_pictures(name: &str, text: String) -> Result<Imported> {
+    ensure!(letters(&text) > 20, "No words were found in this picture.");
+    bound(Raw {
+        title: named_after(name.rsplit_once('.').map_or(name, |n| n.0)),
+        author: String::new(),
+        text,
+    })
+}
+
+/// Cuts a scanned PDF into parts that are short enough to be read in one request each.
+pub fn cut(bytes: &[u8]) -> Result<Vec<String>> {
+    let whole = pdf_extract::Document::load_mem(bytes).context(UNREADABLE)?;
+    let count = whole.get_pages().len();
+    ensure!(count > 0, UNREADABLE);
+    ensure!(count <= MOST_SCANNED, TOO_LARGE);
+    (0..count)
+        .step_by(SHEETS)
+        .map(|from| {
+            let mut part = whole.clone();
+            let others: Vec<u32> = (0..count)
+                .filter(|n| !(from..from + SHEETS).contains(n))
+                .map(|n| n as u32 + 1)
+                .collect();
+            part.delete_pages(&others);
+            part.prune_objects();
+            let mut out = Vec::new();
+            part.save_to(&mut out)?;
+            Ok(BASE64_STANDARD.encode(out))
+        })
+        .collect()
 }
 
 #[cfg(unix)]
@@ -247,7 +304,11 @@ fn limited(command: &mut Command) -> &mut Command {
 }
 
 /// Reads the file in a separate, limited process, because a hostile file can exhaust the stack or memory.
-pub fn read_apart(name: &str, bytes: impl AsRef<[u8]> + Send + 'static) -> Result<Imported> {
+fn apart<T: DeserializeOwned>(
+    job: &str,
+    name: &str,
+    bytes: impl AsRef<[u8]> + Send + 'static,
+) -> Result<T> {
     let program = if cfg!(target_os = "linux") {
         "/proc/self/exe".into()
     } else {
@@ -255,7 +316,7 @@ pub fn read_apart(name: &str, bytes: impl AsRef<[u8]> + Send + 'static) -> Resul
     };
     let mut command = Command::new(program);
     command
-        .args(["read", name])
+        .args([job, name])
         .env_clear()
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -274,7 +335,7 @@ pub fn read_apart(name: &str, bytes: impl AsRef<[u8]> + Send + 'static) -> Resul
     feed.join().ok();
     got?;
     ensure!(status?.success(), UNREADABLE);
-    let reply: Result<Imported, String> = serde_json::from_slice(&reply).context(UNREADABLE)?;
+    let reply: Result<T, String> = serde_json::from_slice(&reply).context(UNREADABLE)?;
     reply.map_err(|e| {
         if e == TOO_LARGE {
             No::Long.into()
@@ -284,10 +345,27 @@ pub fn read_apart(name: &str, bytes: impl AsRef<[u8]> + Send + 'static) -> Resul
     })
 }
 
-pub fn answer_apart(name: &str) -> Result<()> {
+pub enum Opened {
+    Book(Imported),
+    Pictures(Vec<Vec<u8>>),
+}
+
+pub fn open_apart(name: &str, bytes: Bytes) -> Result<Opened> {
+    match apart("read", name, bytes.clone()) {
+        Ok(book) => Ok(Opened::Book(book)),
+        Err(error) if error.to_string() == PICTURES => {
+            let parts: Vec<String> = apart("cut", name, bytes)?;
+            let parts = parts.iter().map(|p| BASE64_STANDARD.decode(p));
+            Ok(Opened::Pictures(parts.collect::<Result<_, _>>()?))
+        }
+        Err(error) => Err(error),
+    }
+}
+
+pub fn answer_apart<T: Serialize>(job: impl Fn(&[u8]) -> Result<T>) -> Result<()> {
     let mut bytes = Vec::new();
     std::io::stdin().read_to_end(&mut bytes)?;
-    let reply = read(name, &bytes).map_err(|e| e.to_string());
+    let reply = job(&bytes).map_err(|e| e.to_string());
     Ok(serde_json::to_writer(std::io::stdout().lock(), &reply)?)
 }
 

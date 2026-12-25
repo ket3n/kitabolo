@@ -1,6 +1,8 @@
 use crate::{
     desk::language_name,
     index,
+    library::front_matter,
+    meaning::{Meaning, Near},
     sarvam::Sarvam,
     shelf::{Found, Shelf},
 };
@@ -31,7 +33,7 @@ const CONFIRM: &str = "A reader describes a scene. Does this scene really happen
 
 const FIT: &str = "A reader wants something to read. Below are numbered books you are suggesting. For each, output one line: the number, a colon, then in {language} one sentence under 16 words saying what the book is about and why it suits this reader. Output only those lines.";
 
-const GUIDE: &str = "You are a warm librarian helping a reader choose a story. Ask ONE short question in {language} that helps you choose, only about what kind of story, people or places they enjoy, or how they want to feel. Never ask when or how they will read. Never repeat a question already asked. Output exactly one line in {language}: the question, then 3 short answers of at most 4 words each, all separated by |. Example shape: question?|answer|answer|answer";
+const GUIDE: &str = "You are a warm librarian helping a reader choose something to read: a story, a book, a poem or an article on any topic. Ask ONE short question in {language} that helps you choose, only about the topics, kinds of reading, people or places they enjoy, or how they want to feel. Never ask when or how they will read. Never repeat a question already asked. Output exactly one line in {language}: the question, then 3 short answers of at most 4 words each, all separated by |. Example shape: question?|answer|answer|answer";
 
 const WEB: &str = "A reader described a scene. Below are web search results. If one of them clearly names the book the scene comes from, output it as Title by Author. Otherwise output NONE. Output nothing else.";
 
@@ -55,6 +57,9 @@ pub struct Answer {
     pub web: bool,
     pub exact: bool,
 }
+
+/// A request as numbers that stand for its meaning. Empty when they could not be had.
+pub type Sense = [f32];
 
 fn title_and_author(text: &str) -> Option<(String, String)> {
     let clean = text.trim().trim_matches(['"', '*', '.', '“', '”']);
@@ -145,8 +150,10 @@ pub fn extract(text: &str, query: &str, size: usize) -> (String, usize) {
         }
     }
     let mut out = String::new();
+    let mut letters = 0;
     for (_, part) in &parts[best.min(parts.len())..] {
-        if out.len() + part.len() > size && !out.is_empty() {
+        letters += part.chars().count();
+        if letters > size && !out.is_empty() {
             break;
         }
         out.push_str(part.trim());
@@ -194,6 +201,7 @@ fn picked(reply: &str, count: usize) -> Vec<usize> {
 pub struct Finder<'a> {
     pub sarvam: &'a Sarvam,
     pub shelf: &'a Shelf,
+    pub meaning: &'a Meaning,
     pub language: &'a str,
     pub reader: &'a str,
 }
@@ -223,29 +231,33 @@ impl Finder<'_> {
         request: &str,
         plan: &Plan,
         ids: &[u32],
+        near: &[Near],
         size: usize,
     ) -> Result<Vec<Pick>> {
         if ids.is_empty() {
             return Ok(Vec::new());
         }
         let query = format!("{} {}", plan.words, plan.scene);
-        let mut lines = Vec::new();
+        let mut shown = Vec::new();
         let mut list = format!("Request: {request}\nIn English: {}\n\n", plan.scene);
-        for (n, &id) in ids.iter().enumerate() {
+        for &id in ids {
             let Some(page) = self.shelf.page(id) else {
                 continue;
             };
-            let (text, line) = extract(&page.text, &query, size);
+            let (text, line) = match near.iter().find(|n| n.page == id) {
+                Some(near) => near.words(&page.text),
+                None => extract(&page.text, &query, size),
+            };
             let title: String = page.title.chars().take(50).collect();
-            list.push_str(&format!("{}. [{title}] {text}\n\n", n + 1));
-            lines.push(line);
+            list.push_str(&format!("{}. [{title}] {text}\n\n", shown.len() + 1));
+            shown.push((id, line));
         }
         let reply = self.sarvam.chat(PICK, &list, 20).await?;
-        Ok(picked(&reply, lines.len())
+        Ok(picked(&reply, shown.len())
             .into_iter()
             .map(|n| Pick {
-                id: ids[n],
-                scene: lines[n],
+                id: shown[n].0,
+                scene: shown[n].1,
                 why: String::new(),
             })
             .collect())
@@ -288,10 +300,34 @@ impl Finder<'_> {
         join_all(asks).await.join(" ")
     }
 
-    pub async fn inside(&self, request: &str, plan: &Plan, book: &Found) -> Result<Vec<Pick>> {
+    pub async fn sense(&self, request: &str) -> Vec<f32> {
+        let ask = format!("task: search result | query: {}", request.trim());
+        let sense = self.sarvam.embed(&[ask]).await;
+        sense.ok().and_then(|mut s| s.pop()).unwrap_or_default()
+    }
+
+    fn unless_front(&self, id: &u32) -> bool {
+        let page = self.shelf.page(*id);
+        page.is_some_and(|p| !front_matter(&p.text))
+    }
+
+    pub async fn inside(
+        &self,
+        request: &str,
+        plan: &Plan,
+        sense: &Sense,
+        book: &Found,
+    ) -> Result<Vec<Pick>> {
         let query = format!("{} {}", plan.words, plan.scene);
-        let ids = self.shelf.search(&query, 12, book.range.clone());
-        self.choose(request, plan, &ids, 900).await
+        let near = self.meaning.inside(sense, &book.range, 8);
+        let mut ids: Vec<u32> = near.iter().map(|n| n.page).collect();
+        ids.retain(|id| self.unless_front(id));
+        for id in self.shelf.search(&query, 12, book.range.clone()) {
+            if ids.len() < 16 && !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+        self.choose(request, plan, &ids, &near, 900).await
     }
 
     pub async fn starts(&self, request: &str, books: &[Found]) -> Result<Vec<Pick>> {
@@ -409,7 +445,7 @@ impl Finder<'_> {
         })
     }
 
-    pub async fn scene(&self, request: &str, plan: &Plan) -> Result<Answer> {
+    pub async fn scene(&self, request: &str, plan: &Plan, sense: &Sense) -> Result<Answer> {
         let own = self.shelf.own_books(self.reader);
         let query = format!("{} {}", plan.words, plan.scene);
         let mut ids: Vec<u32> = own
@@ -417,10 +453,17 @@ impl Finder<'_> {
             .flat_map(|o| self.shelf.search(&query, 4, o.1.range.clone()))
             .take(12)
             .collect();
+        let owned: Vec<Found> = own.into_iter().map(|o| o.1).collect();
+        let mut near = self.meaning.search(sense, &owned, 8);
+        ids.extend(near.iter().map(|n| n.page));
         let mut named = None;
         let mut books: Vec<Found> = Vec::new();
         for (n, (title, author)) in plan.books.iter().enumerate() {
             if let Some(book) = self.shelf.book(self.reader, title, author) {
+                let most = if n == 0 { 6 } else { 3 };
+                let inside = self.meaning.inside(sense, &book.range, most);
+                ids.extend(inside.iter().map(|n| n.page));
+                near.extend(inside);
                 ids.extend(self.shelf.search(
                     &query,
                     if n == 0 { 9 } else { 5 },
@@ -437,18 +480,19 @@ impl Finder<'_> {
                 .search(&query, 8, self.shelf.library.everywhere()),
         );
         let mut seen = std::collections::HashSet::new();
-        ids.retain(|id| seen.insert(*id));
-        ids.truncate(28);
+        ids.retain(|id| seen.insert(*id) && self.unless_front(id));
+        ids.truncate(32);
 
-        let mut picks = self.choose(request, plan, &ids, 480).await?;
+        let mut picks = self.choose(request, plan, &ids, &near, 480).await?;
         if picks.is_empty()
             && let Some(book) = &named
         {
-            picks = self.inside(request, plan, book).await?;
+            picks = self.inside(request, plan, sense, book).await?;
         }
-        let from_named = picks
-            .iter()
-            .any(|p| Shelf::is_own(p.id) || books.iter().any(|b| b.range.contains(&p.id)));
+        let named_page =
+            |p: &Pick| Shelf::is_own(p.id) || books.iter().any(|b| b.range.contains(&p.id));
+        picks.sort_by_key(|p| !named_page(p));
+        let from_named = picks.iter().any(named_page);
         let absent = plan
             .books
             .first()
@@ -494,7 +538,7 @@ impl Finder<'_> {
         };
         if let Some(book) = self.shelf.book(self.reader, &title, &author) {
             return Ok(Answer {
-                picks: self.inside(request, plan, &book).await?,
+                picks: self.inside(request, plan, sense, &book).await?,
                 ..nothing
             });
         }

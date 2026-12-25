@@ -152,9 +152,19 @@ pub fn split_pages(text: &str, words: usize) -> Vec<String> {
     out
 }
 
+/// A page with this much running text is kept even if a contents list shares it.
+const STORY_WORDS: usize = 150;
+
 pub fn front_matter(page: &str) -> bool {
     let low = page.to_lowercase();
     let count = |word: &str| low.matches(word).count();
+    let story = low
+        .lines()
+        .filter(|l| l.len() > 120 && l.matches("chapter").count() < 3)
+        .map(|l| l.split(' ').count());
+    if story.sum::<usize>() >= STORY_WORDS {
+        return false;
+    }
     count("chapter") + count("illustration") > 5
         || (low.contains("contents") && page.lines().filter(|l| l.len() < 60).count() > 8)
         || ["transcriber", "all rights reserved", "printed in", "ebook"]
@@ -369,6 +379,18 @@ impl Library {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_story_that_shares_a_page_with_the_contents_is_not_hidden() {
+        let contents = "CONTENTS\n".to_owned() + &"CHAPTER I. Down the Hole\n".repeat(12);
+        let story = "Alice was beginning to get very tired of sitting by her sister. ".repeat(20);
+        assert!(front_matter(&contents));
+        assert!(!front_matter(&format!("{contents}{story}")));
+        assert!(front_matter(&format!(
+            "{contents}{}",
+            "CHAPTER II. The Pool ".repeat(60)
+        )));
+    }
 
     #[test]
     fn opens_at_the_first_chapter_not_the_preface() {

@@ -1,5 +1,7 @@
 use anyhow::{Result, bail};
-use kitabolo::{bench, import, library, server, setup};
+#[cfg(target_os = "linux")]
+use kitabolo::bench;
+use kitabolo::{import, library, server, setup};
 use std::path::Path;
 
 fn main() -> Result<()> {
@@ -14,6 +16,7 @@ fn main() -> Result<()> {
             Path::new(dir),
         ),
         ["read", name] => import::answer_apart(name),
+        #[cfg(target_os = "linux")]
         ["bench", dir] => bench::run(Path::new(dir)),
         _ => bail!(
             "use: kitabolo | kitabolo setup | kitabolo serve <dir> | kitabolo build <dir> <books.jsonl>... | kitabolo bench <dir>"

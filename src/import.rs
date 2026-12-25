@@ -210,7 +210,10 @@ fn limited(command: &mut Command) -> &mut Command {
                 rlim_cur: most as _,
                 rlim_max: most as _,
             };
-            unsafe { libc::setrlimit(what, &limit) };
+            let failed = unsafe { libc::setrlimit(what, &limit) } != 0;
+            if failed && cfg!(target_os = "linux") {
+                return Err(std::io::Error::last_os_error());
+            }
         }
         Ok(())
     };

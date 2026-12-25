@@ -12,7 +12,7 @@ In progress. It runs on your own computer today. The full voice guide in the int
 
 ## Setup
 
-You need [Rust](https://rustup.rs) 1.91 or newer, about 150 MB of disk space and a [Sarvam API key](https://dashboard.sarvam.ai).
+You need [Rust](https://rustup.rs) 1.91 or newer, Linux (macOS has not been tested), about 600 MB of disk space and a [Sarvam API key](https://dashboard.sarvam.ai).
 
 ```sh
 git clone https://github.com/ket3n/kitabolo
@@ -32,6 +32,10 @@ Open http://localhost:4100 and allow the microphone. `setup` downloads about 60 
 - Turn pages, switch books and change the reading speed by voice, with no button to press.
 - Add your own EPUB, PDF or text books and search inside them.
 - If a book is missing and free to share, it is fetched while you wait. Otherwise you see where to find it.
+
+## Your voice and your searches
+
+While the microphone is on, Kitabolo hears everyone nearby. Your computer sends that speech to Sarvam to turn it into text, and does not keep the sound. When a scene is hard to place, a plain English version of it is searched on Wikipedia.
 
 ## How a scene becomes a page
 

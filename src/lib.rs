@@ -1,3 +1,4 @@
+#[cfg(target_os = "linux")]
 pub mod bench;
 pub mod catalogue;
 pub mod finder;

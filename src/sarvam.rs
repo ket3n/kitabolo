@@ -51,10 +51,6 @@ impl Sarvam {
         })
     }
 
-    pub fn ready(&self) -> bool {
-        self.key.is_some()
-    }
-
     async fn send(&self, slots: &Semaphore, make: impl Fn() -> RequestBuilder) -> Result<Value> {
         let key = self
             .key

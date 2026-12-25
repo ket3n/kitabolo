@@ -92,6 +92,8 @@ Set `KITABOLO_CONTACT` to your email or website if you run Kitabolo for others. 
 
 ## Limits for a shared server
 
+See how long each step took and what it cost with `cargo run --release -- usage`. The notes are kept in `data/usage.jsonl` and never hold what was said or read.
+
 Reading a scanned page costs ₹0.50, so a 100-page scan costs ₹50.
 
 Set `KITABOLO_DAILY_RUPEES` to stop calling Sarvam once that much is spent in a day. One visitor can use a quarter of it, and listening can use at most 40%. Examples and pages that were already opened keep working. Without it there is no spending limit, only a limit on requests per minute.

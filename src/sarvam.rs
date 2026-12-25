@@ -48,12 +48,27 @@ pub struct Sarvam {
 struct Line {
     http: Client,
     key: Option<String>,
-    chat: Semaphore,
-    decide: Semaphore,
-    embed: Semaphore,
-    see: Semaphore,
-    listen: Semaphore,
-    speak: Semaphore,
+    chat: Room,
+    decide: Room,
+    embed: Room,
+    see: Room,
+    listen: Room,
+    speak: Room,
+}
+
+/// How many calls of one kind may run at once.
+struct Room {
+    name: &'static str,
+    slots: Semaphore,
+}
+
+impl Room {
+    fn new(name: &'static str, most: usize) -> Self {
+        Self {
+            name,
+            slots: Semaphore::new(most),
+        }
+    }
 }
 
 pub struct Heard {
@@ -113,12 +128,12 @@ impl Sarvam {
             key: std::env::var("SARVAM_API_KEY")
                 .ok()
                 .filter(|k| !k.trim().is_empty()),
-            chat: Semaphore::new(10),
-            decide: Semaphore::new(10),
-            embed: Semaphore::new(4),
-            see: Semaphore::new(4),
-            listen: Semaphore::new(10),
-            speak: Semaphore::new(10),
+            chat: Room::new("chat", 10),
+            decide: Room::new("decide", 10),
+            embed: Room::new("embed", 4),
+            see: Room::new("see", 4),
+            listen: Room::new("listen", 10),
+            speak: Room::new("speak", 10),
         };
         Ok(Self {
             line: Arc::new(line),
@@ -135,11 +150,11 @@ impl Sarvam {
 
     async fn send(
         &self,
-        slots: &Semaphore,
+        room: &Room,
         cost: impl Fn(&Value) -> f64,
         make: impl Fn() -> RequestBuilder,
     ) -> Result<Value> {
-        let listening = std::ptr::eq(slots, &self.line.listen);
+        let listening = room.name == "listen";
         let key = self
             .line
             .key
@@ -151,7 +166,7 @@ impl Sarvam {
         let started = Instant::now();
         let mut stalled = false;
         for attempt in 0..5 {
-            let slot = slots.acquire().await?;
+            let slot = room.slots.acquire().await?;
             let sent = make().header("api-subscription-key", key).send().await;
             let reply = match sent {
                 Err(error) if !stalled => {
@@ -163,13 +178,19 @@ impl Sarvam {
                     );
                     continue;
                 }
-                sent => sent.context(NO_ANSWER)?,
+                sent => sent
+                    .inspect_err(|_| self.failed(room, started))
+                    .context(NO_ANSWER)?,
             };
             let status = reply.status();
             if status.is_success() {
                 let reply = reply.json().await?;
                 if let Some((limits, reader)) = &self.payer {
-                    limits.spend(reader, cost(&reply), listening);
+                    let rupees = cost(&reply);
+                    limits.spend(reader, rupees, listening);
+                    limits
+                        .usage
+                        .note(room.name, started.elapsed(), rupees, true);
                 }
                 return Ok(reply);
             }
@@ -180,6 +201,7 @@ impl Sarvam {
                     "Sarvam {status}: {}",
                     text.chars().take(200).collect::<String>()
                 );
+                self.failed(room, started);
                 bail!(NO_ANSWER);
             }
             let wait = reply
@@ -194,7 +216,14 @@ impl Sarvam {
             eprintln!("Sarvam {status}: waiting {wait} s");
             sleep(Duration::from_secs(wait)).await;
         }
+        self.failed(room, started);
         bail!(Busy)
+    }
+
+    fn failed(&self, room: &Room, started: Instant) {
+        if let Some((limits, _)) = &self.payer {
+            limits.usage.note(room.name, started.elapsed(), 0.0, false);
+        }
     }
 
     pub async fn chat(&self, system: &str, user: &str, max: u32) -> Result<String> {

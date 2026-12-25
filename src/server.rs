@@ -15,8 +15,11 @@ use anyhow::{Context, Result, ensure};
 use axum::{
     Json, Router,
     body::{Body, Bytes, to_bytes},
-    extract::{DefaultBodyLimit, FromRequestParts, Path as Param, Query},
+    extract::{
+        DefaultBodyLimit, FromRequestParts, MatchedPath, Path as Param, Query, Request, State,
+    },
     http::{HeaderMap, StatusCode, Uri, header, request::Parts},
+    middleware::{Next, from_fn_with_state},
     response::{IntoResponse, Response},
     routing::{delete, get, post},
 };
@@ -108,6 +111,22 @@ impl FromRequestParts<Arc<App>> for Desk {
 
 fn ms(from: Instant) -> f64 {
     (from.elapsed().as_secs_f64() * 1e4).round() / 10.0
+}
+
+/// Notes how long the reader waited for each kind of request.
+async fn timed(
+    State(app): State<Arc<App>>,
+    path: MatchedPath,
+    request: Request,
+    next: Next,
+) -> Response {
+    let started = Instant::now();
+    let reply = next.run(request).await;
+    if path.as_str().starts_with("/api/") {
+        let ok = reply.status().is_success();
+        app.note(path.as_str(), started.elapsed(), ok);
+    }
+    reply
 }
 
 async fn info(desk: Desk) -> Json<Value> {
@@ -817,6 +836,7 @@ async fn serve(dir: &Path) -> Result<()> {
         .route("/api/page/{id}/part/{part}", get(part))
         .route("/api/page/{id}/translate", get(translate))
         .route("/api/speak", post(speak))
+        .route_layer(from_fn_with_state(app.clone(), timed))
         .layer(DefaultBodyLimit::max(5 << 20))
         .with_state(app);
     let port = std::env::var("PORT").unwrap_or_else(|_| "4100".to_owned());

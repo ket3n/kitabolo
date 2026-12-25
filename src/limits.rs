@@ -1,8 +1,9 @@
+use crate::usage::Usage;
 use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, VecDeque},
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::Mutex,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -61,6 +62,7 @@ struct State {
 }
 
 pub struct Limits {
+    pub usage: Usage,
     cap: Option<f64>,
     file: PathBuf,
     state: Mutex<State>,
@@ -111,6 +113,7 @@ impl Limits {
             .and_then(|raw| serde_json::from_slice(&raw).ok())
             .unwrap_or_default();
         Self {
+            usage: Usage::open(file.parent().unwrap_or(Path::new("."))),
             cap,
             file,
             state: Mutex::new(State {

@@ -16,6 +16,7 @@ use std::{
     ops::Range,
     path::{Path, PathBuf},
     sync::{Arc, LazyLock, Mutex},
+    time::Duration,
 };
 use tokio::sync::{OnceCell, Semaphore};
 
@@ -147,6 +148,10 @@ impl App {
             texts: Shared::default(),
             replies: Mutex::default(),
         })
+    }
+
+    pub fn note(&self, step: &str, took: Duration, ok: bool) {
+        self.limits.usage.note(step, took, 0.0, ok);
     }
 
     pub fn desk(self: &Arc<Self>, reader: &str) -> Desk {

@@ -16,7 +16,16 @@
     "Dracula, 3 days ago"
    ]
   },
-  "first": {}
+  "first": {},
+  "after next": {
+   "open": "Alice's Adventures in Wonderland, page 26 of 55",
+   "aloud": true,
+   "last": "next, asked with the words: अगला पन्ना।",
+   "past": [
+    "Alice's Adventures in Wonderland, open now",
+    "Dracula, 3 days ago"
+   ]
+  }
  },
  "phrases": [
   {
@@ -510,6 +519,60 @@
    "screen": "aloud",
    "want": "stop",
    "set": "new"
+  },
+  {
+   "say": "रुको",
+   "screen": "after next",
+   "want": "stop",
+   "set": "known"
+  },
+  {
+   "say": "बस",
+   "screen": "after next",
+   "want": "stop",
+   "set": "known"
+  },
+  {
+   "say": "पिछला पन्ना",
+   "screen": "after next",
+   "want": "back",
+   "set": "known"
+  },
+  {
+   "say": "अगला पन्ना",
+   "screen": "after next",
+   "want": "next",
+   "set": "known"
+  },
+  {
+   "say": "नहीं नहीं, ये नहीं, वापस करो",
+   "screen": "after next",
+   "want": "undo",
+   "set": "known"
+  },
+  {
+   "say": "गलत हो गया",
+   "screen": "after next",
+   "want": "undo",
+   "set": "known"
+  },
+  {
+   "say": "नको हे, चुकलं",
+   "screen": "after next",
+   "want": "undo",
+   "set": "known"
+  },
+  {
+   "say": "नहीं, यह नहीं",
+   "screen": "after next",
+   "want": "undo",
+   "set": "known"
+  },
+  {
+   "say": "किताब बंद करो",
+   "screen": "after next",
+   "want": "close",
+   "set": "known"
   }
  ]
 }

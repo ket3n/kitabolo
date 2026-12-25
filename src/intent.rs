@@ -90,7 +90,7 @@ const ALOUD: &[(&str, &str)] = &[
 const FOUND: &[(&str, &str)] = &[
     (
         "pick",
-        "chooses one of the found pages on the screen, by its place or its title",
+        "chooses one of the found pages on the screen, by its place or its title, such as: pehla wala kholo, the second one, haan yahi",
     ),
     (
         "other",
@@ -283,6 +283,7 @@ fn numbers_in(text: &str) -> Vec<u32> {
 }
 
 pub async fn understand(sarvam: &Sarvam, said: &str, screen: &Screen) -> Result<Intent> {
+    let said = said.trim_end_matches(['।', '.', ' ', '\n']);
     let state = json!({"screen": describe(screen), "reader_said": said});
     let reply = sarvam.decide(&state, &questions(screen)).await?;
     let choice = |name: &str| {
@@ -304,7 +305,10 @@ pub async fn understand(sarvam: &Sarvam, said: &str, screen: &Screen) -> Result<
     if answer == "yes" || answer == "no" {
         sure = sureness("answer", &answer);
         kind = answer;
-    } else if mistake > 0.5 && !["scene", "book", "other", "none"].contains(&kind.as_str()) {
+    } else if mistake > 0.5
+        && sure < 0.8
+        && !["scene", "book", "other", "none"].contains(&kind.as_str())
+    {
         (kind, sure) = ("undo".to_owned(), mistake);
     }
     let mut number = None;

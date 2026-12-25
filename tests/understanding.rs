@@ -14,7 +14,7 @@ async fn calm(sarvam: &Sarvam, said: &str, screen: &Screen) -> anyhow::Result<In
     let turn = TURN.lock().await;
     sleep(APART).await;
     drop(turn);
-    understand(sarvam, said, screen).await
+    understand(sarvam, &format!("{said}।"), screen).await
 }
 
 async fn score(file: &str, needed: f32) {

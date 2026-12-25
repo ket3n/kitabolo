@@ -66,6 +66,8 @@ const READING: &[(&str, &str)] = &[
         "original",
         "show the book in the language it was written in",
     ),
+    ("slower", "read slower, slower speed, such as: dheere, halu"),
+    ("faster", "read faster"),
     ("bigger", "make the letters bigger"),
     ("smaller", "make the letters smaller"),
     ("lights", "turn the side lights on or off"),
@@ -76,8 +78,6 @@ const ALOUD: &[(&str, &str)] = &[
         "stop",
         "stop reading aloud, wait, or be quiet, also a bare: stop it, band karo, bas",
     ),
-    ("slower", "slower speed, such as: dheere, halu"),
-    ("faster", "read faster"),
     (
         "louder",
         "louder, raise the volume, such as: zor se, mothyane, unchi awaaz",
@@ -156,11 +156,13 @@ impl Intent {
             "close" | "mute" | "home" | "language" | "done" => (0.65, 0.4),
             _ => (0.4, 0.4),
         };
-        let about_the_room = self.meant < 0.15
-            && !self.searches()
-            && !["question", "mute", "yes", "no"].contains(&self.kind.as_str());
+        let about_the_room = match self.kind.as_str() {
+            "question" | "mute" => false,
+            "yes" | "no" => self.meant < 0.5,
+            _ => self.meant < 0.15 && !self.searches(),
+        };
         match self.sure {
-            _ if reading && about_the_room => Act::Ignore,
+            _ if about_the_room => Act::Ignore,
             s if s >= sure => Act::Do,
             s if s >= fair => Act::Check,
             _ => Act::Ignore,
@@ -390,6 +392,9 @@ mod tests {
         assert_eq!(to_a_child("undo").act(true), Act::Ignore);
         assert_eq!(to_a_child("stop").act(true), Act::Ignore);
         assert_eq!(to_a_child("question").act(true), Act::Do);
+        assert_eq!(to_a_child("yes").act(true), Act::Ignore);
+        assert_eq!(to_a_child("pick").act(false), Act::Ignore);
+        assert_eq!(heard("yes", 0.9).act(true), Act::Do);
     }
 
     #[test]

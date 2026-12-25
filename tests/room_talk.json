@@ -25,6 +25,17 @@
     "Alice's Adventures in Wonderland, open now",
     "Dracula, 3 days ago"
    ]
+  },
+  "cards": {
+   "cards": [
+    "Alice's Adventures in Wonderland, page 27",
+    "Peter Pan, page 4",
+    "Dracula, page 30"
+   ]
+  },
+  "confirm": {
+   "open": "Alice's Adventures in Wonderland, page 26 of 55",
+   "confirming": "Close this book?"
   }
  },
  "phrases": [
@@ -573,6 +584,246 @@
    "screen": "after next",
    "want": "close",
    "set": "known"
+  },
+  {
+   "set": "unseen",
+   "screen": "aloud",
+   "talk": true,
+   "say": "beta peeche hato, garam hai"
+  },
+  {
+   "set": "unseen",
+   "screen": "aloud",
+   "talk": true,
+   "say": "ab bas bhi karo, padosi sun rahe hain"
+  },
+  {
+   "set": "unseen",
+   "screen": "aloud",
+   "talk": true,
+   "say": "volume kam karo apne phone ka"
+  },
+  {
+   "set": "unseen",
+   "screen": "aloud",
+   "talk": true,
+   "say": "nahi yaar maine aisa nahi kaha tha"
+  },
+  {
+   "set": "unseen",
+   "screen": "aloud",
+   "talk": true,
+   "say": "galat number hai, wapas milao"
+  },
+  {
+   "set": "unseen",
+   "screen": "aloud",
+   "talk": true,
+   "say": "agla station kaun sa hai"
+  },
+  {
+   "set": "unseen",
+   "screen": "aloud",
+   "talk": true,
+   "say": "dheere chalo, phisal jaoge"
+  },
+  {
+   "set": "unseen",
+   "screen": "aloud",
+   "talk": true,
+   "say": "रोटी और दो ना"
+  },
+  {
+   "set": "unseen",
+   "screen": "aloud",
+   "talk": true,
+   "say": "ये किसने तोड़ा?"
+  },
+  {
+   "set": "unseen",
+   "screen": "aloud",
+   "talk": true,
+   "say": "बंद करो ये बकवास"
+  },
+  {
+   "set": "unseen",
+   "screen": "aloud",
+   "talk": true,
+   "say": "कल स्कूल की छुट्टी है"
+  },
+  {
+   "set": "unseen",
+   "screen": "aloud",
+   "talk": true,
+   "say": "तू कुठे चाललीस?"
+  },
+  {
+   "set": "unseen",
+   "screen": "aloud",
+   "talk": true,
+   "say": "गॅस बंद केलास का?"
+  },
+  {
+   "set": "unseen",
+   "screen": "aloud",
+   "talk": true,
+   "say": "परत परत तेच सांगू नकोस"
+  },
+  {
+   "set": "unseen",
+   "screen": "aloud",
+   "talk": true,
+   "say": "பால் வாங்கிட்டு வா"
+  },
+  {
+   "set": "unseen",
+   "screen": "aloud",
+   "talk": true,
+   "say": "சத்தம் போடாதே, குழந்தை தூங்குது"
+  },
+  {
+   "set": "unseen",
+   "screen": "aloud",
+   "talk": true,
+   "say": "கதவை மூடு"
+  },
+  {
+   "set": "unseen",
+   "screen": "aloud",
+   "talk": true,
+   "say": "woh aadmi phir se aaya tha kal"
+  },
+  {
+   "set": "unseen",
+   "screen": "aloud",
+   "talk": true,
+   "say": "papa ne gaadi bech di aur mummy bahut ro rahi thi"
+  },
+  {
+   "set": "unseen",
+   "screen": "aloud",
+   "talk": true,
+   "say": "ek ladki roz bus stop par milti hai mujhe"
+  },
+  {
+   "set": "unseen",
+   "screen": "cards",
+   "talk": true,
+   "say": "pehle haath dho lo"
+  },
+  {
+   "set": "unseen",
+   "screen": "cards",
+   "talk": true,
+   "say": "doosra wala chhota hai, bada wala de do"
+  },
+  {
+   "set": "unseen",
+   "screen": "cards",
+   "talk": true,
+   "say": "ghar chalo ab"
+  },
+  {
+   "set": "unseen",
+   "screen": "cards",
+   "talk": true,
+   "say": "dono ko bula lo khaane pe"
+  },
+  {
+   "set": "unseen",
+   "screen": "first",
+   "talk": true,
+   "say": "main office se nikal raha hoon"
+  },
+  {
+   "set": "unseen",
+   "screen": "first",
+   "talk": true,
+   "say": "kutte ko khaana de diya?"
+  },
+  {
+   "set": "unseen",
+   "screen": "first",
+   "talk": true,
+   "say": "சாப்பிட வா"
+  },
+  {
+   "set": "unseen",
+   "screen": "confirm",
+   "talk": true,
+   "say": "haan haan aa rahi hoon"
+  },
+  {
+   "set": "unseen",
+   "screen": "confirm",
+   "talk": true,
+   "say": "हो, जेवण झालं"
+  },
+  {
+   "set": "unseen",
+   "screen": "confirm",
+   "talk": true,
+   "say": "yes boss, sending the file"
+  },
+  {
+   "set": "unseen",
+   "screen": "aloud",
+   "want": "stop",
+   "say": "zara chup raho kitaab"
+  },
+  {
+   "set": "unseen",
+   "screen": "aloud",
+   "want": "next",
+   "say": "अगले पन्ने पर जाओ"
+  },
+  {
+   "set": "unseen",
+   "screen": "aloud",
+   "want": "undo",
+   "say": "ye galat page khul gaya, wapas lo"
+  },
+  {
+   "set": "unseen",
+   "screen": "aloud",
+   "want": "softer",
+   "say": "आवाज हळू कर वाचनाचा"
+  },
+  {
+   "set": "unseen",
+   "screen": "aloud",
+   "want": "slower",
+   "say": "கொஞ்சம் மெதுவா படி"
+  },
+  {
+   "set": "unseen",
+   "screen": "aloud",
+   "want": "back",
+   "say": "मागच्या पानावर जा"
+  },
+  {
+   "set": "unseen",
+   "screen": "aloud",
+   "want": "question",
+   "say": "இந்த வார்த்தைக்கு என்ன அர்த்தம்"
+  },
+  {
+   "set": "unseen",
+   "screen": "cards",
+   "want": "pick",
+   "say": "Peter Pan wala dikhao"
+  },
+  {
+   "set": "unseen",
+   "screen": "confirm",
+   "want": "yes",
+   "say": "haan band kar do"
+  },
+  {
+   "set": "unseen",
+   "screen": "confirm",
+   "want": "no",
+   "say": "नको, राहू दे"
   }
  ]
 }

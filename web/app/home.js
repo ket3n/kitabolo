@@ -3,7 +3,7 @@ import { halt } from "./voice.js";
 import { earState } from "./ear.js";
 import { openTab, settle, showPage } from "./page.js";
 import { listen } from "./reading.js";
-import { quiet, status, view } from "./screen.js";
+import { notice, quiet, status, view } from "./screen.js";
 import { cancel, typed } from "./ask.js";
 
 const HELP = ["find", "mood", "page", "goto", "read", "pace", "mean", "language", "back", "undo"];
@@ -20,8 +20,7 @@ export function offers(list) {
 async function openExample(card) {
   cancel();
   state.request = t(card.label);
-  await openTab({ id: card.id, scene: card.scene, wish: t(card.label), title: card.title });
-  listen();
+  if (await openTab({ id: card.id, scene: card.scene, wish: t(card.label), title: card.title })) listen();
 }
 
 export function home() {
@@ -42,6 +41,7 @@ export function showEar(ear) {
   $("wake").hidden = ear === "on";
   $("wake").textContent = t("wake");
   $("privacy").hidden = memory.met && ear !== "asleep" || ear === "on";
+  if (ear === "blocked" && state.view !== "home") notice(t("blocked"));
   if (state.view === "home") status({ on: t("hearing"), off: t("muted"), blocked: t("blocked"), resting: t("resting"), asleep: "" }[ear]);
 }
 
@@ -61,6 +61,12 @@ export async function dress(code) {
     return item;
   }));
   showEar(earState());
+}
+
+const ANYWHERE = ["find", "mood", "language", "back"];
+export function showHelp() {
+  [...$("phrases").querySelectorAll("button")].forEach((phrase, n) => { phrase.disabled = state.view !== "work" && !ANYWHERE.includes(HELP[n]); });
+  $("help").showModal();
 }
 
 export function look() {
@@ -83,7 +89,7 @@ export function letters(by) {
 export function original() {
   state.original = !state.original;
   tabNow().at = 0;
-  return showPage(1);
+  return showPage(0);
 }
 
 export async function start() {

@@ -1,6 +1,6 @@
 import { $, memory, mine, mood, remember, send, state, t, tabNow } from "./base.js";
 import { halt, player, sing, speak, voice } from "./voice.js";
-import { ahead, inSight, lastSpread, notePlace, sentences, showDone, shown, spreadOf, spreadTo, turnBy, wordsOf } from "./page.js";
+import { ahead, inSight, lastSpread, loading, notePlace, sentences, showDone, shown, showPage, spreadOf, spreadTo, turnBy, wordsOf } from "./page.js";
 import { finishedAlready } from "./library.js";
 import { confirm, quiet, tell } from "./screen.js";
 
@@ -24,6 +24,7 @@ export async function listen(again = false, spent = 0) {
     if (!voice.turning) return;
     voice.turning = false;
   }
+  if (!sentences().length && !loading() && !await showPage(0)) return;
   const tab = tabNow(), lines = sentences(), language = shown(), page = state.page.id;
   if (!lines.length) return tell(t("think"), [], 4000);
   let at = again ? Math.min(from, lines.length - 1) : startLine(lines, tab), letters = spent;

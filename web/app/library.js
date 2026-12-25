@@ -84,15 +84,15 @@ export async function showLibrary(message = "", at = "") {
 }
 
 export async function bring(files) {
-  let last = "";
+  const notes = [];
   for (const file of files) {
     note(`${t("adding")}: ${file.name}`);
     mood("thinking");
     try {
       if (file.size > BIGGEST) throw new Error(t("bigfile"));
       const book = await (await call(`/api/library?name=${encodeURIComponent(file.name)}`, { method: "POST", body: file })).json();
-      last = `✓ ${book.title}`;
-    } catch (error) { last = `${file.name}: ${error.code === "trouble" ? t("badfile") : error.message}`; }
+      notes.push(`✓ ${book.title}`);
+    } catch (error) { notes.push(`${file.name}: ${error.code === "trouble" ? t("badfile") : error.message}`); }
   }
-  return showLibrary(last);
+  return showLibrary(notes.join(" "));
 }

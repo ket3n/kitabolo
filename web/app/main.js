@@ -6,9 +6,9 @@ import { finish, listen, question, speed } from "./reading.js";
 import { bring, openPast, showLibrary } from "./library.js";
 import { quiet, status } from "./screen.js";
 import { cancel, change, heard, trouble, typed } from "./ask.js";
-import { dress, home, letters, look, original, showEar, start } from "./home.js";
+import { dress, home, letters, look, original, showEar, showHelp, start } from "./home.js";
 
-const byHand = way => { halt(); quiet(); turnBy(way); };
+const byHand = way => { cancel(); halt(); quiet(); turnBy(way); };
 
 hears(heard, showEar);
 onShut(n => shutTab(n, home));
@@ -16,7 +16,7 @@ $("book").onclick = $("talk").onclick = $("wake").onclick = toggle;
 $("home").onclick = () => { cancel(); home(); };
 $("library").onclick = () => { cancel(); showLibrary(); };
 $("resume").onclick = () => { cancel(); memory.tabs.length ? pickTab(memory.on) : openPast(memory.past[0]); };
-$("listen").onclick = () => voice.reading ? halt() : listen();
+$("listen").onclick = () => { cancel(); return voice.reading ? halt() : listen(); };
 $("next").onclick = () => byHand(1);
 $("back").onclick = () => byHand(-1);
 $("done").onclick = () => finish(true);
@@ -28,9 +28,16 @@ $("volume").oninput = () => { memory.volume = +$("volume").value; loudness(); lo
 $("lights").onchange = () => { memory.lights = $("lights").checked; look(); };
 $("night").onchange = () => { memory.night = $("night").checked; look(); };
 $("hush").onclick = () => { halt(); quiet(); };
-$("ask").onclick = $("ask2").onclick = () => $("help").showModal();
+$("ask").onclick = $("ask2").onclick = showHelp;
 $("help").querySelector(".close").onclick = () => $("help").close();
-$("aa").onclick = () => { const open = $("options").hidden; $("options").hidden = !open; $("aa").setAttribute("aria-expanded", open); };
+const settings = open => { $("options").hidden = !open; $("aa").setAttribute("aria-expanded", open); };
+$("aa").onclick = () => { quiet(); settings($("options").hidden); };
+document.addEventListener("click", e => {
+  if ($("options").hidden || e.target.closest("#dock")) return;
+  settings(false);
+  e.stopPropagation();
+}, true);
+document.addEventListener("keydown", e => { if (e.key === "Escape") settings(false); });
 $("language").onchange = () => change($("language").value).catch(error => { $("language").value = memory.language; trouble(error); });
 $("form").onsubmit = e => { e.preventDefault(); typed($("wish").value); };
 $("form2").onsubmit = e => { e.preventDefault(); typed($("wish2").value); $("wish2").value = ""; };
@@ -66,7 +73,7 @@ document.ondrop = e => {
 
 try {
   const info = await get("/api/info");
-  $("language").append(...info.languages.map(([code, name]) => Object.assign(make("option", name), { value: code })));
+  $("language").append(...info.languages.map(([code, name]) => Object.assign(make("option", new Intl.DisplayNames(code, { type: "language" }).of(code.slice(0, 2)) || name), { value: code })));
   const local = info.languages.find(([code]) => code.slice(0, 2) === navigator.language.slice(0, 2) && code !== "en-IN");
   look();
   await dress(memory.language || local?.[0] || "hi-IN");

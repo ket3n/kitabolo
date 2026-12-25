@@ -14,6 +14,8 @@ export function view(name) {
 
 export const status = text => { $("status").textContent = text; };
 
+export const notice = text => ["home", "cards"].includes(state.view) ? status(text) : tell(text);
+
 let timer;
 export function tell(text, buttons = [], time = 0) {
   clearTimeout(timer);
@@ -36,6 +38,7 @@ export function confirm(text, yes, time = 9000) {
 }
 
 export function minutes(card) {
-  return `${Math.max(1, Math.round(card.parts.flat().join(" ").split(" ").length / 200))} min`;
+  const time = Math.max(1, Math.round(card.parts.flat().join(" ").split(" ").length / 200));
+  return new Intl.NumberFormat(memory.language, { style: "unit", unit: "minute", unitDisplay: "long" }).format(time);
 }
 export const line = (text, className) => make("span", text, className);

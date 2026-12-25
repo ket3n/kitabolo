@@ -1,4 +1,5 @@
 import { $, call, level, memory, mood, remember, t } from "./base.js";
+import { notice } from "./screen.js";
 import { lower, playing, voice } from "./voice.js";
 
 const QUIET = 850, LONGEST = 24000, SHORTEST = 200, JOIN = 2600, PATIENCE = 12;
@@ -133,6 +134,7 @@ async function write(chunks, rate) {
     return heard.text;
   } catch (error) {
     if (error.code === "quiet") rest();
+    if (!playing()) notice(error.message);
     return "";
   }
 }

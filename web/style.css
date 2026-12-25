@@ -197,13 +197,16 @@ dialog ol { list-style: none; padding: 0; margin: 0; }
 dialog li button { text-align: left; line-height: 1.35; min-height: 2.75rem; width: 100%; font-size: 1.15rem; }
 dialog li button::before { content: "“"; }
 dialog li button::after { content: "”"; }
-dialog li button:hover { text-decoration: underline; text-underline-offset: .25em; }
+dialog li button:disabled { cursor: default; }
+dialog li button:hover:enabled { text-decoration: underline; text-underline-offset: .25em; }
 dialog :focus-visible { outline-color: var(--thread); }
 
 @media (max-width: 44rem) {
   :root { --size: 1.1875rem; }
   .find { grid-template-columns: minmax(0, 1fr); }
-  .bar form { display: none; }
+  .bar { flex-wrap: wrap; border-radius: 1.75rem; }
+  .bar form { order: 1; flex-basis: 100%; }
+  .work { height: calc(100dvh - 4.25rem - 9rem); }
   .text { column-count: 1; }
   .pane::after { background: linear-gradient(90deg, rgb(28 43 79 / .13), transparent 6%); }
   .pane h2 { max-width: 70%; }

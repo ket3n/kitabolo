@@ -3,7 +3,7 @@ import { halt, voice } from "./voice.js";
 import { finishedAlready } from "./library.js";
 import { quiet, tell, view } from "./screen.js";
 
-const leaf = { visit: 0, at: 0, count: 1, anchor: null, ahead: 0, motion: null };
+const leaf = { loading: false, visit: 0, at: 0, count: 1, anchor: null, ahead: 0, motion: null };
 const pane = $("pane"), text = $("text");
 
 export const shown = () => state.original ? state.page.language : memory.language;
@@ -11,6 +11,7 @@ export const firstId = (page = state.page) => page.id - page.number + 1;
 
 export function openTab(tab) {
   const have = memory.tabs.findIndex(x => x.id === tab.id);
+  if (have >= 0 && tab.scene != null) Object.assign(memory.tabs[have], { place: null, ...tab, at: 0 });
   if (have < 0) {
     if (memory.tabs.length === MOST_TABS) memory.tabs.shift();
     memory.tabs.push({ ...tab, at: 0 });
@@ -74,7 +75,9 @@ export function resettle() {
 
 export function notePlace() {
   const tab = tabNow(), paras = [...text.children];
-  tab.place = Math.max(0, paras.findIndex(p => [...p.children].some(inSight) || (!p.children.length && inSight(p))));
+  const seen = p => p && ([...p.children].some(inSight) || (!p.children.length && inSight(p)));
+  tab.place ??= tab.scene;
+  if (!seen(paras[tab.place])) tab.place = Math.max(0, paras.findIndex(seen));
   memory.places[firstId()] = { id: tab.id, place: tab.place };
   noteBook(tab);
   remember();
@@ -109,7 +112,7 @@ function settleLeaf() {
 
 function turnLeaf(way, change) {
   settleLeaf();
-  if (STILL.matches) return change();
+  if (STILL.matches || way === 0) return change();
   const single = narrow(), opening = way === "open", forward = way !== -1;
   const before = opening ? null : [picture(), picture()];
   change();
@@ -176,7 +179,9 @@ export function ahead() {
 export async function showPage(way) {
   halt(true);
   quiet();
-  const visit = ++leaf.visit, tab = tabNow(), left = () => visit !== leaf.visit || state.view !== "work";
+  const visit = ++leaf.visit, tab = tabNow();
+  leaf.loading = true;
+  const left = () => visit !== leaf.visit || state.view !== "work";
   mood("ready");
   try {
     const page = await get(`/api/page/${tab.id}`);
@@ -200,8 +205,14 @@ export async function showPage(way) {
     notePlace();
     await translate(page, paras, left);
     if (!left()) notePlace();
-  } catch (error) { if (visit === leaf.visit) tell(error.message); }
+    return !left();
+  } catch (error) {
+    if (visit === leaf.visit) tell(error.message, state.view === "work" ? retry() : []);
+    return false;
+  } finally { if (visit === leaf.visit) leaf.loading = false; }
 }
+const retry = () => [[t("retry"), () => showPage(0)]];
+export const loading = () => leaf.loading;
 
 async function translate(page, paras, left) {
   const stream = await call(`/api/page/${page.id}/translate?language=${shown()}`);
@@ -212,7 +223,7 @@ async function translate(page, paras, left) {
     const lines = (rest + value).split("\n");
     rest = lines.pop();
     for (const part of lines.map(line => JSON.parse(line))) {
-      if (part.error) tell(t(part.code) || part.error);
+      if (part.error) tell(t(part.code) || part.error, retry());
       else part.lines.forEach((line, i) => fill(paras[part.part][i], line));
     }
     settle();

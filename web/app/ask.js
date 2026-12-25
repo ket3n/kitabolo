@@ -1,14 +1,15 @@
-import { $, button, get, make, memory, mine, mood, remember, send, state, t } from "./base.js";
+import { $, button, get, make, memory, mine, mood, nap, remember, send, state, t } from "./base.js";
 import { halt, loudness, playing, speak, voice } from "./voice.js";
-import { ignored, mute, silence, understood } from "./ear.js";
+import { earState, ignored, mute, silence, understood } from "./ear.js";
 import { firstId, goPage, openTab, showPage, shutTab, turnBy } from "./page.js";
 import { finish, listen, question, speed } from "./reading.js";
 import { openPast, showLibrary } from "./library.js";
-import { confirm, line, minutes, quiet, status, tell, view } from "./screen.js";
-import { dress, home, letters, look, offers, original } from "./home.js";
+import { confirm, line, minutes, notice, quiet, status, tell, view } from "./screen.js";
+import { dress, home, letters, look, offers, original, showEar, showHelp } from "./home.js";
 
-const UNDO_TIME = 7000, UNDO_BY_VOICE = 40000;
-let turns = 0, settled = 0, flight = null, last = null;
+const COMMAND_TIME = 400, SHOW_SEARCH = 700, UNDO_TIME = 7000, UNDO_BY_VOICE = 40000;
+const isCommand = found => found.act === "do" && !found.cards && !found.question;
+let turns = 0, settled = 0, flight = null, last = null, typing = "", searching = false, resuming = null;
 
 const working = () => state.view === "work" && state.page;
 
@@ -17,24 +18,27 @@ function screen() {
     open: working() ? `${state.page.title}, page ${state.page.number} of ${state.page.of}` : null,
     cards: state.cards.map(card => `${card.title}, page ${card.number}`),
     past: memory.past.slice(0, 10).map(book => `${book.title}: ${book.wish}${memory.tabs.some(tab => tab.title === book.title) ? ", open now" : ""}`.slice(0, 300)),
-    aloud: voice.reading || playing(),
+    aloud: voice.reading || playing() || Boolean(resuming),
     confirming: state.asking?.text ?? null,
     last: last && Date.now() - last.when < UNDO_BY_VOICE ? last.about : null,
   };
 }
 
 /// What the reader said out loud. Speech soon after an unfinished request continues that request.
-export function heard(text, joined) {
+export async function heard(text, joined) {
   const older = joined && flight ? flight : null;
+  const first = older && await Promise.race([older.reply.catch(() => null), nap(COMMAND_TIME)]);
+  if (first && isCommand(first)) return run({ text, voice: true });
   if (older) older.replaced = true;
   run({ text: older ? `${older.text} ${text}` : text, older, voice: true });
 }
 
 export function typed(text, agreed) {
   text = text.trim();
-  if (!text) return;
+  if (!text || typing === text) return;
   halt();
-  run({ text, voice: false, agreed });
+  typing = text;
+  run({ text, voice: false, agreed }).finally(() => { typing = ""; });
 }
 
 /// Forgets a search that is still running, because the reader has moved on.
@@ -47,11 +51,12 @@ async function run(job) {
   job.request = chatting ? state.request : job.text;
   if (job.voice) flight = job;
   if (!playing()) mood("thinking");
-  if (!job.voice) { settled = turn; working() ? tell(t("think")) : status(t("think")); }
+  if (!job.voice) { settled = turn; working() ? tell(`“${job.text}”`) : status(t("think")); }
+  else setTimeout(() => { if (flight === job && !working()) { searching = true; status(t("think")); } }, SHOW_SEARCH);
   job.reply = send("/api/ask", { text: job.request, language: memory.language, chat: job.chat, voice: job.voice, screen: screen(), agreed: job.agreed ?? null });
   try {
     let found = await job.reply;
-    await silence();
+    if (!isCommand(found)) await silence();
     if (job.replaced || turn < settled) return;
     if (found.act === "ignore" && job.older) {
       job = job.older;
@@ -70,8 +75,13 @@ async function run(job) {
     if (error.code === "used" || !job.voice || !playing()) trouble(error);
   }
 }
-const calm = () => mood(playing() ? "speaking" : "ready");
-export const trouble = error => working() ? tell(error.message) : status(error.message);
+function calm() {
+  mood(playing() ? "speaking" : "ready");
+  if (!searching) return;
+  searching = false;
+  state.view === "home" ? showEar(earState()) : status("");
+}
+export const trouble = error => notice(error.message);
 
 const ASK = { close: "ask_close", home: "ask_home", mute: "ask_mute", language: "ask_language", done: "ask_done", scene: "ask_find", book: "ask_find", mood: "ask_find", unsure: "ask_find" };
 function check(found, job) {
@@ -83,7 +93,7 @@ function check(found, job) {
 function snapshot() {
   const { tabs, on, past, places, language, speed, volume, size, lights, night } = memory;
   const kept = structuredClone({ memory: { tabs, on, past, places, language, speed, volume, size, lights, night }, mine });
-  return { ...kept, view: state.view, original: state.original, cards: state.shown, request: state.request, reading: voice.reading };
+  return { ...kept, view: state.view, original: state.original, cards: state.shown, request: state.request, reading: voice.reading || Boolean(resuming) };
 }
 
 async function restore(before) {
@@ -115,12 +125,14 @@ const LASTING = ["next", "back", "goto", "chapter", "chapter_back", "start", "cl
 async function act(found, job, turn) {
   const { kind } = found.intent, before = snapshot();
   state.aloud = job.voice;
+  searching = false;
+  if ($("help").open) $("help").close();
   if (kind !== "yes") quiet();
   if (kind === "undo") return undo();
   const spoken = job.voice ? `${t("heard")}: “${job.text}”` : "";
   if (LASTING.includes(kind)) last = { before, when: Date.now(), about: `${kind.replace("_", " ")}, asked with the words: ${job.text}`.slice(0, 300) };
   const steady = ["slower", "faster", "louder", "softer", "lights", "mute"].includes(kind);
-  if (!steady) halt();
+  if (!steady) { halt(); resuming = null; }
   mood(playing() ? "speaking" : "ready");
   if (found.question) return talkMore(found, job);
   if (found.cards) return results(found, job, turn);
@@ -132,8 +144,10 @@ async function act(found, job, turn) {
 
 const inBook = act => (...given) => working() ? act(...given) : false;
 const again = act => async (...given) => {
-  const was = last?.before.reading, moved = await act(...given);
-  if (moved !== false && was) listen();
+  const goingOn = last?.before.reading ? {} : null;
+  resuming = goingOn;
+  const moved = await act(...given);
+  if (goingOn && resuming === goingOn) { resuming = null; if (moved !== false) listen(); }
   return moved;
 };
 const jump = (to, missing) => async () => {
@@ -147,6 +161,11 @@ const turn = way => async () => {
   return moved;
 };
 
+const pace = by => () => {
+  speed(memory.speed + by);
+  if (working() && !voice.reading && !playing()) listen();
+};
+
 const commands = {
   next: inBook(again(turn(1))), back: inBook(again(turn(-1))),
   goto: inBook(again(async ({ intent }) => {
@@ -156,12 +175,12 @@ const commands = {
   })),
   chapter: inBook(again(jump("next", "no_chapter"))), chapter_back: inBook(again(jump("back", "no_chapter"))), start: inBook(again(jump("start", "no_chapter"))),
   read: inBook(() => { listen(); return false; }), again: inBook(() => { listen(true); return false; }), stop: () => false,
-  slower: () => speed(memory.speed - .1), faster: () => speed(memory.speed + .1),
+  slower: pace(-.1), faster: pace(.1),
   louder: () => volume(memory.volume + .25), softer: () => volume(memory.volume - .25),
   bigger: () => letters(1), smaller: () => letters(-1), lights: () => { memory.lights = !memory.lights; look(); },
   original: inBook(() => original()), done: inBook(() => { finish(); }),
   close: inBook(() => shutTab(memory.on, home)), home, other: home, mute: () => { mute(); return false; },
-  library: () => showLibrary(), finished: () => showLibrary("", "finished"), help: () => { $("help").showModal(); return false; },
+  library: () => showLibrary(), finished: () => showLibrary("", "finished"), help: () => { showHelp(); return false; },
   language: async ({ intent }) => {
     if (!intent.language) return false;
     await change(intent.language);
@@ -196,7 +215,7 @@ export async function change(code) {
   halt();
   memory.tabs.forEach(tab => { tab.at = 0; });
   await dress(code);
-  if (place === "work") return showPage(1);
+  if (place === "work") return showPage(0);
   if (place === "library") return showLibrary();
   if (place === "cards" && state.shown) return showCards(state.shown, false);
   return home();

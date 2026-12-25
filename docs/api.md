@@ -8,7 +8,7 @@ The server does the hearing, thinking, finding, translating and speaking. A page
 - **A development server,** such as Vite: send `/api` to Kitabolo and leave the host name as it is, because requests from other websites are refused.
 
 ```js
-export default { server: { proxy: { "/api": "http://localhost:4100" } } };
+export default { server: { proxy: { "/api": { target: "http://localhost:4100", changeOrigin: false } } } };
 ```
 
 Send the header `x-reader` with every request: 16 to 64 letters and digits, made once in the browser and kept. It is the reader's key to their own books, so keep it private.
@@ -60,6 +60,7 @@ Only `text` and `language` are required, but the more of `screen` is filled in, 
 | `past` | earlier books as `title: the words that found it`. At most 12. |
 | `confirming` | the question on the screen that waits for yes or no |
 | `last` | what the app did last, if it can still be undone |
+| `talk` | the last thing the app said back and the words it answered, as `Reader: … Kitabolo: …`, for about 45 seconds, or null |
 | `recent` | up to 6 lines, `Reader: words. Steps: wrote.`, using `wrote` from earlier replies |
 
 The reply always has `act` and `intent`:
@@ -98,7 +99,7 @@ Every reply with steps has `feedback`, so that the reader can see what was done:
 ```
 
 - `limit` is true when it could not go as far as was asked, such as past the last page.
-- `undo` holds the steps that put everything back. It is null when nothing changed or when a step left the page, such as `find` or `open`. For those, the page keeps what it showed before.
+- `undo` holds the steps that put everything back. It is null when nothing changed or when a step left the page, such as `find`, `open` or `chapter`. For those, the page keeps what it showed before.
 - The values come from `screen.now`, so send it with every request.
 
 ### Books and pages

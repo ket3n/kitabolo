@@ -70,9 +70,12 @@ impl IntoResponse for Fail {
     fn into_response(self) -> Response {
         eprintln!("{:#}", self.0);
         let (status, code) = reason(&self.0);
-        let error = json!({"error": self.0.to_string(), "code": code});
-        (status, Json(error)).into_response()
+        failure(status, &self.0.to_string(), code)
     }
+}
+
+fn failure(status: StatusCode, error: &str, code: &str) -> Response {
+    (status, Json(json!({"error": error, "code": code}))).into_response()
 }
 
 fn reason(error: &anyhow::Error) -> (StatusCode, &'static str) {
@@ -118,12 +121,14 @@ fn ms(from: Instant) -> f64 {
 fn from_elsewhere(headers: &HeaderMap) -> bool {
     let text = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
     let origin = text("origin").map(|o| o.split_once("://").map_or(o, |o| o.1));
-    text("sec-fetch-site") == Some("cross-site") || origin.is_some() && origin != text("host")
+    matches!(text("sec-fetch-site"), Some("cross-site" | "same-site"))
+        || origin.is_some() && origin != text("host")
 }
 
 async fn only_ours(request: Request, next: Next) -> Response {
     if request.uri().path().starts_with("/api/") && from_elsewhere(request.headers()) {
-        return StatusCode::FORBIDDEN.into_response();
+        let error = "Other websites cannot use Kitabolo.";
+        return failure(StatusCode::FORBIDDEN, error, "trouble");
     }
     next.run(request).await
 }
@@ -178,7 +183,7 @@ async fn file(State(app): State<Arc<App>>, uri: Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
     let whole = path.is_empty() || app.pages.is_some() && !path.contains('.');
     if path.starts_with("api/") {
-        return StatusCode::NOT_FOUND.into_response();
+        return failure(StatusCode::NOT_FOUND, "There is no such request", "trouble");
     }
     let path = if whole { "index.html" } else { path };
     let kind = match path.rsplit_once('.').map(|p| p.1) {
@@ -772,7 +777,7 @@ async fn remove(desk: Desk, Param(id): Param<u32>) -> Result<Json<Value>, Fail> 
 async fn page(desk: Desk, Param(id): Param<u32>) -> Response {
     match desk.page(id) {
         Ok(page) => Json(page_json(&page)).into_response(),
-        Err(_) => StatusCode::NOT_FOUND.into_response(),
+        Err(_) => Fail(No::Missing.into()).into_response(),
     }
 }
 
@@ -919,6 +924,7 @@ mod tests {
         assert!(elsewhere(&[host, ("origin", "https://other.example")]));
         assert!(elsewhere(&[host, ("origin", "null")]));
         assert!(elsewhere(&[host, ("sec-fetch-site", "cross-site")]));
+        assert!(elsewhere(&[host, ("sec-fetch-site", "same-site")]));
     }
 
     #[test]

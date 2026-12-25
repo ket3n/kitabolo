@@ -1,4 +1,8 @@
-use crate::{index, library::split_pages, shelf::ROOM};
+use crate::{
+    index,
+    library::split_pages,
+    shelf::{No, ROOM},
+};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -204,7 +208,7 @@ pub fn read(name: &str, bytes: &[u8]) -> Result<Imported> {
             .join(" ");
     }
     let mut pages = split_pages(&book.text, 450);
-    ensure!(pages.len() <= ROOM as usize, "This book is too long");
+    ensure!(pages.len() <= ROOM as usize, TOO_LARGE);
     pages.retain(|p| p.chars().any(index::letter));
     Ok(Imported {
         title: book.title,
@@ -271,7 +275,13 @@ pub fn read_apart(name: &str, bytes: impl AsRef<[u8]> + Send + 'static) -> Resul
     got?;
     ensure!(status?.success(), UNREADABLE);
     let reply: Result<Imported, String> = serde_json::from_slice(&reply).context(UNREADABLE)?;
-    reply.map_err(anyhow::Error::msg)
+    reply.map_err(|e| {
+        if e == TOO_LARGE {
+            No::Long.into()
+        } else {
+            anyhow!(e)
+        }
+    })
 }
 
 pub fn answer_apart(name: &str) -> Result<()> {

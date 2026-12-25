@@ -7,7 +7,7 @@ use crate::{
     intent::{Act, Intent, Screen, understand},
     limits::{Kind, Limits, Stop},
     sarvam::Busy,
-    shelf::Shelf,
+    shelf::{No, Shelf},
 };
 use anyhow::{Context, Result, ensure};
 use axum::{
@@ -72,6 +72,13 @@ fn reason(error: &anyhow::Error) -> (StatusCode, &'static str) {
         (StatusCode::TOO_MANY_REQUESTS, stop.code())
     } else if error.is::<Busy>() {
         (StatusCode::SERVICE_UNAVAILABLE, "busy")
+    } else if let Some(no) = error.downcast_ref::<No>() {
+        match no {
+            No::Full => (StatusCode::BAD_REQUEST, "full"),
+            No::Long => (StatusCode::BAD_REQUEST, "long"),
+            No::Room => (StatusCode::SERVICE_UNAVAILABLE, "busy"),
+            No::Missing => (StatusCode::NOT_FOUND, "trouble"),
+        }
     } else if error.is::<Refused>() {
         (StatusCode::BAD_REQUEST, "trouble")
     } else {

@@ -24,7 +24,29 @@ pub const ROOM: u32 = 4096;
 const MOST_OWN: usize = 30;
 const MOST_OWN_BYTES: u64 = 60 << 20;
 const MOST_BYTES: u64 = 2 << 30;
+const MOST_ADDED: usize = 40;
 const IN_COPYRIGHT: &str = "This book may still be under copyright, so it cannot be added";
+
+#[derive(Debug, PartialEq)]
+pub enum No {
+    Full,
+    Long,
+    Room,
+    Missing,
+}
+
+impl std::fmt::Display for No {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(match self {
+            No::Full => "Your library is full. Remove a book first.",
+            No::Long => "This book is too long",
+            No::Room => "Kitabolo has no room for more books right now.",
+            No::Missing => "There is no such page or book here",
+        })
+    }
+}
+
+impl std::error::Error for No {}
 
 struct Added {
     entry: Entry,
@@ -247,7 +269,11 @@ impl Shelf {
             entry: self.catalogue.get(id)?.clone(),
             pages,
         });
-        self.added.lock().unwrap().insert(id, book.clone());
+        let mut added = self.added.lock().unwrap();
+        if added.len() >= MOST_ADDED {
+            added.clear();
+        }
+        added.insert(id, book.clone());
         Some(book)
     }
 
@@ -300,11 +326,11 @@ impl Shelf {
         ensure!(
             theirs().count() < MOST_OWN
                 && theirs().map(|(_, m)| m.size()).sum::<u64>() + own.size() <= MOST_OWN_BYTES,
-            "Your library is full. Remove a book first."
+            No::Full
         );
         ensure!(
             all.values().map(|m| m.size()).sum::<u64>() + own.size() <= MOST_BYTES,
-            "Kitabolo has no room for more books right now."
+            No::Room
         );
         let id = all.keys().next_back().map_or(1, |last| last + 1);
         std::fs::write(self.own_file(id), text)?;
@@ -318,10 +344,7 @@ impl Shelf {
 
     pub fn remove(&self, reader: &str, id: u32) -> Result<()> {
         let mut all = self.mine.lock().unwrap();
-        ensure!(
-            all.get(&id).is_some_and(|m| m.owner == reader),
-            "This book is not in your library"
-        );
+        ensure!(all.get(&id).is_some_and(|m| m.owner == reader), No::Missing);
         all.remove(&id);
         std::fs::remove_file(self.own.join(format!("{id}.json")))?;
         Ok(std::fs::remove_file(self.own_file(id))?)

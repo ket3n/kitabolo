@@ -2,7 +2,7 @@ use crate::{
     finder::{Finder, Pick},
     limits::{Kind, Limits},
     sarvam::Sarvam,
-    shelf::{Page, Shelf},
+    shelf::{No, Page, Shelf},
 };
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use futures::future::try_join_all;
@@ -171,7 +171,7 @@ impl Desk {
         self.app
             .shelf
             .page_for(&self.reader, id)
-            .context("No such page")
+            .context(No::Missing)
     }
 
     pub fn said(&self, reply: &str, own_book: Option<u32>) {

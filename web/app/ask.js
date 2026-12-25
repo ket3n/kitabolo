@@ -190,7 +190,10 @@ async function act(found, job, turn) {
 
 /// Carries out the steps in order, then goes on reading aloud if it was reading and nothing ended that.
 async function perform(steps, reading, job) {
-  if (steps.some(step => step.do === "find")) readNext = steps.some(step => step.do === "read");
+  if (steps.some(step => step.do === "find")) {
+    readNext = steps.some(step => step.do === "read");
+    steps = steps.filter(step => step.do !== "read");
+  }
   const mine = resuming = {}, halted = steps.some(step => !STEADY.includes(step.do));
   let went = true;
   for (const step of steps) {
@@ -229,7 +232,8 @@ async function movePages({ by, to, part, last }) {
 }
 
 async function openNamed({ text }, job) {
-  const like = title => title.toLowerCase().includes(text.toLowerCase()) || text.toLowerCase().includes(title.toLowerCase());
+  const flat = name => ` ${(name.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? []).join(" ")} `;
+  const like = title => flat(title).includes(flat(text)) || flat(text).includes(flat(title));
   const card = state.cards.find(card => like(card.title));
   if (card) return openCard(card);
   const book = memory.past.find(book => like(book.title)) ?? (await get("/api/library").catch(() => [])).find(book => like(book.title));

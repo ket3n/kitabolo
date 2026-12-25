@@ -162,7 +162,7 @@ export function turnBy(way) {
 export function lastSpread() { leaf.at = leaf.count - 1; }
 
 export function goPage(number, place = 0, way = number > state.page.number ? 1 : -1, scene = null) {
-  if (number < 1 || number > state.page.of) return false;
+  if (!Number.isInteger(number) || number < 1 || number > state.page.of) return false;
   Object.assign(tabNow(), { id: firstId() + number - 1, scene, at: 0, place });
   remember();
   return showPage(way).then(() => true);

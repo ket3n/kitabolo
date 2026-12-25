@@ -170,10 +170,6 @@ impl Limits {
         Ok(())
     }
 
-    pub fn afford(&self, reader: &str, listening: bool) -> Result<()> {
-        self.set_aside_on(today(), reader, listening, 0.0)
-    }
-
     #[cfg(test)]
     fn afford_on(&self, day: u64, reader: &str, listening: bool) -> Result<()> {
         self.set_aside_on(day, reader, listening, 0.0)
@@ -193,17 +189,16 @@ impl Limits {
             };
         }
         let Some(cap) = self.cap else { return Ok(()) };
-        if state.day.spent + state.held >= cap {
+        let over = |used: f64, share: f64| used >= share || used + most > share;
+        if over(state.day.spent + state.held, cap) {
             bail!(Stop::DayDone);
         }
-        if listening && state.day.listening + state.held_listening >= cap * LISTENING_SHARE {
+        let listened = state.day.listening + state.held_listening;
+        if listening && over(listened, cap * LISTENING_SHARE) {
             bail!(Stop::ListeningDone);
         }
-        if state
-            .readers
-            .get(reader)
-            .is_some_and(|own| own.spent + own.held >= cap * READER_SHARE)
-        {
+        let own = state.readers.get(reader).map_or(0.0, |r| r.spent + r.held);
+        if over(own, cap * READER_SHARE) {
             bail!(Stop::ReaderDone);
         }
         state.held += most;
@@ -299,6 +294,21 @@ mod tests {
     }
 
     #[test]
+    fn a_long_scan_that_does_not_fit_is_refused_and_a_short_one_is_not() {
+        let (_dir, limits) = limits(Some(20.0));
+        let limits = Arc::new(limits);
+        assert_eq!(
+            limits.hold("a", false, 50.0).err().map(|e| e.to_string()),
+            Some(Stop::DayDone.to_string())
+        );
+        assert_eq!(
+            limits.hold("a", false, 6.0).err().map(|e| e.to_string()),
+            Some(Stop::ReaderDone.to_string())
+        );
+        assert!(limits.hold("a", false, 0.5).is_ok());
+    }
+
+    #[test]
     fn the_day_cap_survives_a_restart() {
         let (dir, limits) = limits(Some(10.0));
         limits.afford_on(5, "a", false).unwrap();
@@ -328,7 +338,7 @@ mod tests {
     fn no_cap_means_no_money_limit() {
         let (_dir, limits) = limits(None);
         limits.spend("a", 9000.0, true);
-        assert!(limits.afford("a", true).is_ok());
+        assert!(limits.afford_on(5, "a", true).is_ok());
     }
 
     #[test]

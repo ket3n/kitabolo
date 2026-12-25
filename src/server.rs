@@ -731,7 +731,10 @@ async fn upload(desk: Desk, Query(file): Query<Upload>, body: Body) -> Result<Js
         ))?;
     let photo = import::photo(&file.name);
     let opened = match photo {
-        Some(_) => Opened::Pictures(vec![bytes.to_vec()]),
+        Some(_) => Opened::Pictures {
+            sheets: 1,
+            parts: vec![bytes.to_vec()],
+        },
         None => {
             let name = file.name.clone();
             tokio::task::spawn_blocking(move || import::open_apart(&name, bytes)).await??
@@ -739,9 +742,12 @@ async fn upload(desk: Desk, Query(file): Query<Upload>, body: Body) -> Result<Js
     };
     let book = match opened {
         Opened::Book(book) => book,
-        Opened::Pictures(parts) => {
+        Opened::Pictures { sheets, parts } => {
             let mime = photo.unwrap_or("application/pdf");
-            let text = desk.sarvam.see_all(&file.name, mime, &parts).await?;
+            let text = desk
+                .sarvam
+                .see_all(&file.name, mime, sheets, &parts)
+                .await?;
             import::from_pictures(&file.name, text)?
         }
     };

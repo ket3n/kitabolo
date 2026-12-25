@@ -19,7 +19,7 @@ const MEMORY: u64 = 1 << 30;
 const SECONDS: u64 = 20;
 const TOO_LARGE: &str = "This book is too large";
 /// Sarvam reads at most this many pages in one request.
-pub const SHEETS: usize = 20;
+const SHEETS: usize = 20;
 const MOST_SCANNED: usize = 100;
 const PICTURES: &str = "The pages are pictures, so their words must be read by eye.";
 const UNREADABLE: &str = "This file could not be read. Try an EPUB or text file of the same book.";
@@ -251,13 +251,13 @@ pub fn from_pictures(name: &str, text: String) -> Result<Imported> {
     })
 }
 
-/// Cuts a scanned PDF into parts that are short enough to be read in one request each.
-pub fn cut(bytes: &[u8]) -> Result<Vec<String>> {
+/// Cuts a scanned PDF into parts that are short enough to be read in one request each, and counts its pages.
+pub fn cut(bytes: &[u8]) -> Result<(usize, Vec<String>)> {
     let whole = pdf_extract::Document::load_mem(bytes).context(UNREADABLE)?;
     let count = whole.get_pages().len();
     ensure!(count > 0, UNREADABLE);
     ensure!(count <= MOST_SCANNED, TOO_LARGE);
-    (0..count)
+    let parts = (0..count)
         .step_by(SHEETS)
         .map(|from| {
             let mut part = whole.clone();
@@ -271,7 +271,8 @@ pub fn cut(bytes: &[u8]) -> Result<Vec<String>> {
             part.save_to(&mut out)?;
             Ok(BASE64_STANDARD.encode(out))
         })
-        .collect()
+        .collect::<Result<_>>()?;
+    Ok((count, parts))
 }
 
 #[cfg(unix)]
@@ -346,16 +347,19 @@ fn apart<T: DeserializeOwned>(
 
 pub enum Opened {
     Book(Imported),
-    Pictures(Vec<Vec<u8>>),
+    Pictures { sheets: usize, parts: Vec<Vec<u8>> },
 }
 
 pub fn open_apart(name: &str, bytes: Bytes) -> Result<Opened> {
     match apart("read", name, bytes.clone()) {
         Ok(book) => Ok(Opened::Book(book)),
         Err(error) if error.to_string() == PICTURES => {
-            let parts: Vec<String> = apart("cut", name, bytes)?;
+            let (sheets, parts): (usize, Vec<String>) = apart("cut", name, bytes)?;
             let parts = parts.iter().map(|p| BASE64_STANDARD.decode(p));
-            Ok(Opened::Pictures(parts.collect::<Result<_, _>>()?))
+            Ok(Opened::Pictures {
+                sheets,
+                parts: parts.collect::<Result<_, _>>()?,
+            })
         }
         Err(error) => Err(error),
     }

@@ -1,5 +1,5 @@
 use crate::{
-    import::{SHEETS, html_text},
+    import::html_text,
     limits::{Hold, Limits},
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -329,9 +329,14 @@ impl Sarvam {
     }
 
     /// Reads the words in photos or in parts of a scanned PDF, in order.
-    pub async fn see_all(&self, name: &str, mime: &str, parts: &[Vec<u8>]) -> Result<String> {
-        let sheets = if mime == "application/pdf" { SHEETS } else { 1 };
-        let _hold = self.set_aside((parts.len() * sheets) as f64 * price::SEE, false)?;
+    pub async fn see_all(
+        &self,
+        name: &str,
+        mime: &str,
+        sheets: usize,
+        parts: &[Vec<u8>],
+    ) -> Result<String> {
+        let _hold = self.set_aside(sheets as f64 * price::SEE, false)?;
         let read = parts.iter().map(|part| self.see(name, mime, part));
         Ok(try_join_all(read).await?.join("\n\n"))
     }

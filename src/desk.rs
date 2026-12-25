@@ -46,7 +46,7 @@ type Shared<T> = Mutex<HashMap<PathBuf, Arc<OnceCell<T>>>>;
 
 pub struct App {
     pub shelf: Shelf,
-    pub imports: Semaphore,
+    pub imports: Arc<Semaphore>,
     sarvam: Sarvam,
     limits: Arc<Limits>,
     saved: PathBuf,
@@ -124,7 +124,7 @@ impl App {
         std::fs::create_dir_all(&saved)?;
         Ok(Self {
             shelf: Shelf::open(dir)?,
-            imports: Semaphore::new(2),
+            imports: Arc::new(Semaphore::new(2)),
             sarvam: Sarvam::new()?,
             limits: Arc::new(limits),
             saved,

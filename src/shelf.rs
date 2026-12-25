@@ -18,7 +18,7 @@ use std::{
 
 const ADDED: u32 = 1 << 30;
 const MINE: u32 = 1 << 31;
-const ROOM: u32 = 4096;
+pub const ROOM: u32 = 4096;
 const MOST_OWN: usize = 30;
 const IN_COPYRIGHT: &str = "This book may still be under copyright, so it cannot be added";
 
@@ -247,17 +247,14 @@ impl Shelf {
             .collect()
     }
 
-    pub fn keep(&self, reader: &str, book: Imported, language: &str) -> Result<u32> {
-        let mut pages = split_pages(&book.text, 450);
-        ensure!(pages.len() <= ROOM as usize, "This book is too long");
-        pages.retain(|p| p.chars().any(index::letter));
-        ensure!(!pages.is_empty(), "No readable text was found");
+    pub fn keep(&self, reader: &str, book: Imported) -> Result<u32> {
+        ensure!(!book.pages.is_empty(), "No readable text was found");
         let own = Mine {
             owner: reader.to_owned(),
             title: book.title,
             author: book.author,
-            language: language.to_owned(),
-            pages,
+            language: book.language,
+            pages: book.pages,
         };
         let mut all = self.mine.lock().unwrap();
         if let Some((&id, _)) = all
@@ -444,9 +441,10 @@ mod tests {
         let diary = || Imported {
             title: "Blue lamp".into(),
             author: "Me".into(),
-            text: "The blue lamp was lit. ".repeat(40),
+            language: "en-IN".into(),
+            pages: vec!["The blue lamp was lit. ".repeat(40)],
         };
-        let id = shelf.keep("asha", diary(), "en-IN").unwrap();
+        let id = shelf.keep("asha", diary()).unwrap();
         let page = shelf.own_books("asha")[0].1.range.start;
         assert_eq!(Shelf::own_book(page), Some(id));
         assert!(shelf.page_for("asha", page).is_some() && shelf.page_for("ravi", page).is_none());
@@ -457,7 +455,7 @@ mod tests {
             shelf.book("asha", "Blue lamp", "").is_some() && shelf.page_for("ravi", 0).is_some()
         );
         assert!(shelf.remove("ravi", id).is_err());
-        assert_ne!(shelf.keep("ravi", diary(), "en-IN").unwrap(), id);
+        assert_ne!(shelf.keep("ravi", diary()).unwrap(), id);
         shelf.remove("asha", id).unwrap();
         assert!(shelf.page_for("asha", page).is_none());
         assert_eq!(empty_shelf(dir.path()).own_books("ravi").len(), 1);

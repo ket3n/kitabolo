@@ -1,3 +1,4 @@
+use crate::{index, library::split_pages, shelf::ROOM};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -17,7 +18,15 @@ const UNREADABLE: &str = "This file could not be read. Try an EPUB or text file 
 pub struct Imported {
     pub title: String,
     pub author: String,
-    pub text: String,
+    pub language: String,
+    pub pages: Vec<String>,
+}
+
+#[derive(Debug)]
+struct Raw {
+    title: String,
+    author: String,
+    text: String,
 }
 
 fn plain_text(bytes: &[u8]) -> Result<String> {
@@ -96,7 +105,7 @@ fn html_text(html: &str) -> String {
     html_escape::decode_html_entities(&out).into_owned()
 }
 
-fn epub(bytes: &[u8]) -> Result<Imported> {
+fn epub(bytes: &[u8]) -> Result<Raw> {
     let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).context("This EPUB file is damaged")?;
     let mut left = MOST_TEXT;
     let mut open = |name: &str| -> Result<String> {
@@ -147,7 +156,7 @@ fn epub(bytes: &[u8]) -> Result<Imported> {
         text.push_str(&html_text(&open(&file)?));
         text.push_str("\n\n");
     }
-    Ok(Imported {
+    Ok(Raw {
         title: named("title"),
         author: named("creator"),
         text,
@@ -164,13 +173,13 @@ pub fn read(name: &str, bytes: &[u8]) -> Result<Imported> {
                 anyhow!("This EPUB file is damaged")
             }
         })?,
-        "pdf" => Imported {
+        "pdf" => Raw {
             title: String::new(),
             author: String::new(),
             text: pdf_extract::extract_text_from_mem(bytes)
                 .context("This PDF could not be read. It may be locked or damaged.")?,
         },
-        "txt" => Imported {
+        "txt" => Raw {
             title: String::new(),
             author: String::new(),
             text: plain_text(bytes).context(UNREADABLE)?,
@@ -194,7 +203,15 @@ pub fn read(name: &str, bytes: &[u8]) -> Result<Imported> {
             .collect::<Vec<_>>()
             .join(" ");
     }
-    Ok(book)
+    let mut pages = split_pages(&book.text, 450);
+    ensure!(pages.len() <= ROOM as usize, "This book is too long");
+    pages.retain(|p| p.chars().any(index::letter));
+    Ok(Imported {
+        title: book.title,
+        author: book.author,
+        language: language_of(&book.text).to_owned(),
+        pages,
+    })
 }
 
 #[cfg(unix)]
@@ -226,7 +243,12 @@ fn limited(command: &mut Command) -> &mut Command {
 }
 
 /// Reads the file in a separate, limited process, because a hostile file can exhaust the stack or memory.
-pub fn read_apart(program: &std::path::Path, name: &str, bytes: Vec<u8>) -> Result<Imported> {
+pub fn read_apart(name: &str, bytes: Vec<u8>) -> Result<Imported> {
+    let program = if cfg!(target_os = "linux") {
+        "/proc/self/exe".into()
+    } else {
+        std::env::current_exe()?
+    };
     let mut command = Command::new(program);
     command
         .args(["read", name])
@@ -259,7 +281,7 @@ pub fn answer_apart(name: &str) -> Result<()> {
     Ok(serde_json::to_writer(std::io::stdout().lock(), &reply)?)
 }
 
-pub fn language_of(text: &str) -> &'static str {
+fn language_of(text: &str) -> &'static str {
     let mut counts: HashMap<&'static str, usize> = HashMap::new();
     for c in text.chars().filter(|c| c.is_alphabetic()).take(200_000) {
         let code = match c as u32 {
@@ -315,9 +337,10 @@ mod tests {
             (book.title.as_str(), book.author.as_str()),
             ("ईदगाह", "प्रेमचंद")
         );
-        assert!(book.text.find("first").unwrap() < book.text.find("second & last").unwrap());
-        assert!(!book.text.contains("no"));
-        assert_eq!(language_of(&book.text), "hi-IN");
+        let text = book.pages.concat();
+        assert!(text.find("first").unwrap() < text.find("second & last").unwrap());
+        assert!(!text.contains("no"));
+        assert_eq!(book.language, "hi-IN");
     }
 
     #[test]

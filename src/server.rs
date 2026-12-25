@@ -437,13 +437,13 @@ async fn upload(desk: Desk, Query(file): Query<Upload>, bytes: Bytes) -> Result<
         desk.reader != GUEST,
         "Open Kitabolo in a browser to keep your own books.",
     )?;
-    let _slot = desk.app.imports.acquire().await?;
+    let slot = desk.app.imports.clone().acquire_owned().await?;
     let id = tokio::task::spawn_blocking({
         let desk = desk.clone();
         move || {
-            let book = import::read_apart(&std::env::current_exe()?, &file.name, bytes.to_vec())?;
-            let language = import::language_of(&book.text);
-            desk.app.shelf.keep(&desk.reader, book, language)
+            let _slot = slot;
+            let book = import::read_apart(&file.name, bytes.to_vec())?;
+            desk.app.shelf.keep(&desk.reader, book)
         }
     })
     .await??;

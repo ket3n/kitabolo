@@ -19,6 +19,7 @@ use std::{
 const ADDED: u32 = 1 << 30;
 const MINE: u32 = 1 << 31;
 const ROOM: u32 = 4096;
+const IN_COPYRIGHT: &str = "This book may still be under copyright, so it cannot be added";
 
 struct Added {
     entry: Entry,
@@ -60,14 +61,37 @@ pub struct Found {
 }
 
 pub fn readable(raw: &str) -> &str {
-    let start = raw.find("*** START").and_then(|at| Some(at + raw[at..].find('\n')?)).unwrap_or(0);
-    let end = raw.rfind("*** END OF").filter(|&e| e > start).unwrap_or(raw.len());
+    let start = raw
+        .find("*** START")
+        .and_then(|at| Some(at + raw[at..].find('\n')?))
+        .unwrap_or(0);
+    let end = raw
+        .rfind("*** END OF")
+        .filter(|&e| e > start)
+        .unwrap_or(raw.len());
     &raw[start..end]
 }
 
 fn notice(raw: &str) -> bool {
     let top = raw[..raw.floor_char_boundary(5000)].to_lowercase();
     top.contains("copyrighted project gutenberg") || top.contains("this is a copyrighted")
+}
+
+fn may_add(entry: &Entry, raw: &str) -> Result<()> {
+    ensure!(entry.free, IN_COPYRIGHT);
+    ensure!(
+        !notice(raw),
+        "This edition is copyrighted, so it cannot be added"
+    );
+    ensure!(
+        !unnamed_translator(&entry.people, readable(raw)),
+        "This book has a translator whose rights are unclear, so it cannot be added"
+    );
+    ensure!(
+        readable(raw).len() > 2000,
+        "The book arrived without its text"
+    );
+    Ok(())
 }
 
 fn rank(pages: &[String], query: &str, k: usize) -> Vec<usize> {
@@ -90,12 +114,23 @@ fn rank(pages: &[String], query: &str, k: usize) -> Vec<usize> {
         })
         .collect();
     let rare: Vec<f32> = (0..wanted.len())
-        .map(|i| (1.0 + pages.len() as f32 / (1.0 + counts.iter().filter(|c| c.contains_key(&i)).count() as f32)).ln())
+        .map(|i| {
+            (1.0 + pages.len() as f32
+                / (1.0 + counts.iter().filter(|c| c.contains_key(&i)).count() as f32))
+                .ln()
+        })
         .collect();
     let mut order: Vec<(usize, f32)> = counts
         .iter()
         .enumerate()
-        .map(|(n, c)| (n, c.iter().map(|(&i, tf)| rare[i] * tf * 2.2 / (tf + 1.2)).sum()))
+        .map(|(n, c)| {
+            (
+                n,
+                c.iter()
+                    .map(|(&i, tf)| rare[i] * tf * 2.2 / (tf + 1.2))
+                    .sum(),
+            )
+        })
         .filter(|(_, score)| *score > 0.0)
         .collect();
     order.sort_by(|a, b| b.1.total_cmp(&a.1));
@@ -104,6 +139,11 @@ fn rank(pages: &[String], query: &str, k: usize) -> Vec<usize> {
 
 impl Shelf {
     pub fn open(dir: &Path) -> Result<Self> {
+        ensure!(
+            dir.join("books.json").exists() && dir.join("pg_catalog.csv").exists(),
+            "There are no books in {} yet. Run `kitabolo setup` first.",
+            dir.display()
+        );
         let folder = dir.join("added");
         let own = dir.join("mine");
         std::fs::create_dir_all(&folder)?;
@@ -111,8 +151,14 @@ impl Shelf {
         let mut mine = BTreeMap::new();
         for file in std::fs::read_dir(&own)? {
             let path = file?.path();
-            if let Some(id) = path.file_stem().and_then(|s| s.to_str()?.parse::<u32>().ok()) {
-                mine.insert(id, Arc::new(serde_json::from_slice(&std::fs::read(&path)?)?));
+            if let Some(id) = path
+                .file_stem()
+                .and_then(|s| s.to_str()?.parse::<u32>().ok())
+            {
+                mine.insert(
+                    id,
+                    Arc::new(serde_json::from_slice(&std::fs::read(&path)?)?),
+                );
             }
         }
         Ok(Self {
@@ -122,7 +168,9 @@ impl Shelf {
             mine: Mutex::new(mine),
             folder,
             own,
-            http: reqwest::Client::builder().timeout(Duration::from_secs(25)).build()?,
+            http: reqwest::Client::builder()
+                .timeout(Duration::from_secs(25))
+                .build()?,
         })
     }
 
@@ -172,7 +220,10 @@ impl Shelf {
         let raw = std::fs::read_to_string(self.folder.join(format!("{id}.txt"))).ok()?;
         let mut pages = split_pages(readable(&raw), 450);
         pages.truncate(ROOM as usize);
-        let book = Arc::new(Added { entry: self.catalogue.get(id)?.clone(), pages });
+        let book = Arc::new(Added {
+            entry: self.catalogue.get(id)?.clone(),
+            pages,
+        });
         self.added.lock().unwrap().insert(id, book.clone());
         Some(book)
     }
@@ -180,9 +231,21 @@ impl Shelf {
     pub fn own_books(&self) -> Vec<(u32, Found, Arc<Mine>)> {
         let found = |id: u32, m: &Arc<Mine>| {
             let first = MINE + id * ROOM;
-            (id, Found { title: m.title.clone(), range: first..first + m.pages.len() as u32 }, m.clone())
+            (
+                id,
+                Found {
+                    title: m.title.clone(),
+                    range: first..first + m.pages.len() as u32,
+                },
+                m.clone(),
+            )
         };
-        self.mine.lock().unwrap().iter().map(|(&id, m)| found(id, m)).collect()
+        self.mine
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(&id, m)| found(id, m))
+            .collect()
     }
 
     pub fn keep(&self, book: Imported, language: &str) -> Result<u32> {
@@ -190,19 +253,34 @@ impl Shelf {
         ensure!(pages.len() <= ROOM as usize, "This book is too long");
         pages.retain(|p| p.chars().any(index::letter));
         ensure!(!pages.is_empty(), "No readable text was found");
-        let own = Mine { title: book.title, author: book.author, language: language.to_owned(), pages };
+        let own = Mine {
+            title: book.title,
+            author: book.author,
+            language: language.to_owned(),
+            pages,
+        };
         let mut all = self.mine.lock().unwrap();
-        if let Some((&id, _)) = all.iter().find(|(_, m)| m.title == own.title && m.pages == own.pages) {
+        if let Some((&id, _)) = all
+            .iter()
+            .find(|(_, m)| m.title == own.title && m.pages == own.pages)
+        {
             return Ok(id);
         }
         let id = all.keys().next_back().map_or(1, |last| last + 1);
-        std::fs::write(self.own.join(format!("{id}.json")), serde_json::to_vec(&own)?)?;
+        std::fs::write(
+            self.own.join(format!("{id}.json")),
+            serde_json::to_vec(&own)?,
+        )?;
         all.insert(id, Arc::new(own));
         Ok(id)
     }
 
     pub fn remove(&self, id: u32) -> Result<()> {
-        self.mine.lock().unwrap().remove(&id).context("This book is not in your library")?;
+        self.mine
+            .lock()
+            .unwrap()
+            .remove(&id)
+            .context("This book is not in your library")?;
         Ok(std::fs::remove_file(self.own.join(format!("{id}.json")))?)
     }
 
@@ -211,19 +289,31 @@ impl Shelf {
     }
 
     pub async fn add(&self, id: u32) -> Result<Found> {
-        let entry = self.catalogue.get(id).context("This book is not in the catalogue")?;
-        ensure!(entry.free, "This book may still be under copyright, so it cannot be added");
+        let entry = self
+            .catalogue
+            .get(id)
+            .context("This book is not in the catalogue")?;
+        ensure!(entry.free, IN_COPYRIGHT);
         if self.on_disk(id).is_none() {
             let url = format!("{MIRROR}/{id}/pg{id}.txt");
-            let text = self.http.get(url).send().await?.error_for_status()?.text().await?;
-            ensure!(!notice(&text), "This edition is copyrighted, so it cannot be added");
-            ensure!(!unnamed_translator(&entry.people, readable(&text)), "This book has a translator whose rights are unclear, so it cannot be added");
-            ensure!(readable(&text).len() > 2000, "The book arrived without its text");
+            let text = self
+                .http
+                .get(url)
+                .send()
+                .await?
+                .error_for_status()?
+                .text()
+                .await?;
+            may_add(entry, &text)?;
             tokio::fs::write(self.folder.join(format!("{id}.txt")), text).await?;
         }
-        let book = self.on_disk(id).context("The book could not be opened")?;
+        let book = tokio::task::block_in_place(|| self.on_disk(id))
+            .context("The book could not be opened")?;
         let first = ADDED + id * ROOM;
-        Ok(Found { title: book.entry.title.clone(), range: first..first + book.pages.len() as u32 })
+        Ok(Found {
+            title: book.entry.title.clone(),
+            range: first..first + book.pages.len() as u32,
+        })
     }
 
     pub fn book(&self, title: &str, author: &str) -> Option<Found> {
@@ -238,27 +328,59 @@ impl Shelf {
         self.library
             .books
             .iter()
-            .map(|b| (likeness(&asked, author, &title_words(&b.title), &b.author), b))
+            .map(|b| {
+                (
+                    likeness(&asked, author, &title_words(&b.title), &b.author),
+                    b,
+                )
+            })
             .filter(|(score, _)| *score >= 0.6)
             .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.first.cmp(&a.1.first)))
-            .map(|(_, b)| Found { title: b.title.clone(), range: b.range() })
+            .map(|(_, b)| Found {
+                title: b.title.clone(),
+                range: b.range(),
+            })
     }
 
     pub fn search(&self, query: &str, k: usize, within: Range<u32>) -> Vec<u32> {
         let hits = if within.start < ADDED {
             self.library.search(query, k + 4, within)
         } else if within.start >= MINE {
-            let Some(book) = self.mine.lock().unwrap().get(&((within.start - MINE) / ROOM)).cloned() else { return Vec::new() };
-            rank(&book.pages, query, k + 4).into_iter().map(|n| within.start + n as u32).collect()
+            let Some(book) = self
+                .mine
+                .lock()
+                .unwrap()
+                .get(&((within.start - MINE) / ROOM))
+                .cloned()
+            else {
+                return Vec::new();
+            };
+            rank(&book.pages, query, k + 4)
+                .into_iter()
+                .map(|n| within.start + n as u32)
+                .collect()
         } else {
-            let Some(book) = self.on_disk((within.start - ADDED) / ROOM) else { return Vec::new() };
-            rank(&book.pages, query, k + 4).into_iter().map(|n| within.start + n as u32).collect()
+            let Some(book) = self.on_disk((within.start - ADDED) / ROOM) else {
+                return Vec::new();
+            };
+            rank(&book.pages, query, k + 4)
+                .into_iter()
+                .map(|n| within.start + n as u32)
+                .collect()
         };
-        hits.into_iter().filter(|&id| self.page(id).is_some_and(|p| !front_matter(&p.text))).take(k).collect()
+        hits.into_iter()
+            .filter(|&id| self.page(id).is_some_and(|p| !front_matter(&p.text)))
+            .take(k)
+            .collect()
     }
 
     pub fn start(&self, book: &Found) -> (u32, usize) {
-        let texts: Vec<String> = book.range.clone().take(40).filter_map(|id| Some(self.page(id)?.text)).collect();
+        let texts: Vec<String> = book
+            .range
+            .clone()
+            .take(40)
+            .filter_map(|id| Some(self.page(id)?.text))
+            .collect();
         let (page, line) = opening(&texts.iter().map(String::as_str).collect::<Vec<_>>());
         (book.range.start + page as u32, line)
     }
@@ -269,9 +391,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn adds_only_books_that_are_free() {
+        let story = "A calm sea. ".repeat(1000);
+        let entry = |free| Entry {
+            id: 1,
+            title: "Sea".into(),
+            author: "A".into(),
+            free,
+            people: "A, 1800-1870".into(),
+        };
+        assert!(may_add(&entry(true), &story).is_ok());
+        assert!(may_add(&entry(false), &story).is_err());
+        assert!(may_add(&entry(true), "short").is_err());
+        assert!(may_add(&entry(true), &format!("Translated by B\n{story}")).is_err());
+        assert!(
+            may_add(
+                &entry(true),
+                &format!("This is a COPYRIGHTED Project Gutenberg eBook\n{story}")
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
     fn licence_at_the_end_is_not_a_copyright_notice() {
         let story = "A calm sea. ".repeat(1000);
-        assert!(!notice(&format!("{story} a copyrighted Project Gutenberg work")));
-        assert!(notice(&format!("** This is a COPYRIGHTED Project Gutenberg eBook **\n{story}")));
+        assert!(!notice(&format!(
+            "{story} a copyrighted Project Gutenberg work"
+        )));
+        assert!(notice(&format!(
+            "** This is a COPYRIGHTED Project Gutenberg eBook **\n{story}"
+        )));
     }
 }

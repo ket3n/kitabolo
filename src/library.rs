@@ -1,5 +1,5 @@
 use crate::{
-    catalogue::{out_of_copyright, spoken_name, unnamed_translator},
+    catalogue::{Catalogue, spoken_name, unnamed_translator},
     index::{self, Index},
 };
 use anyhow::{Context, Result};
@@ -59,7 +59,9 @@ fn pieces(block: &str) -> Vec<String> {
     let long = block.len() > LONGEST_PARAGRAPH;
     for word in block.split_whitespace() {
         let last = out.last_mut().unwrap();
-        let ended = last.trim_end_matches(['"', '”', '’', '\'', ')']).ends_with(['.', '!', '?']);
+        let ended = last
+            .trim_end_matches(['"', '”', '’', '\'', ')'])
+            .ends_with(['.', '!', '?']);
         if long && ((ended && last.len() > 700) || last.len() > 2 * LONGEST_PARAGRAPH) {
             out.push(word.to_owned());
             continue;
@@ -121,7 +123,10 @@ pub fn split_pages(text: &str, words: usize) -> Vec<String> {
     let (mut page, mut count) = (String::new(), 0);
     for block in paragraphs(&text) {
         let block = block.trim();
-        if block.is_empty() || block.starts_with("[Illustration") || block.contains("PROJECT GUTENBERG") {
+        if block.is_empty()
+            || block.starts_with("[Illustration")
+            || block.contains("PROJECT GUTENBERG")
+        {
             continue;
         }
         for mut piece in pieces(block) {
@@ -151,7 +156,9 @@ pub fn front_matter(page: &str) -> bool {
     let count = |word: &str| low.matches(word).count();
     count("chapter") + count("illustration") > 5
         || (low.contains("contents") && page.lines().filter(|l| l.len() < 60).count() > 8)
-        || ["transcriber", "all rights reserved", "printed in", "ebook"].iter().any(|w| low.contains(w))
+        || ["transcriber", "all rights reserved", "printed in", "ebook"]
+            .iter()
+            .any(|w| low.contains(w))
 }
 
 pub fn opening(pages: &[&str]) -> (usize, usize) {
@@ -159,15 +166,24 @@ pub fn opening(pages: &[&str]) -> (usize, usize) {
     let told = |p: &&str| {
         let prose: usize = p.lines().filter(|l| long(l)).map(str::len).sum();
         let low = p.to_lowercase();
-        !front_matter(p) && prose * 3 > p.len() * 2 && !["preface", "introduction", "edition"].iter().any(|w| low.contains(w))
+        !front_matter(p)
+            && prose * 3 > p.len() * 2
+            && !["preface", "introduction", "edition"]
+                .iter()
+                .any(|w| low.contains(w))
     };
     let page = pages.iter().take(40).position(told).unwrap_or(0);
-    let lines: Vec<&str> = pages.get(page).map(|p| p.lines().collect()).unwrap_or_default();
+    let lines: Vec<&str> = pages
+        .get(page)
+        .map(|p| p.lines().collect())
+        .unwrap_or_default();
     let heading = lines.iter().position(|l| {
         let low = l.to_lowercase();
         l.len() < 80 && (low.starts_with("chapter") || low.starts_with("i.") || low == "i")
     });
-    let line = (heading.unwrap_or(0)..lines.len()).find(|&i| long(lines[i])).unwrap_or(0);
+    let line = (heading.unwrap_or(0)..lines.len())
+        .find(|&i| long(lines[i]))
+        .unwrap_or(0);
     (page, line)
 }
 
@@ -176,19 +192,36 @@ pub fn build(sources: &[&Path], dir: &Path) -> Result<()> {
     let mut all: Vec<Source> = Vec::new();
     for path in sources {
         let raw = std::fs::read_to_string(path).with_context(|| path.display().to_string())?;
-        all.extend(raw.par_lines().map(serde_json::from_str::<Source>).collect::<Result<Vec<_>, _>>()?);
+        all.extend(
+            raw.par_lines()
+                .map(serde_json::from_str::<Source>)
+                .collect::<Result<Vec<_>, _>>()?,
+        );
     }
     let found = all.len();
+    let catalogue = Catalogue::open(&dir.join("pg_catalog.csv"))
+        .context("The catalogue pg_catalog.csv is missing from this folder")?;
     all.retain(|b| {
-        out_of_copyright(&b.people) && !unnamed_translator(&b.people, &b.text) && !b.text[..b.text.floor_char_boundary(6000)].contains("Copyright (C)")
+        catalogue.get(b.id).is_some_and(|e| e.free)
+            && !unnamed_translator(&b.people, &b.text)
+            && !b.text[..b.text.floor_char_boundary(6000)].contains("Copyright (C)")
     });
     println!("{} of {found} books are clear to share", all.len());
     let mut seen = HashSet::new();
     all.retain(|b| {
-        let kept: String = b.title.to_lowercase().replace("html edition", "").chars().filter(|c| c.is_alphanumeric()).collect();
+        let kept: String = b
+            .title
+            .to_lowercase()
+            .replace("html edition", "")
+            .chars()
+            .filter(|c| c.is_alphanumeric())
+            .collect();
         seen.insert(kept)
     });
-    let split: Vec<Vec<String>> = all.par_iter().map(|b| split_pages(&b.text, b.words)).collect();
+    let split: Vec<Vec<String>> = all
+        .par_iter()
+        .map(|b| split_pages(&b.text, b.words))
+        .collect();
 
     let mut text = std::io::BufWriter::with_capacity(1 << 20, File::create(dir.join("text"))?);
     let mut table = std::io::BufWriter::new(File::create(dir.join("pages"))?);
@@ -196,14 +229,26 @@ pub fn build(sources: &[&Path], dir: &Path) -> Result<()> {
     let (mut at, mut first) = (0u64, 0u32);
     for (n, (source, pages)) in all.iter().zip(&split).enumerate() {
         for page in pages {
-            table.write_all(bytemuck::bytes_of(&PageAt { at, len: page.len() as u32, book: n as u32 }))?;
+            table.write_all(bytemuck::bytes_of(&PageAt {
+                at,
+                len: page.len() as u32,
+                book: n as u32,
+            }))?;
             text.write_all(page.as_bytes())?;
             at += page.len() as u64;
         }
         books.push(Book {
             id: source.id,
-            title: source.title.split_whitespace().collect::<Vec<_>>().join(" "),
-            author: if source.author.contains(',') { spoken_name(&source.author) } else { source.author.clone() },
+            title: source
+                .title
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" "),
+            author: if source.author.contains(',') {
+                spoken_name(&source.author)
+            } else {
+                source.author.clone()
+            },
             first,
             pages: pages.len() as u32,
         });
@@ -216,13 +261,20 @@ pub fn build(sources: &[&Path], dir: &Path) -> Result<()> {
     let flat: Vec<&str> = split.iter().flatten().map(String::as_str).collect();
     index::build(dir, "full", &flat)?;
     let longest = flat.iter().map(|p| p.len()).max().unwrap_or(0);
-    println!("{} books, {} pages, longest page {longest} bytes, {} MB of text", books.len(), flat.len(), at / 1_000_000);
+    println!(
+        "{} books, {} pages, longest page {longest} bytes, {} MB of text",
+        books.len(),
+        flat.len(),
+        at / 1_000_000
+    );
     Ok(())
 }
 
 impl Library {
     pub fn open(dir: &Path) -> Result<Self> {
-        let map = |name: &str| -> Result<Mmap> { Ok(unsafe { Mmap::map(&File::open(dir.join(name))?)? }) };
+        let map = |name: &str| -> Result<Mmap> {
+            Ok(unsafe { Mmap::map(&File::open(dir.join(name))?)? })
+        };
         let (text, pages) = (map("text")?, map("pages")?);
         text.advise(Advice::Random)?;
         Ok(Self {
@@ -248,12 +300,21 @@ impl Library {
     pub fn page(&self, id: u32) -> Option<(&str, &Book)> {
         let table: &[PageAt] = bytemuck::cast_slice(&self.pages);
         let page = table.get(id as usize)?;
-        let bytes = self.text.get(page.at as usize..page.at as usize + page.len as usize)?;
-        Some((std::str::from_utf8(bytes).ok()?, self.books.get(page.book as usize)?))
+        let bytes = self
+            .text
+            .get(page.at as usize..page.at as usize + page.len as usize)?;
+        Some((
+            std::str::from_utf8(bytes).ok()?,
+            self.books.get(page.book as usize)?,
+        ))
     }
 
     pub fn search(&self, query: &str, k: usize, within: Range<u32>) -> Vec<u32> {
-        self.full.search(query, k, within).into_iter().map(|h| h.0).collect()
+        self.full
+            .search(query, k, within)
+            .into_iter()
+            .map(|h| h.0)
+            .collect()
     }
 
     pub fn everywhere(&self) -> Range<u32> {
@@ -266,6 +327,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn builds_only_from_free_books() {
+        let folder = tempfile::tempdir().unwrap();
+        let rows = [
+            "Text#,Type,Issued,Title,Language,Authors,Subjects",
+            "1,Text,,Old,en,\"Writer, Old, 1800-1870\",",
+            "2,Text,,New,en,\"Writer, New, 1900-1990\",",
+            "3,Text,,Hidden,en,\"Writer, Old, 1800-1870\",",
+        ];
+        std::fs::write(folder.path().join("pg_catalog.csv"), rows.join("\n")).unwrap();
+        let story = "The captain walked slowly along the shore and looked at the sea. ".repeat(60);
+        let book = |id: u32, title: &str, top: &str| {
+            serde_json::json!({"id": id, "title": title, "author": "W", "words": 450, "text": format!("{top}\n\n{story}")}).to_string()
+        };
+        let list = folder.path().join("books.jsonl");
+        std::fs::write(
+            &list,
+            [
+                book(1, "Old", ""),
+                book(2, "New", ""),
+                book(3, "Hidden", "Translated by B"),
+                book(4, "Unlisted", ""),
+            ]
+            .join("\n"),
+        )
+        .unwrap();
+        build(&[&list], folder.path()).unwrap();
+        let library = Library::open(folder.path()).unwrap();
+        assert_eq!(library.books.iter().map(|b| b.id).collect::<Vec<_>>(), [1]);
+    }
+
+    #[test]
     fn long_paragraphs_become_readable_pages() {
         let block = "The sea was calm that night. ".repeat(2000);
         let pages = split_pages(&block, 450);
@@ -275,18 +367,34 @@ mod tests {
 
     #[test]
     fn joins_lines_that_were_spaced_apart() {
-        let doubled = "He said that\n\nit was late.\n\n\nShe agreed\n\nand went home.\n\n\n".repeat(5);
-        assert_eq!(split_pages(&doubled, 450)[0].lines().nth(1), Some("She agreed and went home."));
+        let doubled =
+            "He said that\n\nit was late.\n\n\nShe agreed\n\nand went home.\n\n\n".repeat(5);
+        assert_eq!(
+            split_pages(&doubled, 450)[0].lines().nth(1),
+            Some("She agreed and went home.")
+        );
         let normal = "He said that\nit was late.\n\nShe agreed\nand went home.\n\n";
-        assert_eq!(split_pages(normal, 450)[0], "He said that it was late.\nShe agreed and went home.");
-        let unbroken = format!("{}It was over.\n“Come in,” he said.", "a long line of the story goes on and on\n".repeat(60));
-        assert_eq!(split_pages(&unbroken, 900)[0].lines().last(), Some("“Come in,” he said."));
+        assert_eq!(
+            split_pages(normal, 450)[0],
+            "He said that it was late.\nShe agreed and went home."
+        );
+        let unbroken = format!(
+            "{}It was over.\n“Come in,” he said.",
+            "a long line of the story goes on and on\n".repeat(60)
+        );
+        assert_eq!(
+            split_pages(&unbroken, 900)[0].lines().last(),
+            Some("“Come in,” he said.")
+        );
     }
 
     #[test]
     fn opening_skips_the_contents_page() {
         let contents = "CONTENTS\n".to_owned() + &"CHAPTER I. A start\n".repeat(9);
-        let story = format!("CHAPTER I\n{}", "It was a dark night and the wind was loud. ".repeat(12));
+        let story = format!(
+            "CHAPTER I\n{}",
+            "It was a dark night and the wind was loud. ".repeat(12)
+        );
         assert_eq!(opening(&[&contents, &story]), (1, 1));
     }
 }

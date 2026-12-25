@@ -157,14 +157,33 @@ async fn file(uri: Uri) -> Response {
     }
 }
 
-async fn hear(desk: Desk, headers: HeaderMap, audio: Bytes) -> Result<Json<Value>, Fail> {
+#[derive(Deserialize)]
+struct Speech {
+    #[serde(default)]
+    language: String,
+    #[serde(default)]
+    short: bool,
+}
+
+/// A short clip is too little for finding the language, so the reader's usual one is used.
+async fn hear(
+    desk: Desk,
+    Query(speech): Query<Speech>,
+    headers: HeaderMap,
+    audio: Bytes,
+) -> Result<Json<Value>, Fail> {
     desk.pace(Kind::Listen)?;
     let clock = Instant::now();
     let mime = headers
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("audio/webm");
-    let heard = desk.sarvam.listen(audio.to_vec(), mime, "unknown").await?;
+    let terms = desk::terms(&speech.language).filter(|_| speech.short);
+    let code = terms.as_ref().map_or("unknown", |_| &speech.language);
+    let heard = desk
+        .sarvam
+        .listen(audio.to_vec(), mime, code, terms.as_deref())
+        .await?;
     Ok(Json(
         json!({"text": heard.text, "language": heard.language, "ms": ms(clock)}),
     ))

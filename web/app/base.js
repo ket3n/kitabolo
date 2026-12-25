@@ -11,7 +11,7 @@ export const narrow = () => innerWidth < 704;
 
 const fresh = {
   key: [...crypto.getRandomValues(new Uint8Array(16))].map(n => n.toString(16).padStart(2, "0")).join(""),
-  tabs: [], on: 0, past: [], places: {}, language: "", size: 0, speed: 1, volume: 1, lights: true, night: false, ear: true, met: false,
+  tabs: [], on: 0, past: [], places: {}, language: "", spoken: "", size: 0, speed: 1, volume: 1, lights: true, night: false, ear: true, met: false,
 };
 export const memory = { ...fresh, ...load("kitabolo", {}) };
 export const mine = load("kitabolo-mine", []);

@@ -235,7 +235,13 @@ impl Sarvam {
         Ok(BASE64_STANDARD.decode(reply["audios"][0].as_str().context("no audio")?)?)
     }
 
-    pub async fn listen(&self, audio: Vec<u8>, mime: &str, language: &str) -> Result<Heard> {
+    pub async fn listen(
+        &self,
+        audio: Vec<u8>,
+        mime: &str,
+        language: &str,
+        terms: Option<&str>,
+    ) -> Result<Heard> {
         let name = if mime.contains("wav") {
             "voice.wav"
         } else {
@@ -254,11 +260,14 @@ impl Sarvam {
                         .file_name(name)
                         .mime_str(&mime)
                         .expect("checked above");
-                    let form = multipart::Form::new()
+                    let mut form = multipart::Form::new()
                         .part("file", part)
                         .text("model", "saaras:v4")
                         .text("mode", "transcribe")
                         .text("language_code", language.to_owned());
+                    if let Some(terms) = terms {
+                        form = form.text("keyterms", terms.to_owned());
+                    }
                     self.line.http.post(&url).multipart(form)
                 },
             )

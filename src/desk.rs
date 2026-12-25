@@ -29,6 +29,9 @@ pub const LANGUAGES: &[(&str, &str, &str)] = &[
 ];
 
 pub static WEB: Dir = include_dir!("$CARGO_MANIFEST_DIR/web");
+static TERMS: LazyLock<HashMap<String, Value>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("terms.json")).expect("terms.json is valid")
+});
 static LABELS: LazyLock<HashMap<String, Map<String, Value>>> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../web/labels.json")).expect("web/labels.json is valid")
 });
@@ -97,6 +100,11 @@ pub fn language(code: &str) -> Result<&'static (&'static str, &'static str, &'st
         .iter()
         .find(|l| l.0 == code)
         .ok_or_else(|| anyhow!("Unknown language"))
+}
+
+/// Command words that speech to text should expect, as the JSON list Sarvam wants.
+pub fn terms(code: &str) -> Option<String> {
+    TERMS.get(code).map(Value::to_string)
 }
 
 pub fn language_name(code: &str) -> Option<&'static str> {

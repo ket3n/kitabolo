@@ -1,8 +1,8 @@
-import { $, call, level, memory, mood, remember, t } from "./base.js";
+import { $, call, level, memory, mood, remember, state, t } from "./base.js";
 import { notice } from "./screen.js";
 import { lower, playing, voice } from "./voice.js";
 
-const QUIET = 850, LONGEST = 24000, SHORTEST = 200, JOIN = 2600, PATIENCE = 12;
+const QUIET = 850, LONGEST = 24000, SHORTEST = 200, SHORT = 3000, FAINT = .3, RUMBLE = 110, JOIN = 2600, PATIENCE = 12;
 const ear = { floor: .004, before: [], sound: [], loud: 0, voiced: 0, quiet: 0, talking: false, ignored: 0, ended: 0, waiting: [] };
 let onheard = () => {}, onchange = () => {};
 
@@ -129,8 +129,10 @@ async function understand(chunks, rate, joined, over) {
 async function write(chunks, rate) {
   const began = performance.now();
   try {
-    const heard = await (await call("/api/hear", { method: "POST", headers: { "content-type": "audio/wav" }, body: wav(chunks, rate) })).json();
+    const short = chunks.length * 1024 / rate * 1000 - QUIET < SHORT;
+    const heard = await (await call(`/api/hear?language=${memory.spoken || memory.language}&short=${short}`, { method: "POST", headers: { "content-type": "audio/wav" }, body: wav(chunks, rate) })).json();
     voice.heardIn = performance.now() - began;
+    if (!short && state.languages.some(([code]) => code === heard.language)) { memory.spoken = heard.language; remember(); }
     return heard.text;
   } catch (error) {
     if (error.code === "quiet") rest();
@@ -146,9 +148,26 @@ function echo(text, over) {
   return document.body.dataset.view === "work" && said.length > 3 && share(new Set(words($("text").textContent))) > .75;
 }
 
+const power = sound => sound.reduce((sum, v) => sum + v * v, 0);
+
+/// Takes out a low rumble, such as a fan, and lifts a faint voice. Clear sound is left as it is.
+function tidy(sound, rate) {
+  const turn = 2 * Math.PI * RUMBLE / rate, slope = Math.sin(turn) / Math.SQRT2, cos = Math.cos(turn), all = 1 + slope;
+  const high = new Float32Array(sound.length);
+  for (let i = 0, x1 = 0, x2 = 0, y1 = 0, y2 = 0; i < sound.length; i++) {
+    const x = sound[i], y = ((1 + cos) / 2 * (x - 2 * x1 + x2) + 2 * cos * y1 - (1 - slope) * y2) / all;
+    [x2, x1, y2, y1] = [x1, x, y1, y];
+    high[i] = y;
+  }
+  const best = power(high) < power(sound) * .7 ? high : sound;
+  const peak = best.map(Math.abs).sort()[Math.floor(best.length * .995)];
+  return peak > 0 && peak < FAINT ? best.map(v => v * Math.min(12, .5 / peak)) : best;
+}
+
 function wav(chunks, rate) {
-  const step = rate / 16000, whole = new Float32Array(chunks.length * 1024);
-  chunks.forEach((chunk, i) => whole.set(chunk, i * 1024));
+  const step = rate / 16000, joined = new Float32Array(chunks.length * 1024);
+  chunks.forEach((chunk, i) => joined.set(chunk, i * 1024));
+  const whole = tidy(joined, rate);
   const count = Math.floor(whole.length / step), view = new DataView(new ArrayBuffer(44 + count * 2));
   const word = (at, text) => [...text].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
   word(0, "RIFF"); view.setUint32(4, 36 + count * 2, true); word(8, "WAVEfmt ");

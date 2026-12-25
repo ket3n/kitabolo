@@ -1,0 +1,163 @@
+import { $, call, level, memory, mood, remember, t } from "./base.js";
+import { lower, playing, voice } from "./voice.js";
+
+const QUIET = 850, LONGEST = 24000, SHORTEST = 200, JOIN = 2600, PATIENCE = 12;
+const ear = { floor: .004, before: [], sound: [], loud: 0, voiced: 0, quiet: 0, talking: false, ignored: 0, ended: 0, waiting: [] };
+let onheard = () => {}, onchange = () => {};
+
+const TAP = `registerProcessor("tap", class extends AudioWorkletProcessor {
+  constructor() { super(); this.box = new Float32Array(1024); this.at = 0; }
+  process([[channel]]) {
+    if (channel) for (const v of channel) { this.box[this.at++] = v; if (this.at === 1024) { this.port.postMessage(this.box.slice()); this.at = 0; } }
+    return true;
+  }
+})`;
+
+export function hears(heard, change) { onheard = heard; onchange = change; }
+
+/// asleep: not started, blocked: refused by the browser, off: muted, resting: nobody spoke to it, on
+export function earState() {
+  if (ear.stream) return ear.context.state === "running" ? "on" : "asleep";
+  if (ear.refused) return "blocked";
+  if (ear.resting) return "resting";
+  return memory.ear ? "asleep" : "off";
+}
+
+function show() {
+  document.body.dataset.ear = earState();
+  for (const id of ["book", "talk"]) $(id).setAttribute("aria-pressed", earState() === "on");
+  onchange(earState());
+}
+
+export async function listenIfAllowed() {
+  const allowed = await navigator.permissions?.query({ name: "microphone" }).then(p => p.state, () => "prompt");
+  if (allowed === "granted" && memory.ear && memory.met) await wake();
+  show();
+}
+
+export async function wake() {
+  if (ear.stream) { await ear.context.resume(); return show(); }
+  if (ear.starting || document.hidden) return;
+  ear.starting = true;
+  Object.assign(ear, { refused: false, resting: false, ignored: 0 });
+  try {
+    ear.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    const context = ear.context = new AudioContext();
+    context.onstatechange = show;
+    const file = URL.createObjectURL(new Blob([TAP], { type: "text/javascript" }));
+    await context.audioWorklet.addModule(file);
+    URL.revokeObjectURL(file);
+    const tap = new AudioWorkletNode(context, "tap"), mute = new GainNode(context, { gain: 0 });
+    context.createMediaStreamSource(ear.stream).connect(tap).connect(mute).connect(context.destination);
+    tap.port.onmessage = e => hearing(e.data, 1024 / context.sampleRate * 1000);
+    Object.assign(memory, { ear: true, met: true });
+    remember();
+  } catch {
+    close();
+    ear.refused = true;
+  }
+  ear.starting = false;
+  show();
+}
+
+function close() {
+  ear.stream?.getTracks().forEach(track => track.stop());
+  ear.context?.close();
+  Object.assign(ear, { stream: null, context: null, before: [], sound: [], loud: 0 });
+  hush(false);
+}
+
+export function mute() { memory.ear = false; remember(); close(); show(); }
+export function rest() { close(); ear.resting = true; show(); }
+export function toggle() { return earState() === "on" ? mute() : wake(); }
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) { if (ear.stream) { close(); show(); } }
+  else if (!ear.resting && memory.met && memory.ear) wake();
+});
+
+export function ignored() { if (++ear.ignored >= PATIENCE) rest(); }
+export function understood() { ear.ignored = 0; }
+
+const release = () => ear.waiting.splice(0).forEach(go => go());
+function hush(talking, more = false) {
+  ear.talking = talking;
+  lower(talking);
+  if (talking) return mood("listening");
+  if (document.body.dataset.mood === "listening") mood(playing() ? "speaking" : "ready");
+  if (!more) release();
+  else ear.writing = true;
+}
+/// Resolves once nobody is in the middle of a sentence, so a result never appears over the reader's words.
+export const silence = () => ear.talking || ear.writing ? new Promise(go => ear.waiting.push(go)) : Promise.resolve();
+
+function hearing(chunk, time) {
+  let power = 0;
+  for (const v of chunk) power += v * v;
+  const loud = Math.sqrt(power / chunk.length), ours = playing();
+  const bar = Math.max(.009, ear.floor * 3.2) * (ours ? 1.8 : 1);
+  if (!ear.talking) {
+    ear.before.push(chunk);
+    if (ear.before.length * time > 550) ear.before.shift();
+    if (!ours) ear.floor += (loud - ear.floor) * (loud < ear.floor ? .2 : .008);
+    ear.loud = loud > bar ? ear.loud + time : Math.max(0, ear.loud - time);
+    if (ear.loud < (ours ? 170 : 150)) return;
+    const joined = performance.now() - ear.ended < JOIN;
+    Object.assign(ear, { sound: ear.before, before: [], voiced: ear.loud, quiet: 0, loud: 0, joined, ours });
+    return hush(true);
+  }
+  ear.sound.push(chunk);
+  level(Math.min(1, loud * 7));
+  if (loud > bar * .6) { ear.voiced += time; ear.quiet = 0; } else ear.quiet += time;
+  if (ear.quiet < QUIET && ear.sound.length * time < LONGEST) return;
+  const { sound, voiced, joined, ours: over } = ear, rate = ear.context.sampleRate;
+  Object.assign(ear, { sound: [], before: sound.slice(-8) });
+  if (voiced < SHORTEST) return hush(false);
+  ear.ended = performance.now();
+  understand(sound, rate, joined, over);
+}
+
+async function understand(chunks, rate, joined, over) {
+  const told = write(chunks, rate);
+  hush(false, joined);
+  const text = await told;
+  if (text && !echo(text, over)) onheard(text, joined);
+  ear.writing = false;
+  if (!ear.talking) release();
+}
+
+async function write(chunks, rate) {
+  const began = performance.now();
+  try {
+    const heard = await (await call("/api/hear", { method: "POST", headers: { "content-type": "audio/wav" }, body: wav(chunks, rate) })).json();
+    voice.heardIn = performance.now() - began;
+    return heard.text;
+  } catch (error) {
+    if (error.code === "quiet") rest();
+    return "";
+  }
+}
+
+const words = text => text.toLowerCase().match(/[\p{L}\p{M}]+/gu) || [];
+function echo(text, over) {
+  const said = words(text), share = set => said.filter(word => set.has(word)).length / said.length;
+  if (over && said.length > 1 && share(new Set(words(voice.saying))) > .75) return true;
+  return document.body.dataset.view === "work" && said.length > 3 && share(new Set(words($("text").textContent))) > .75;
+}
+
+function wav(chunks, rate) {
+  const step = rate / 16000, whole = new Float32Array(chunks.length * 1024);
+  chunks.forEach((chunk, i) => whole.set(chunk, i * 1024));
+  const count = Math.floor(whole.length / step), view = new DataView(new ArrayBuffer(44 + count * 2));
+  const word = (at, text) => [...text].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
+  word(0, "RIFF"); view.setUint32(4, 36 + count * 2, true); word(8, "WAVEfmt ");
+  view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+  view.setUint32(24, 16000, true); view.setUint32(28, 32000, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+  word(36, "data"); view.setUint32(40, count * 2, true);
+  for (let i = 0; i < count; i++) {
+    const from = Math.floor(i * step), to = Math.max(from + 1, Math.floor((i + 1) * step));
+    let sum = 0;
+    for (let k = from; k < to; k++) sum += whole[k];
+    view.setInt16(44 + i * 2, Math.max(-1, Math.min(1, sum / (to - from))) * 32767, true);
+  }
+  return view.buffer;
+}

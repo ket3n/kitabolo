@@ -1,5 +1,7 @@
 use crate::{
-    desk::{App, Desk, LANGUAGES, groups, language, language_name, page_json, word_times},
+    desk::{
+        self, App, Desk, LANGUAGES, WEB, groups, language, language_name, page_json, word_times,
+    },
     finder::{Plan, books_for, english, recall},
     import,
     intent::{Act, Intent, Screen, understand},
@@ -11,8 +13,8 @@ use axum::{
     Json, Router,
     body::{Body, Bytes},
     extract::{DefaultBodyLimit, FromRequestParts, Path as Param, Query},
-    http::{HeaderMap, StatusCode, header, request::Parts},
-    response::{Html, IntoResponse, Response},
+    http::{HeaderMap, StatusCode, Uri, header, request::Parts},
+    response::{IntoResponse, Response},
     routing::{delete, get, post},
 };
 use base64::{Engine, prelude::BASE64_STANDARD};
@@ -98,8 +100,12 @@ struct In {
     language: String,
 }
 
-async fn labels(desk: Desk, Query(q): Query<In>) -> Result<Json<Value>, Fail> {
-    Ok(Json(desk.labels(&q.language).await?.into()))
+async fn labels(Query(q): Query<In>) -> Result<Json<Value>, Fail> {
+    Ok(Json(desk::labels(&q.language)?.clone().into()))
+}
+
+async fn examples(desk: Desk) -> Json<Value> {
+    Json(desk.examples().into())
 }
 
 async fn go(desk: Desk, Param((id, to)): Param<(u32, String)>) -> Result<Json<Value>, Fail> {
@@ -108,6 +114,28 @@ async fn go(desk: Desk, Param((id, to)): Param<(u32, String)>) -> Result<Json<Va
     Ok(Json(json!(
         found.map(|(id, scene)| json!({"id": id, "scene": scene}))
     )))
+}
+
+async fn file(uri: Uri) -> Response {
+    let path = uri.path().trim_start_matches('/');
+    let path = if path.is_empty() { "index.html" } else { path };
+    let kind = match path.rsplit_once('.').map(|p| p.1) {
+        Some("html") => "text/html; charset=utf-8",
+        Some("css") => "text/css",
+        Some("js") => "text/javascript",
+        _ => return StatusCode::NOT_FOUND.into_response(),
+    };
+    match WEB.get_file(path) {
+        Some(file) => (
+            [
+                (header::CONTENT_TYPE, kind),
+                (header::CACHE_CONTROL, "no-cache"),
+            ],
+            file.contents(),
+        )
+            .into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
 }
 
 async fn hear(desk: Desk, headers: HeaderMap, audio: Bytes) -> Result<Json<Value>, Fail> {
@@ -402,6 +430,10 @@ struct Upload {
 
 async fn upload(desk: Desk, Query(file): Query<Upload>, bytes: Bytes) -> Result<Json<Value>, Fail> {
     desk.pace(Kind::Upload)?;
+    require(
+        desk.reader != GUEST,
+        "Open Kitabolo in a browser to keep your own books.",
+    )?;
     let _slot = desk.app.imports.acquire().await?;
     let id = tokio::task::spawn_blocking({
         let desk = desk.clone();
@@ -472,6 +504,7 @@ async fn translate(
 struct Say {
     text: String,
     language: String,
+    page: Option<u32>,
 }
 
 async fn speak(desk: Desk, Json(say): Json<Say>) -> Result<Json<Value>, Fail> {
@@ -480,9 +513,14 @@ async fn speak(desk: Desk, Json(say): Json<Say>) -> Result<Json<Value>, Fail> {
         say.text.chars().count() <= LONGEST_SAID,
         "That line is too long to read at once",
     )?;
-    let audio = desk.voice(&say.text, &say.language).await?;
+    let audio = if let Some(id) = say.page {
+        let page = desk.page(id)?;
+        desk.voice_of(&page, &say.text, &say.language).await?
+    } else {
+        desk.voice_reply(&say.text, &say.language).await?
+    };
     Ok(Json(
-        json!({"audio": BASE64_STANDARD.encode(&audio), "words": word_times(&say.text, &audio)}),
+        json!({"audio": format!("data:{};base64,{}", audio.mime, BASE64_STANDARD.encode(&audio.bytes)), "words": word_times(&say.text, &audio)}),
     ))
 }
 
@@ -501,10 +539,7 @@ async fn serve(dir: &Path) -> Result<()> {
     let limits = Limits::open(dir.join("spent.json"), cap);
     let app = Arc::new(App::open(dir, limits)?);
     let routes = Router::new()
-        .route(
-            "/",
-            get(|| async { Html(include_str!("../web/index.html")) }),
-        )
+        .route("/", get(file))
         .route(
             "/api/library",
             get(own_books)
@@ -512,7 +547,9 @@ async fn serve(dir: &Path) -> Result<()> {
                 .layer(DefaultBodyLimit::max(30 << 20)),
         )
         .route("/api/library/{id}", delete(remove))
+        .route("/{*path}", get(file))
         .route("/api/info", get(info))
+        .route("/api/examples", get(examples))
         .route("/api/page/{id}/go/{to}", get(go))
         .route("/api/labels", get(labels))
         .route("/api/hear", post(hear))

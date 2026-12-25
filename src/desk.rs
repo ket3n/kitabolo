@@ -6,12 +6,13 @@ use crate::{
 };
 use anyhow::{Context, Result, anyhow, ensure};
 use futures::future::try_join_all;
+use include_dir::{Dir, include_dir};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{Arc, LazyLock, Mutex},
 };
 use tokio::sync::{OnceCell, Semaphore};
 
@@ -27,66 +28,16 @@ pub const LANGUAGES: &[(&str, &str, &str)] = &[
     ("en-IN", "English", "chandrika_en_stories"),
 ];
 
-const LABELS: &[(&str, &str)] = &[
-    ("greet", "What do you want to read?"),
-    ("hint", "Tell me a scene, a book, or how you feel"),
-    ("think", "I am looking for your page."),
-    ("found", "I found these for you. Which one shall I open?"),
-    (
-        "near",
-        "I could not find the exact page, but this is the book.",
-    ),
-    (
-        "none",
-        "I could not find this scene. Tell me who is in it and what happens.",
-    ),
-    (
-        "getting",
-        "This book is not on my shelf. I am bringing it now.",
-    ),
-    (
-        "elsewhere",
-        "This book is not on my shelf. You can find it here.",
-    ),
-    ("open", "Read this"),
-    ("listen", "Read to me"),
-    ("pause", "Stop"),
-    ("more", "Continue reading to me"),
-    ("next", "Next page"),
-    ("back", "Previous page"),
-    ("done", "I finished this scene"),
-    ("mine", "My book"),
-    ("resume", "Continue where you stopped"),
-    ("other", "None of these"),
-    (
-        "first",
-        "A cat that slowly disappears until only its smile is left",
-    ),
-    (
-        "second",
-        "A girl follows a rabbit and falls down a deep hole",
-    ),
-    ("third", "I don't know what to read, help me choose"),
-    ("ask", "Ask, or say what to open next"),
-    ("goal", "Today's scene is done"),
-    ("togo", "Finish one scene today"),
-    ("library", "My library"),
-    (
-        "bare",
-        "Bring your own books and read them here in your language.",
-    ),
-    ("upload", "Add a book"),
-    ("kinds", "EPUB, PDF or text file, up to 30 MB"),
-    ("adding", "Adding your book"),
-    ("remove", "Remove"),
-    ("sure", "Tap again to remove"),
-    ("hearing", "I am listening. Just speak."),
-    ("muted", "Microphone is off"),
-    ("wake", "Tap anywhere once, then just speak."),
-    (
-        "empty",
-        "The scenes you finish are kept here, in your own words.",
-    ),
+pub static WEB: Dir = include_dir!("$CARGO_MANIFEST_DIR/web");
+static LABELS: LazyLock<HashMap<String, Map<String, Value>>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../web/labels.json")).expect("web/labels.json is valid")
+});
+
+/// Scenes that open without Sarvam: the name of the label, the book and words from the page.
+const EXAMPLES: &[(&str, u32, &str)] = &[
+    ("first", 11, "vanished quite slowly"),
+    ("second", 236, "How little! How naked, and"),
+    ("third", 84, "dull yellow eye of the creature open"),
 ];
 
 type Shared<T> = Mutex<HashMap<PathBuf, Arc<OnceCell<T>>>>;
@@ -118,6 +69,20 @@ fn key(parts: &[&str]) -> String {
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect()
+}
+
+pub fn labels(code: &str) -> Result<&'static Map<String, Value>> {
+    LABELS.get(code).context("Unknown language")
+}
+
+fn shipped(name: &str) -> Option<&'static [u8]> {
+    Some(WEB.get_file(format!("saved/{name}"))?.contents())
+}
+
+pub struct Sound {
+    pub bytes: Vec<u8>,
+    pub mime: &'static str,
+    voice: (f32, f32),
 }
 
 pub fn language(code: &str) -> Result<&'static (&'static str, &'static str, &'static str)> {
@@ -199,24 +164,13 @@ impl Desk {
             .context("No such page")
     }
 
-    pub async fn labels(&self, code: &str) -> Result<Map<String, Value>> {
-        let english: Vec<&str> = LABELS.iter().map(|l| l.1).collect();
-        let about = "these short phrases, said by a friendly librarian in a reading app or written on its buttons,";
-        let lines = self
-            .in_language(&self.app.saved, &english, about, "en-IN", code)
-            .await?;
-        Ok(LABELS
-            .iter()
-            .zip(lines)
-            .map(|(l, line)| {
-                let line = if l.1.ends_with('.') {
-                    &line
-                } else {
-                    line.trim_end_matches(['.', '।', ' '])
-                };
-                (l.0.to_owned(), Value::from(line))
-            })
-            .collect())
+    pub async fn voice_of(&self, page: &Page, text: &str, code: &str) -> Result<Sound> {
+        self.voice(&self.app.folder(Shelf::own_book(page.id)), text, code)
+            .await
+    }
+
+    pub async fn voice_reply(&self, text: &str, code: &str) -> Result<Sound> {
+        self.voice(&self.app.saved, text, code).await
     }
 
     async fn in_language(
@@ -244,6 +198,10 @@ impl Desk {
             .clone();
         let lines = cell
             .get_or_try_init(|| async {
+                let stored = file.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+                if let Some(raw) = shipped(stored) {
+                    return anyhow::Ok(serde_json::from_slice(raw)?);
+                }
                 if let Ok(raw) = tokio::fs::read(&file).await {
                     return anyhow::Ok(serde_json::from_slice(&raw)?);
                 }
@@ -284,17 +242,53 @@ impl Desk {
         .await
     }
 
-    pub async fn voice(&self, text: &str, code: &str) -> Result<Vec<u8>> {
+    async fn voice(&self, folder: &Path, text: &str, code: &str) -> Result<Sound> {
         let (_, _, speaker) = *language(code)?;
         let name = key(&["voice-1", text, speaker]);
-        let file = self.app.saved.join(format!("{name}.wav"));
-        if let Ok(raw) = tokio::fs::read(&file).await {
-            return Ok(raw);
+        if let Some(bytes) = shipped(&format!("{name}.mp3")) {
+            let times = shipped(&format!("{name}.json")).context("The sound has no times")?;
+            return Ok(Sound {
+                bytes: bytes.to_vec(),
+                mime: "audio/mpeg",
+                voice: serde_json::from_slice(times)?,
+            });
         }
-        let audio = self.sarvam.speak(text, code, speaker).await?;
-        ensure!(audio.len() > 44, "The voice did not arrive. Try again.");
-        tokio::fs::write(&file, &audio).await?;
-        Ok(audio)
+        let file = folder.join(format!("{name}.wav"));
+        let bytes = if let Ok(raw) = tokio::fs::read(&file).await {
+            raw
+        } else {
+            let audio = self.sarvam.speak(text, code, speaker).await?;
+            ensure!(audio.len() > 44, "The voice did not arrive. Try again.");
+            tokio::fs::create_dir_all(folder).await?;
+            tokio::fs::write(&file, &audio).await?;
+            audio
+        };
+        Ok(Sound {
+            voice: spoken_part(&bytes),
+            bytes,
+            mime: "audio/wav",
+        })
+    }
+
+    pub fn examples(&self) -> Vec<Value> {
+        let library = &self.app.shelf.library;
+        EXAMPLES
+            .iter()
+            .filter_map(|(label, id, words)| {
+                let book = library.books.iter().find(|b| b.id == *id)?;
+                let (page, scene) = book.range().find_map(|page| {
+                    let text = library.page(page)?.0;
+                    Some((page, text.lines().position(|l| l.contains(words))?))
+                })?;
+                let mut card = self.card(&Pick {
+                    id: page,
+                    scene,
+                    why: String::new(),
+                })?;
+                card["label"] = (*label).into();
+                Some(card)
+            })
+            .collect()
     }
 
     pub fn card(&self, pick: &Pick) -> Option<Value> {
@@ -375,8 +369,8 @@ fn spoken_part(wav: &[u8]) -> (f32, f32) {
     (first / rate, last / rate)
 }
 
-pub fn word_times(text: &str, wav: &[u8]) -> Vec<f32> {
-    let (start, end) = spoken_part(wav);
+pub fn word_times(text: &str, sound: &Sound) -> Vec<f32> {
+    let (start, end) = sound.voice;
     let weights: Vec<f32> = text
         .split_whitespace()
         .map(|w| {
@@ -414,6 +408,28 @@ pub fn page_json(page: &Page) -> Value {
 mod tests {
     use super::*;
 
+    fn sound(bytes: Vec<u8>) -> Sound {
+        Sound {
+            voice: spoken_part(&bytes),
+            bytes,
+            mime: "audio/wav",
+        }
+    }
+
+    #[test]
+    fn every_language_has_every_label() {
+        let english = labels("en-IN").unwrap();
+        for (code, ..) in LANGUAGES {
+            let own = labels(code).unwrap();
+            assert!(own.keys().eq(english.keys()), "{code}");
+            assert!(
+                own.values()
+                    .all(|l| l.as_str().is_some_and(|l| !l.is_empty())),
+                "{code}"
+            );
+        }
+    }
+
     #[test]
     fn reads_numbered_paragraphs() {
         let want = Some(vec!["एक".to_owned(), "दोन".to_owned()]);
@@ -429,7 +445,7 @@ mod tests {
     #[test]
     fn a_broken_voice_file_has_no_times() {
         for size in [0, 10, 28, 43, 44] {
-            assert_eq!(word_times("एक दो", &vec![1; size]), [0.0, 0.0]);
+            assert_eq!(word_times("एक दो", &sound(vec![1; size])), [0.0, 0.0]);
         }
     }
 
@@ -446,7 +462,7 @@ mod tests {
         let voice =
             (0..1000).flat_map(|i| if (100..900).contains(&i) { 9000i16 } else { 0 }.to_le_bytes());
         wav.extend(voice);
-        let times = word_times("वह धीरे गिर गई।", &wav);
+        let times = word_times("वह धीरे गिर गई।", &sound(wav));
         assert_eq!(times.len(), 4);
         assert!(
             (times[0] - 0.1).abs() < 0.01

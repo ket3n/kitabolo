@@ -243,7 +243,7 @@ fn limited(command: &mut Command) -> &mut Command {
 }
 
 /// Reads the file in a separate, limited process, because a hostile file can exhaust the stack or memory.
-pub fn read_apart(name: &str, bytes: Vec<u8>) -> Result<Imported> {
+pub fn read_apart(name: &str, bytes: impl AsRef<[u8]> + Send + 'static) -> Result<Imported> {
     let program = if cfg!(target_os = "linux") {
         "/proc/self/exe".into()
     } else {
@@ -258,7 +258,7 @@ pub fn read_apart(name: &str, bytes: Vec<u8>) -> Result<Imported> {
         .stderr(Stdio::null());
     let mut child = limited(&mut command).spawn()?;
     let mut input = child.stdin.take().context("no input")?;
-    let feed = std::thread::spawn(move || input.write_all(&bytes));
+    let feed = std::thread::spawn(move || input.write_all(bytes.as_ref()));
     let mut reply = Vec::new();
     let got = child
         .stdout

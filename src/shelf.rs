@@ -10,6 +10,8 @@ use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, HashMap},
+    fs::File,
+    io::{Read, Seek, SeekFrom},
     ops::Range,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
@@ -20,6 +22,8 @@ const ADDED: u32 = 1 << 30;
 const MINE: u32 = 1 << 31;
 pub const ROOM: u32 = 4096;
 const MOST_OWN: usize = 30;
+const MOST_OWN_BYTES: u64 = 60 << 20;
+const MOST_BYTES: u64 = 2 << 30;
 const IN_COPYRIGHT: &str = "This book may still be under copyright, so it cannot be added";
 
 struct Added {
@@ -27,14 +31,25 @@ struct Added {
     pages: Vec<String>,
 }
 
+/// A reader's own book without its text, which stays on disk. Page n ends at byte `ends[n]`.
 #[derive(Serialize, Deserialize)]
 pub struct Mine {
-    #[serde(default)]
     pub owner: String,
     pub title: String,
     pub author: String,
     pub language: String,
-    pub pages: Vec<String>,
+    pub ends: Vec<u64>,
+}
+
+impl Mine {
+    fn size(&self) -> u64 {
+        self.ends.last().copied().unwrap_or(0)
+    }
+
+    fn span(&self, n: usize) -> Option<Range<u64>> {
+        let end = *self.ends.get(n)?;
+        Some(n.checked_sub(1).map_or(0, |before| self.ends[before])..end)
+    }
 }
 
 pub struct Shelf {
@@ -97,13 +112,13 @@ fn may_add(entry: &Entry, raw: &str) -> Result<()> {
     Ok(())
 }
 
-fn rank(pages: &[String], query: &str, k: usize) -> Vec<usize> {
+fn rank(pages: &[impl AsRef<str>], query: &str, k: usize) -> Vec<usize> {
     let wanted = index::unique_terms(query);
     let counts: Vec<FxHashMap<usize, f32>> = pages
         .iter()
         .map(|p| {
             let mut seen = FxHashMap::default();
-            index::terms_of(p, |w| {
+            index::terms_of(p.as_ref(), |w| {
                 if let Some(i) = wanted.iter().position(|x| x == w) {
                     *seen.entry(i).or_insert(0.0) += 1.0;
                 }
@@ -149,14 +164,12 @@ impl Shelf {
         let mut mine = BTreeMap::new();
         for file in std::fs::read_dir(&own)? {
             let path = file?.path();
-            if let Some(id) = path
-                .file_stem()
-                .and_then(|s| s.to_str()?.parse::<u32>().ok())
-            {
-                mine.insert(
-                    id,
-                    Arc::new(serde_json::from_slice(&std::fs::read(&path)?)?),
-                );
+            let name = path.file_name().and_then(|n| n.to_str());
+            if let Some(id) = name.and_then(|n| n.strip_suffix(".json")?.parse::<u32>().ok()) {
+                match serde_json::from_slice::<Mine>(&std::fs::read(&path)?) {
+                    Ok(book) => _ = mine.insert(id, Arc::new(book)),
+                    Err(e) => eprintln!("{} was skipped: {e}", path.display()),
+                }
             }
         }
         Ok(Self {
@@ -190,11 +203,11 @@ impl Shelf {
             let own = self.mine.lock().unwrap().get(&book)?.clone();
             return Some(Page {
                 id,
-                text: own.pages.get(n as usize)?.clone(),
+                text: self.own_text(book, own.span(n as usize)?).ok()?,
                 title: own.title.clone(),
                 author: own.author.clone(),
                 first: MINE + book * ROOM,
-                of: own.pages.len() as u32,
+                of: own.ends.len() as u32,
                 language: own.language.clone(),
             });
         }
@@ -209,6 +222,18 @@ impl Shelf {
             of: added.pages.len() as u32,
             language: "en-IN".to_owned(),
         })
+    }
+
+    fn own_file(&self, book: u32) -> PathBuf {
+        self.own.join(format!("{book}.txt"))
+    }
+
+    fn own_text(&self, book: u32, span: Range<u64>) -> Result<String> {
+        let mut file = File::open(self.own_file(book))?;
+        file.seek(SeekFrom::Start(span.start))?;
+        let mut text = String::new();
+        file.take(span.end - span.start).read_to_string(&mut text)?;
+        Ok(text)
     }
 
     fn on_disk(&self, id: u32) -> Option<Arc<Added>> {
@@ -233,7 +258,7 @@ impl Shelf {
                 id,
                 Found {
                     title: m.title.clone(),
-                    range: first..first + m.pages.len() as u32,
+                    range: first..first + m.ends.len() as u32,
                 },
                 m.clone(),
             )
@@ -254,20 +279,35 @@ impl Shelf {
             title: book.title,
             author: book.author,
             language: book.language,
-            pages: book.pages,
+            ends: book
+                .pages
+                .iter()
+                .scan(0, |end, page| {
+                    *end += page.len() as u64;
+                    Some(*end)
+                })
+                .collect(),
         };
+        let text = book.pages.concat();
         let mut all = self.mine.lock().unwrap();
-        if let Some((&id, _)) = all
-            .iter()
-            .find(|(_, m)| m.owner == own.owner && m.title == own.title && m.pages == own.pages)
+        let same = |id: u32| std::fs::read(self.own_file(id)).is_ok_and(|t| t == text.as_bytes());
+        let theirs = || all.iter().filter(|(_, m)| m.owner == own.owner);
+        if let Some((&id, _)) =
+            theirs().find(|(id, m)| m.title == own.title && m.ends == own.ends && same(**id))
         {
             return Ok(id);
         }
         ensure!(
-            all.values().filter(|m| m.owner == own.owner).count() < MOST_OWN,
+            theirs().count() < MOST_OWN
+                && theirs().map(|(_, m)| m.size()).sum::<u64>() + own.size() <= MOST_OWN_BYTES,
             "Your library is full. Remove a book first."
         );
+        ensure!(
+            all.values().map(|m| m.size()).sum::<u64>() + own.size() <= MOST_BYTES,
+            "Kitabolo has no room for more books right now."
+        );
         let id = all.keys().next_back().map_or(1, |last| last + 1);
+        std::fs::write(self.own_file(id), text)?;
         std::fs::write(
             self.own.join(format!("{id}.json")),
             serde_json::to_vec(&own)?,
@@ -283,7 +323,8 @@ impl Shelf {
             "This book is not in your library"
         );
         all.remove(&id);
-        Ok(std::fs::remove_file(self.own.join(format!("{id}.json")))?)
+        std::fs::remove_file(self.own.join(format!("{id}.json")))?;
+        Ok(std::fs::remove_file(self.own_file(id))?)
     }
 
     pub fn is_own(id: u32) -> bool {
@@ -363,16 +404,16 @@ impl Shelf {
         let hits = if within.start < ADDED {
             self.library.search(query, k + 4, within)
         } else if within.start >= MINE {
-            let Some(book) = self
-                .mine
-                .lock()
-                .unwrap()
-                .get(&((within.start - MINE) / ROOM))
-                .cloned()
-            else {
+            let id = (within.start - MINE) / ROOM;
+            let Some(book) = self.mine.lock().unwrap().get(&id).cloned() else {
                 return Vec::new();
             };
-            rank(&book.pages, query, k + 4)
+            let text = self.own_text(id, 0..book.size()).unwrap_or_default();
+            let pages: Vec<&str> = (0..book.ends.len())
+                .filter_map(|n| book.span(n))
+                .filter_map(|s| text.get(s.start as usize..s.end as usize))
+                .collect();
+            rank(&pages, query, k + 4)
                 .into_iter()
                 .map(|n| within.start + n as u32)
                 .collect()
@@ -442,7 +483,7 @@ mod tests {
             title: "Blue lamp".into(),
             author: "Me".into(),
             language: "en-IN".into(),
-            pages: vec!["The blue lamp was lit. ".repeat(40)],
+            pages: vec!["The blue lamp was lit. ".repeat(40), "दीया बुझ गया।".into()],
         };
         let id = shelf.keep("asha", diary()).unwrap();
         let page = shelf.own_books("asha")[0].1.range.start;
@@ -454,11 +495,30 @@ mod tests {
         assert!(
             shelf.book("asha", "Blue lamp", "").is_some() && shelf.page_for("ravi", 0).is_some()
         );
+        assert_eq!(shelf.page(page + 1).unwrap().text, "दीया बुझ गया।");
+        let range = shelf.own_books("asha")[0].1.range.clone();
+        assert_eq!(shelf.search("बुझ", 1, range), [page + 1]);
+        assert_eq!(shelf.keep("asha", diary()).unwrap(), id);
         assert!(shelf.remove("ravi", id).is_err());
         assert_ne!(shelf.keep("ravi", diary()).unwrap(), id);
         shelf.remove("asha", id).unwrap();
         assert!(shelf.page_for("asha", page).is_none());
         assert_eq!(empty_shelf(dir.path()).own_books("ravi").len(), 1);
+    }
+
+    #[test]
+    fn one_reader_cannot_fill_the_shelf() {
+        let dir = tempfile::tempdir().unwrap();
+        let shelf = empty_shelf(dir.path());
+        let large = |title: &str| Imported {
+            title: title.into(),
+            author: String::new(),
+            language: "en-IN".into(),
+            pages: vec!["a".repeat(MOST_OWN_BYTES as usize / 2 + 1)],
+        };
+        shelf.keep("asha", large("one")).unwrap();
+        assert!(shelf.keep("asha", large("two")).is_err());
+        assert!(shelf.keep("ravi", large("two")).is_ok());
     }
 
     #[test]

@@ -12,7 +12,7 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use axum::{
     Json, Router,
-    body::{Body, Bytes},
+    body::{Body, Bytes, to_bytes},
     extract::{DefaultBodyLimit, FromRequestParts, Path as Param, Query},
     http::{HeaderMap, StatusCode, Uri, header, request::Parts},
     response::{IntoResponse, Response},
@@ -22,10 +22,17 @@ use base64::{Engine, prelude::BASE64_STANDARD};
 use futures::{StreamExt, stream::FuturesUnordered};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{convert::Infallible, path::Path, sync::Arc, time::Instant};
+use std::{
+    convert::Infallible,
+    path::Path,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 const LONGEST_SAID: usize = 600;
 const GUEST: &str = "guest";
+const LARGEST_UPLOAD: usize = 30 << 20;
+const LONGEST_UPLOAD: Duration = Duration::from_secs(90);
 
 struct Fail(anyhow::Error);
 
@@ -411,7 +418,7 @@ fn own_json(desk: &Desk, id: u32) -> Option<Value> {
     let (page, scene) = desk.app.shelf.start(&found);
     Some(json!({
         "book": id, "title": book.title, "author": book.author, "language": language_name(&book.language),
-        "pages": book.pages.len(), "first": found.range.start, "id": page, "scene": scene,
+        "pages": book.ends.len(), "first": found.range.start, "id": page, "scene": scene,
     }))
 }
 
@@ -431,18 +438,25 @@ struct Upload {
     name: String,
 }
 
-async fn upload(desk: Desk, Query(file): Query<Upload>, bytes: Bytes) -> Result<Json<Value>, Fail> {
+async fn upload(desk: Desk, Query(file): Query<Upload>, body: Body) -> Result<Json<Value>, Fail> {
     desk.pace(Kind::Upload)?;
     require(
         desk.reader != GUEST,
         "Open Kitabolo in a browser to keep your own books.",
     )?;
     let slot = desk.app.imports.clone().acquire_owned().await?;
+    let bytes = tokio::time::timeout(LONGEST_UPLOAD, to_bytes(body, LARGEST_UPLOAD))
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .context(Refused(
+            "The file did not arrive. It must be smaller than 30 MB.",
+        ))?;
     let id = tokio::task::spawn_blocking({
         let desk = desk.clone();
         move || {
             let _slot = slot;
-            let book = import::read_apart(&file.name, bytes.to_vec())?;
+            let book = import::read_apart(&file.name, bytes)?;
             desk.app.shelf.keep(&desk.reader, book)
         }
     })
@@ -551,12 +565,7 @@ async fn serve(dir: &Path) -> Result<()> {
     let app = Arc::new(App::open(dir, limits)?);
     let routes = Router::new()
         .route("/", get(file))
-        .route(
-            "/api/library",
-            get(own_books)
-                .post(upload)
-                .layer(DefaultBodyLimit::max(30 << 20)),
-        )
+        .route("/api/library", get(own_books).post(upload))
         .route("/api/library/{id}", delete(remove))
         .route("/{*path}", get(file))
         .route("/api/info", get(info))

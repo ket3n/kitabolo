@@ -1,6 +1,6 @@
 [package]
 name = "kitabolo"
-description = "A voice librarian: say a scene, read that page of a real book in your language"
+description = "A voice librarian for Indian languages: finds stories, books, scenes and articles, and reads them with you"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.91"

@@ -4,7 +4,11 @@ use futures::future::join_all;
 use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::time::Duration;
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 use tokio::time::sleep;
 
 const TOPIC: &str = "A reader wants something to read, such as an article, a story, a poem, a guide or facts. Output exactly four lines:
@@ -12,6 +16,10 @@ OWN: 1 to 4 search words in {language}, in its own script: the topic, the title 
 ENGLISH: the same search words in English
 SITES: the one or two best sites for it, from: wikipedia for facts and people, wikisource for stories, poems and old books, wikibooks for how to do or make something, wikivoyage for places to visit, storyweaver only for children's stories
 WANT: what the reader wants, in one plain English sentence";
+const EXAMPLE: (&str, &str) = (
+    "I want to read something about whales",
+    "OWN: whales\nENGLISH: whales\nSITES: wikipedia\nWANT: The reader wants to read about whales.",
+);
 const CHOOSE: &str = "A reader wants something to read. Below are numbered search results, each with its site, language, title and a few words. Choose up to 5 they would enjoy reading for this request, best first. The app translates every page, so prefer the fullest and clearest one, which is often English. But for a story, poem or book first written in an Indian language, choose the original. Put the main page on the topic itself first, not something else with the same name. Prefer the text itself over lists, indexes, and pages about something else. Never choose shops, videos or pages that do not match. For each, output one line in exactly this form:
 number: title in {language} | one sentence in {language} under 16 words on what that same result is about
 The title is only that result's own title, translated. If nothing fits, output 0.";
@@ -28,6 +36,7 @@ const BUSY: Duration = Duration::from_millis(1200);
 const FEWEST_WORDS: u64 = 120;
 const FEWEST_LETTERS: usize = 400;
 const MOST_SHOWN: usize = 5;
+const MOST_REMEMBERED: usize = 200;
 
 /// Sites whose text may be shared freely, so it can be read inside the app.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -81,6 +90,7 @@ pub struct Sources {
     http: reqwest::Client,
     web: String,
     exa: Option<String>,
+    recent: Arc<Mutex<HashMap<String, Value>>>,
 }
 
 pub fn link(site: Site, language: &str, title: &str) -> String {
@@ -114,6 +124,7 @@ impl Sources {
             exa: std::env::var("EXA_API_KEY")
                 .ok()
                 .filter(|k| !k.trim().is_empty()),
+            recent: Arc::default(),
         })
     }
 
@@ -127,6 +138,21 @@ impl Sources {
         Ok(sent.error_for_status()?.json().await?)
     }
 
+    /// Remembers recent searches, because the open sites turn away an app that repeats itself.
+    async fn search(&self, url: &str, query: &[(&str, &str)]) -> Result<Value> {
+        let name = format!("{url} {query:?}");
+        if let Some(known) = self.recent.lock().unwrap().get(&name) {
+            return Ok(known.clone());
+        }
+        let reply = self.ask(url, query).await?;
+        let mut recent = self.recent.lock().unwrap();
+        if recent.len() >= MOST_REMEMBERED {
+            recent.clear();
+        }
+        recent.insert(name, reply.clone());
+        Ok(reply)
+    }
+
     async fn open_site(&self, site: Site, language: &str, words: &str) -> Result<Vec<Piece>> {
         let query = [
             ("action", "query"),
@@ -137,7 +163,7 @@ impl Sources {
             ("srsearch", words),
         ];
         let url = format!("https://{}/w/api.php", site.host(language));
-        let reply = self.ask(&url, &query).await?;
+        let reply = self.search(&url, &query).await?;
         let hits = reply["query"]["search"].as_array().cloned();
         Ok(hits
             .unwrap_or_default()
@@ -173,7 +199,7 @@ impl Sources {
             ("max_results", "8"),
             ("language", "en"),
         ];
-        let reply = self.ask(&format!("{}/search", self.web), &query).await?;
+        let reply = self.search(&format!("{}/search", self.web), &query).await?;
         Ok(websites(&reply["results"], |r| {
             r["content"].as_str().unwrap_or_default().to_owned()
         }))
@@ -203,7 +229,7 @@ impl Sources {
     async fn storyweaver(&self, words: &str, name: &str) -> Result<Vec<Piece>> {
         let query = [("query", words), ("languages[]", name), ("per_page", "4")];
         let url = format!("{STORYWEAVER}/api/v1/books-search");
-        let reply = self.ask(&url, &query).await?;
+        let reply = self.search(&url, &query).await?;
         let stories = reply["data"].as_array().cloned().unwrap_or_default();
         Ok(stories
             .iter()
@@ -230,9 +256,11 @@ impl Sources {
         language: &str,
         name: &str,
     ) -> Result<Vec<Piece>> {
-        let reply = sarvam
-            .chat(&TOPIC.replace("{language}", name), request, 120)
-            .await?;
+        let system = TOPIC.replace("{language}", name);
+        let mut reply = sarvam.follow(&system, &[EXAMPLE], request, 120).await?;
+        if !reply.contains("ENGLISH:") {
+            reply = sarvam.chat(&system, request, 120).await?;
+        }
         let line = |start: &str| {
             reply
                 .lines()

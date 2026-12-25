@@ -79,14 +79,14 @@ When a scene is hard to place, a plain English version of it is searched on Wiki
 
 ## Web search (optional)
 
-Without anything else, Kitabolo searches Wikipedia, Wikisource, Wikibooks, Wikivoyage and, for children's stories, StoryWeaver. There are two ways to add other websites. With a key from [Exa](https://exa.ai), set `EXA_API_KEY`. Or run [RustXNG](https://github.com/RustXNG/RustXNG), a free search program that needs no key, beside it. It also takes over when Exa fails.
+Without anything else, Kitabolo searches Wikipedia, Wikisource, Wikibooks, Wikivoyage and, for children's stories, StoryWeaver. None of them needs a key or payment. To add links to other websites, also for free, run [RustXNG](https://github.com/RustXNG/RustXNG) beside it:
 
 ```sh
 cargo install rustxng --locked
 rustxng
 ```
 
-Kitabolo looks for it at `http://127.0.0.1:29483`. Set `KITABOLO_WEB_SEARCH` to use another address. Other websites are only linked to, because their text usually belongs to someone. StoryWeaver stories are free to share, but its text needs a login, so they are links too.
+Kitabolo looks for it at `http://127.0.0.1:29483`. Set `KITABOLO_WEB_SEARCH` to use another address. If you already have a free [Exa](https://exa.ai) key, set `EXA_API_KEY` and Kitabolo asks Exa first and RustXNG when Exa fails. It is not needed. Other websites are only linked to, because their text usually belongs to someone. StoryWeaver stories are free to share, but its text needs a login, so they are links too.
 
 Set `KITABOLO_CONTACT` to your email or website if you run Kitabolo for others. Wikipedia asks for this and may slow down programs that do not say who runs them.
 

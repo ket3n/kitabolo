@@ -4,7 +4,7 @@ import pyarrow.parquet as pq
 
 START = re.compile(r"\*\*\*\s*START[^\n]*", re.I)
 END = re.compile(r"\*\*\*\s*END OF", re.I)
-SHORT_POEMS = {7164}
+SHORT_POEMS = {6519, 6520, 6522, 7164}
 
 
 def body(text):

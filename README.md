@@ -60,6 +60,15 @@ cargo test --test understanding -- --ignored --nocapture
 
 The second command calls Sarvam and checks what the app understands from spoken-style phrases in Hindi, Hinglish, Marathi, Tamil, Bengali, Telugu and Gujarati.
 
+## More books
+
+`setup` is enough to try the app. For a larger library, `tools/pack.py` (needs `pyarrow`) turns a Parquet file of Project Gutenberg texts, such as the `sedthh/gutenberg_english` dataset, into the format that `build` reads:
+
+```sh
+python tools/pack.py books.parquet data/pg_catalog.csv more.jsonl
+cargo run --release -- build data data/books.jsonl more.jsonl
+```
+
 ## Books and rights
 
 Books come from Project Gutenberg. A book is included only if every listed writer and translator died in 1965 or earlier, because copyright in India lasts 60 years after death. Books whose text names a translator missing from the catalogue are left out. This is an automatic check, not legal advice.

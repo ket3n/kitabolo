@@ -14,6 +14,15 @@ function startLine(lines, tab) {
   return Math.max(0, lines.findIndex(line => inSight(line[0])));
 }
 
+/// Goes on after a scanned page without words, and says so when the words could not be read.
+async function pastPage(page, spent) {
+  const spoken = state.page.state === "failed" && memory.ear ? speak(t("unclear")) : null, run = voice.run;
+  await spoken;
+  if (run !== voice.run || state.page.id !== page) return;
+  ended = page;
+  if (state.page.number < state.page.of) return listen(false, spent);
+}
+
 export async function listen(again = false, spent = 0) {
   halt();
   if (state.asking) quiet();
@@ -26,7 +35,7 @@ export async function listen(again = false, spent = 0) {
   }
   if (!sentences().length && !loading() && !await showPage(0)) return;
   const tab = tabNow(), lines = sentences(), language = shown(), page = state.page.id;
-  if (!lines.length) return tell(t("think"), [], 4000);
+  if (!lines.length) return state.page.state === "ready" ? tell(t("think"), [], 4000) : pastPage(page, spent);
   let at = again ? Math.min(from, lines.length - 1) : startLine(lines, tab), letters = spent;
   from = at;
   const run = ++voice.run;

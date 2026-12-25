@@ -6,10 +6,14 @@ use crate::{
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use axum::body::Bytes;
 use base64::{Engine, prelude::BASE64_STANDARD};
-use pdf_extract::{Dictionary, Document, Object, ObjectId, PlainTextOutput, output_doc_page};
+use pdf_extract::{
+    Dictionary, Document, Object, ObjectId, PlainTextOutput, Stream,
+    content::{Content, Operation},
+    output_doc_page,
+};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     io::{Cursor, Read, Write},
     panic::{AssertUnwindSafe, catch_unwind},
     process::{Command, Stdio},
@@ -19,8 +23,21 @@ const MOST_TEXT: u64 = 40 << 20;
 const MOST_REPLY: u64 = 160 << 20;
 const MEMORY: u64 = 1 << 30;
 const SECONDS: u64 = 20;
-/// Pages with more drawing than this may hold words drawn as lines.
-const DRAWN: usize = 400;
+/// Larger pages are drawings, which take too much memory to take apart.
+const MOST_DRAWN: usize = 8 << 20;
+/// A page that only holds a few spaces is empty.
+const MOST_SPACES: usize = 40;
+const LARGE_PICTURE: f32 = 0.3;
+const FULL_PAGE: usize = 600;
+const CAPTION: usize = 20;
+const DEEPEST: usize = 6;
+const PRIVATE: [&[u8]; 5] = [
+    b"Metadata",
+    b"PieceInfo",
+    b"StructParent",
+    b"StructParents",
+    b"AF",
+];
 const TOO_LARGE: &str = "This book is too large";
 const MOST_SHEETS: usize = 1000;
 const UNREADABLE: &str = "This file could not be read. Try an EPUB or text file of the same book.";
@@ -244,7 +261,7 @@ fn text_of(pdf: &Document, number: u32) -> String {
 /// The value of a page, or of the group of pages it belongs to.
 fn inherited(pdf: &Document, page: ObjectId, key: &[u8]) -> Option<Object> {
     let mut at = page;
-    for _ in 0..20 {
+    for _ in 0..100 {
         let node = pdf.get_dictionary(at).ok()?;
         if let Ok(value) = node.get(key) {
             return Some(pdf.dereference(value).ok()?.1.clone());
@@ -254,47 +271,202 @@ fn inherited(pdf: &Document, page: ObjectId, key: &[u8]) -> Option<Object> {
     None
 }
 
-fn pictures(pdf: &Document, page: ObjectId) -> Option<Dictionary> {
-    let resources = inherited(pdf, page, b"Resources")?;
-    let named = resources.as_dict().ok()?.get(b"XObject").ok()?;
+fn resources(pdf: &Document, page: ObjectId) -> Dictionary {
+    let found = inherited(pdf, page, b"Resources");
+    found
+        .and_then(|r| r.as_dict().ok().cloned())
+        .unwrap_or_default()
+}
+
+/// One kind of resource, such as all pictures or all fonts, by name.
+fn kind_of(pdf: &Document, resources: &Dictionary, kind: &[u8]) -> Option<Dictionary> {
+    let named = resources.get(kind).ok()?;
     Some(pdf.dereference(named).ok()?.1.as_dict().ok()?.clone())
 }
 
-fn drawn(content: &[u8], name: &[u8]) -> bool {
-    let name = [b"/", name].concat();
-    content
-        .windows(name.len() + 1)
-        .any(|w| w.starts_with(&name) && w[name.len()].is_ascii_whitespace())
+fn is_image(stream: &Stream) -> bool {
+    let kind = stream.dict.get(b"Subtype").and_then(Object::as_name);
+    kind.is_ok_and(|k| k == b"Image")
+}
+
+fn steps(content: &[u8]) -> Option<Vec<Operation>> {
+    let small = content.len() < MOST_DRAWN;
+    small
+        .then(|| Content::decode(content).ok())?
+        .map(|c| c.operations)
+}
+
+fn numbers(operands: &[Object]) -> Option<[f32; 6]> {
+    let all: Vec<f32> = operands.iter().filter_map(|o| o.as_float().ok()).collect();
+    all.try_into().ok()
+}
+
+/// How much of the page its pictures cover, or none when that cannot be known.
+fn covered(pdf: &Document, page: ObjectId, content: &[u8]) -> Option<f32> {
+    let shown = kind_of(pdf, &resources(pdf, page), b"XObject").unwrap_or_default();
+    let area = inherited(pdf, page, b"MediaBox")?;
+    let area: Vec<f32> = area
+        .as_array()
+        .ok()?
+        .iter()
+        .filter_map(|o| o.as_float().ok())
+        .collect();
+    let [left, low, right, high] = area[..] else {
+        return None;
+    };
+    let page_size = ((right - left) * (high - low)).abs();
+    let (mut size, mut before, mut pictures) = (1.0_f32, Vec::new(), 0.0);
+    for step in steps(content)? {
+        match step.operator.as_str() {
+            "q" => before.push(size),
+            "Q" => size = before.pop().unwrap_or(1.0),
+            "cm" => {
+                let [a, b, c, d, _, _] = numbers(&step.operands)?;
+                size *= (a * d - b * c).abs();
+            }
+            "BI" => return None,
+            "Do" => {
+                let name = step.operands.first()?.as_name().ok()?;
+                let Ok(object) = shown.get(name).and_then(|o| pdf.dereference(o)) else {
+                    continue;
+                };
+                let stream = object.1.as_stream().ok()?;
+                if is_image(stream) {
+                    pictures += size;
+                } else if kind_of(pdf, &stream.dict, b"Resources")
+                    .is_none_or(|own| kind_of(pdf, &own, b"XObject").is_some())
+                {
+                    return None;
+                }
+            }
+            _ => {}
+        }
+    }
+    Some(pictures / page_size)
+}
+
+/// Whether a page without letters shows nothing, rather than words that are drawn or in an unknown font.
+fn empty(content: &[u8], text: &str) -> bool {
+    const PAINT: [&str; 12] = [
+        "f", "F", "f*", "B", "B*", "b", "b*", "S", "s", "sh", "Do", "BI",
+    ];
+    let Some(steps) = steps(content) else {
+        return false;
+    };
+    let painted = steps.iter().any(|s| PAINT.contains(&s.operator.as_str()));
+    let hidden: usize = steps
+        .iter()
+        .filter(|s| ["Tj", "TJ", "'", "\""].contains(&s.operator.as_str()))
+        .map(|s| format!("{:?}", s.operands).len())
+        .sum();
+    !painted && (hidden < MOST_SPACES || !text.trim().is_empty())
+}
+
+fn names_in(steps: &[Operation], out: &mut HashSet<Vec<u8>>) {
+    let named = steps.iter().flat_map(|s| &s.operands);
+    out.extend(named.filter_map(|o| o.as_name().ok()).map(<[u8]>::to_vec));
+}
+
+/// Keeps only the resources that the content uses, also inside the drawings it is made of.
+fn trimmed(pdf: &mut Document, content: &[u8], all: &Dictionary, depth: usize) -> Dictionary {
+    let mut used = HashSet::new();
+    let Some(drawn) = steps(content) else {
+        return all.clone();
+    };
+    names_in(&drawn, &mut used);
+    let mut out = Dictionary::new();
+    let mut drawings = Vec::new();
+    for kind in [&b"XObject"[..], b"Pattern"] {
+        let mut left = kind_of(pdf, all, kind).unwrap_or_default();
+        let mut kept = Dictionary::new();
+        while let Some(name) = left
+            .iter()
+            .map(|(n, _)| n.clone())
+            .find(|n| used.contains(n))
+        {
+            let Some(object) = left.remove(&name) else {
+                break;
+            };
+            let stream = pdf
+                .dereference(&object)
+                .ok()
+                .and_then(|o| o.1.as_stream().ok().cloned());
+            let drawing = stream.filter(|s| !is_image(s));
+            if let Some(mut drawing) = drawing.filter(|_| depth > 0) {
+                let inside = drawing
+                    .decompressed_content()
+                    .unwrap_or(drawing.content.clone());
+                if let Some(own) = kind_of(pdf, &drawing.dict, b"Resources") {
+                    let own = trimmed(pdf, &inside, &own, depth - 1);
+                    drawing.dict.set("Resources", own);
+                } else if let Some(steps) = steps(&inside) {
+                    names_in(&steps, &mut used);
+                }
+                for key in PRIVATE {
+                    drawing.dict.remove(key);
+                }
+                drawings.push(pdf.add_object(drawing));
+                kept.set(name, *drawings.last().unwrap());
+            } else {
+                kept.set(name, object);
+            }
+        }
+        if !kept.is_empty() {
+            out.set(kind, kept);
+        }
+    }
+    for kind in [&b"Font"[..], b"ExtGState", b"ColorSpace", b"Shading"] {
+        let own = kind_of(pdf, all, kind).unwrap_or_default();
+        let own = own.iter().filter(|(name, _)| used.contains(*name));
+        let own = Dictionary::from_iter(own.map(|(n, o)| (n.clone(), o.clone())));
+        if !own.is_empty() {
+            out.set(kind, own);
+        }
+    }
+    if let Ok(sets) = all.get(b"ProcSet") {
+        out.set("ProcSet", sets.clone());
+    }
+    out
 }
 
 /// Looks at every page by itself, so a page that is only a picture is never lost among pages of text.
+/// A page under a large picture counts as text only with many words, because a scan can carry a
+/// typed caption or a notice.
 fn leaves(bytes: &[u8]) -> Result<Leaves> {
     let pdf = open_pdf(bytes)?;
     let pages = pdf.get_pages();
     let texts: Vec<String> = pages.keys().map(|&n| text_of(&pdf, n)).collect();
-    let clear = texts.iter().filter(|t| legible(t)).count();
-    let mostly_text = clear * 2 > texts.len();
+    let mut times: HashMap<&str, usize> = HashMap::new();
+    for text in &texts {
+        *times.entry(text.trim()).or_default() += 1;
+    }
     let leaves: Vec<Leaf> = texts
         .iter()
         .zip(pages.values())
         .map(|(text, &page)| {
-            let some = letters(text) > 20 && !broken(text);
-            if legible(text) || some && mostly_text {
-                return Leaf::Words(text.clone());
-            }
             let content = pdf.get_page_content(page).unwrap_or_default();
-            let shows = pictures(&pdf, page)
-                .is_some_and(|all| all.iter().any(|(name, _)| drawn(&content, name)));
-            if !shows && letters(text) == 0 && content.len() < DRAWN {
+            let letters = letters(text);
+            let covered = covered(&pdf, page, &content).unwrap_or(1.0);
+            let needed = if covered >= LARGE_PICTURE {
+                FULL_PAGE
+            } else if covered > 0.0 {
+                CAPTION
+            } else {
+                1
+            };
+            let repeated = covered >= LARGE_PICTURE && times[text.trim()] > 1;
+            if letters >= needed && !broken(text) && !repeated {
+                Leaf::Words(text.clone())
+            } else if letters == 0 && covered == 0.0 && empty(&content, text) {
                 Leaf::Blank
             } else {
                 Leaf::Picture
             }
         })
         .collect();
-    let whole = texts.join("\n\n");
-    if !leaves.contains(&Leaf::Picture) || leaves.len() > MOST_SHEETS && legible(&whole) {
-        return Ok(Leaves::Words(whole));
+    let pictures = leaves.iter().filter(|l| **l == Leaf::Picture).count();
+    if pictures == 0 || leaves.len() > MOST_SHEETS && pictures * 20 < leaves.len() {
+        return Ok(Leaves::Words(texts.join("\n\n")));
     }
     ensure!(leaves.len() <= MOST_SHEETS, TOO_LARGE);
     Ok(Leaves::Mixed(leaves))
@@ -305,28 +477,24 @@ pub fn sheet(bytes: &[u8], number: u32) -> Result<String> {
     let mut pdf = open_pdf(bytes)?;
     let page = *pdf.get_pages().get(&number).context(UNREADABLE)?;
     let content = pdf.get_page_content(page)?;
-    let mut alone = pdf.get_dictionary(page)?.clone();
-    for key in [&b"Resources"[..], b"MediaBox", b"CropBox", b"Rotate"] {
+    let mut alone = Dictionary::from_iter([("Type", Object::from("Page"))]);
+    for key in [
+        &b"MediaBox"[..],
+        b"CropBox",
+        b"Rotate",
+        b"UserUnit",
+        b"Group",
+    ] {
         if let Some(value) = inherited(&pdf, page, key) {
             alone.set(key, value);
         }
     }
-    if let Some(mut shown) = pictures(&pdf, page) {
-        let unused: Vec<Vec<u8>> = shown
-            .iter()
-            .filter(|(name, _)| !drawn(&content, name))
-            .map(|(name, _)| name.clone())
-            .collect();
-        for name in unused {
-            shown.remove(&name);
-        }
-        if let Ok(resources) = alone.get_mut(b"Resources").and_then(Object::as_dict_mut) {
-            resources.set("XObject", shown);
-        }
+    if let Ok(content) = pdf.get_dictionary(page)?.get(b"Contents") {
+        alone.set("Contents", content.clone());
     }
-    for key in [&b"Annots"[..], b"B", b"StructParents", b"Metadata"] {
-        alone.remove(key);
-    }
+    let all = resources(&pdf, page);
+    let own = trimmed(&mut pdf, &content, &all, DEEPEST);
+    alone.set("Resources", own);
     let root = pdf.new_object_id();
     alone.set("Parent", root);
     let page = pdf.add_object(alone);
@@ -529,7 +697,6 @@ pub fn language_of(text: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pdf_extract::Stream;
     use std::io::Write;
 
     #[test]
@@ -591,7 +758,7 @@ mod tests {
             .iter()
             .map(|(words, ink)| {
                 let shown = ink.map_or(String::new(), |ink| {
-                    format!("q 90 0 0 90 0 0 cm /Im{ink} Do Q ")
+                    format!("q 190 0 0 190 0 0 cm /Im{ink} Do Q ")
                 });
                 let content = format!("{shown}BT /F1 9 Tf 10 100 Td ({words}) Tj ET");
                 let content = pdf.add_object(Stream::new(Dictionary::new(), content.into_bytes()));
@@ -624,20 +791,33 @@ mod tests {
 
     #[test]
     fn a_picture_among_pages_of_text_is_not_lost() {
-        let story = "The lamp was lit and the boat went on. ".repeat(8);
-        let mixed = pdf(&[("", Some(1)), (&story, None), ("", None), (&story, Some(2))]);
-        let Ok(Opened::Scan(title, leaves)) = read("my_book.pdf", &mixed) else {
-            panic!("not a scan")
+        let line = "The lamp was lit and the boat went on. ";
+        let (story, full) = (line.repeat(8), line.repeat(24));
+        let kinds = |pages: &[(&str, Option<u8>)]| match read("my_book.pdf", &pdf(pages)) {
+            Ok(Opened::Scan(title, leaves)) => {
+                assert_eq!(title, "my book");
+                let letter = |leaf: &Leaf| match leaf {
+                    Leaf::Words(_) => 'w',
+                    Leaf::Picture => 'p',
+                    Leaf::Blank => 'b',
+                };
+                leaves.iter().map(letter).collect()
+            }
+            Ok(Opened::Book(_)) => "book".to_owned(),
+            Err(error) => error.to_string(),
         };
-        assert_eq!(title, "my book");
-        assert!(matches!(
-            leaves.as_slice(),
-            [Leaf::Picture, Leaf::Words(_), Leaf::Blank, Leaf::Words(_)]
-        ));
-        assert!(matches!(
-            read("a.pdf", &pdf(&[(&story, None), (&story, None)])),
-            Ok(Opened::Book(_))
-        ));
+        let caption = "CHAPTER SEVEN The Lighthouse at Dawn";
+        assert_eq!(kinds(&[("", Some(1)), (&story, None), ("", None)]), "pwb");
+        assert_eq!(
+            kinds(&[(&story, None), (caption, Some(1)), ("Hi", None)]),
+            "wpw"
+        );
+        assert_eq!(kinds(&[(&full, Some(1)), (&story, Some(2))]), "wp");
+        assert_eq!(kinds(&[(&full, Some(1)), (&full, Some(2))]), "pp");
+        assert_eq!(kinds(&[(&story, None), (&story, None)]), "book");
+        let mut long = vec![("", Some(1)); MOST_SHEETS];
+        long.push((&story, None));
+        assert_eq!(kinds(&long), TOO_LARGE);
         assert!(read("a.pdf", b"%PDF-1.5 broken").is_err());
     }
 

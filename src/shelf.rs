@@ -60,10 +60,12 @@ struct Added {
     pages: Vec<String>,
 }
 
-/// One page of a scanned PDF. `Sent` holds the job at Sarvam, which is already paid for.
+/// One page of a scanned PDF. `Sent` holds the job at Sarvam, which is already paid for. A page that
+/// is still `Sending` when Kitabolo starts was cut off, and nobody knows whether Sarvam has it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Sheet {
     Unread,
+    Sending,
     Sent(String),
     Ready { text: String, language: String },
     Blank,
@@ -88,7 +90,7 @@ impl Sheet {
     fn state(&self) -> &'static str {
         match self {
             Self::Unread => "unread",
-            Self::Sent(_) => "reading",
+            Self::Sending | Self::Sent(_) => "reading",
             Self::Ready { .. } => "ready",
             Self::Blank => "blank",
             Self::Failed => "failed",
@@ -266,7 +268,14 @@ impl Shelf {
             let name = path.file_name().and_then(|n| n.to_str());
             if let Some(id) = name.and_then(|n| n.strip_suffix(".json")?.parse::<u32>().ok()) {
                 match serde_json::from_slice::<Mine>(&std::fs::read(&path)?) {
-                    Ok(book) => _ = mine.insert(id, Arc::new(book)),
+                    Ok(mut book) => {
+                        for sheet in &mut book.sheets {
+                            if *sheet == Sheet::Sending {
+                                *sheet = Sheet::Failed;
+                            }
+                        }
+                        mine.insert(id, Arc::new(book));
+                    }
                     Err(e) => eprintln!("{} was skipped: {e}", path.display()),
                 }
             }
@@ -849,6 +858,9 @@ mod tests {
         assert_eq!(shelf.go(&page(4), "next", Some(1)), Some((first + 4, 3)));
         assert_eq!(shelf.go(&page(4), "next", Some(3)), None);
         assert!(!shelf.whole(first));
+        shelf.set_sheet(first + 1, Sheet::Sending).unwrap();
+        let cut_off = empty_shelf(dir.path()).sheet(first + 1);
+        assert_eq!(cut_off, Some(Sheet::Failed));
         shelf
             .set_sheet(first + 1, Sheet::Sent("job".into()))
             .unwrap();

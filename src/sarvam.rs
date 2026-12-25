@@ -98,7 +98,7 @@ struct Room {
     name: &'static str,
     /// The most rupees one call is expected to cost.
     dearest: f64,
-    /// Whether every call that arrives is paid for, so it must not be repeated blindly.
+    /// Whether every call that arrives costs money, so it is paid before and never repeated blindly.
     once: bool,
     slots: Semaphore,
 }
@@ -176,7 +176,7 @@ impl Sarvam {
             embed: Room::new("embed", 4, 0.05),
             hand_in: Room {
                 once: true,
-                ..Room::new("hand in pages", 4, SEE_PRICE)
+                ..Room::new("hand in pages", 4, 0.0)
             },
             see: Room::new("see", 8, 0.0),
             listen: Room::new("listen", 10, 0.5),
@@ -219,13 +219,6 @@ impl Sarvam {
         } else {
             None
         };
-        let lost = || {
-            if room.once
-                && let Some((limits, reader)) = &self.payer
-            {
-                limits.spend(reader, room.dearest, listening);
-            }
-        };
         let started = Instant::now();
         let mut stalled = false;
         for attempt in 0..5 {
@@ -233,7 +226,6 @@ impl Sarvam {
             let sent = make().header("api-subscription-key", key).send().await;
             let reply = match sent {
                 Err(error) if room.once && !error.is_connect() => {
-                    lost();
                     self.failed(room, started);
                     return Err(anyhow::Error::new(error.without_url()).context(Unsure));
                 }
@@ -254,14 +246,15 @@ impl Sarvam {
             if status.is_success() {
                 let reply = match reply.json().await {
                     Err(error) if room.once => {
-                        lost();
                         return Err(anyhow::Error::new(error.without_url()).context(Unsure));
                     }
                     reply => reply?,
                 };
                 if let Some((limits, reader)) = &self.payer {
                     let rupees = cost(&reply);
-                    limits.spend(reader, rupees, listening);
+                    if !room.once {
+                        limits.spend(reader, rupees, listening);
+                    }
                     limits
                         .usage
                         .note(room.name, started.elapsed(), rupees, true);
@@ -276,6 +269,9 @@ impl Sarvam {
                     text.chars().take(200).collect::<String>()
                 );
                 self.failed(room, started);
+                if room.once && status.is_server_error() {
+                    bail!(Unsure);
+                }
                 if GONE.contains(&status) {
                     bail!(Gone);
                 }
@@ -397,6 +393,14 @@ impl Sarvam {
     /// Sends one page to be read and returns the number of the job. The page is paid for here.
     pub async fn hand_in(&self, name: &str, mime: &str, file: &[u8]) -> Result<String> {
         multipart::Part::bytes(Vec::new()).mime_str(mime)?;
+        let hold = self.set_aside(SEE_PRICE, false)?;
+        let pay = |rupees| {
+            if let Some((limits, reader)) = &self.payer {
+                limits.spend(reader, rupees, false);
+            }
+        };
+        pay(SEE_PRICE);
+        drop(hold);
         let job = self
             .send(
                 &self.line.hand_in,
@@ -414,7 +418,12 @@ impl Sarvam {
                     self.line.http.post(url).multipart(form)
                 },
             )
-            .await?;
+            .await
+            .inspect_err(|error| {
+                if !error.is::<Unsure>() {
+                    pay(-SEE_PRICE);
+                }
+            })?;
         Ok(job["job_id"].as_str().context(Unsure)?.to_owned())
     }
 
@@ -445,7 +454,9 @@ impl Sarvam {
                 || http.get(format!("{jobs}/{id}/results")),
             )
             .await?;
-        let read = seen["usage"]["pages_succeeded"].as_u64() != Some(0);
+        let pages = seen["documents"][0]["pages"].as_array();
+        let read = pages.is_some_and(|p| !p.is_empty())
+            && seen["usage"]["pages_succeeded"].as_u64() != Some(0);
         Ok(read.then(|| words_seen(&seen)))
     }
 

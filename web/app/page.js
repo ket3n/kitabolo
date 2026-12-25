@@ -186,7 +186,7 @@ export async function showPage(way) {
   mood("ready");
   try {
     let page = await get(`/api/page/${tab.id}`);
-    if (["unread", "reading"].includes(page.state)) page = await send(`/api/page/${tab.id}/read`, {});
+    if (page.scan && page.state !== "failed") page = await send(`/api/page/${tab.id}/read`, {});
     if (visit !== leaf.visit || state.view !== from) return;
     const paras = page.parts.map(part => part.map(line => make("p", line, "waiting"))), flat = paras.flat();
     if (tab.scene != null) flat[tab.scene]?.classList.add("scene");

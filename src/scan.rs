@@ -80,9 +80,10 @@ impl Desk {
         let _turn = self.app.scans.turns.take(format!("sheet {id}")).await;
         let job = match shelf.sheet(id).context(No::Missing)? {
             Sheet::Ready { .. } | Sheet::Blank => return Ok(()),
-            Sheet::Failed if !asked => return Ok(()),
+            Sheet::Failed | Sheet::Sending if !asked => return Ok(()),
             Sheet::Sent(job) => job,
-            Sheet::Unread | Sheet::Failed => self.hand_in(id).await?,
+            Sheet::Unread => self.hand_in(id, Sheet::Unread).await?,
+            Sheet::Failed | Sheet::Sending => self.hand_in(id, Sheet::Failed).await?,
         };
         let sheet = match self.sarvam.collect(&job).await {
             Ok(Some(words)) => Sheet::with(&words),
@@ -103,7 +104,7 @@ impl Desk {
         Ok(())
     }
 
-    async fn hand_in(&self, id: u32) -> Result<String> {
+    async fn hand_in(&self, id: u32, before: Sheet) -> Result<String> {
         let shelf = &self.app.shelf;
         let book = Shelf::own_book(id).context(No::Missing)?;
         let number = id - Shelf::first_of_own(book) + 1;
@@ -114,6 +115,7 @@ impl Desk {
         };
         let job = match cut {
             Ok(sheet) => {
+                shelf.set_sheet(id, Sheet::Sending)?;
                 let name = format!("page-{number}.pdf");
                 self.sarvam.hand_in(&name, "application/pdf", &sheet).await
             }
@@ -125,9 +127,12 @@ impl Desk {
                 Ok(job)
             }
             Err(error) => {
-                if error.is::<Unsure>() {
-                    shelf.set_sheet(id, Sheet::Failed)?;
-                }
+                let after = if error.is::<Unsure>() {
+                    Sheet::Failed
+                } else {
+                    before
+                };
+                shelf.set_sheet(id, after)?;
                 Err(error)
             }
         }

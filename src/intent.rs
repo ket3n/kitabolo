@@ -35,6 +35,10 @@ const ALWAYS: &[(&str, &str)] = &[
     ("mute", "turn the microphone off or stop listening"),
     ("help", "asks what the app can do or how to use it"),
     (
+        "chat",
+        "speaks to the app but asks for nothing in this list: a greeting, thanks, a question about the app itself, a half-said command, or a wish the app cannot carry out",
+    ),
+    (
         "none",
         "not meant for the app: people talking to each other about home, food, work, study or phone calls, a television, or only a filler such as hmm, okay or achha",
     ),
@@ -46,12 +50,29 @@ const READING: &[(&str, &str)] = &[
     ),
     (
         "next",
-        "turn to the next page, such as: page palto, panna palto, aage",
+        "turn to the next page, or move forward by some pages, such as: page palto, panna palto, aage, do panne aage, skip three pages",
     ),
-    ("back", "turn to the previous page"),
-    ("goto", "go to a page by its number"),
-    ("chapter", "go to the next chapter"),
-    ("chapter_back", "go to the previous chapter"),
+    (
+        "back",
+        "turn to the previous page, or go back by some pages, such as: paanch panne peeche, go five pages back",
+    ),
+    (
+        "goto",
+        "go to one exact page by its number, such as: page 40, never a number of pages forward or back",
+    ),
+    ("end", "go to the last page of this book"),
+    (
+        "chapter",
+        "go to the next chapter, or some chapters forward",
+    ),
+    (
+        "chapter_back",
+        "go to the previous chapter, or some chapters back",
+    ),
+    (
+        "goto_chapter",
+        "go to one exact chapter by its number, such as: chapter 3, teesra adhyay",
+    ),
     ("start", "go to the beginning of this book"),
     (
         "read",
@@ -109,7 +130,19 @@ const UNDO: (&str, &str) = (
     "undo",
     "says the app did the wrong thing or should take back its last action, such as: undo, no not this, wrong one, take it back, nahi ye nahi, galat, wapas karo",
 );
-const MEANT: &str = "Could these words be meant for the reading app? Answer no when they are said to a person in the room, such as a child or a family member, or are about the home, food, sleep, a television, a fan, a light, a door or a phone. Answer yes for a command about the book, the page, the reading voice or the app, even a very short one, for a question about the story, and when they name the app's own side lights, its microphone or its first screen.";
+const NAMES: [&str; 9] = [
+    "kitabolo",
+    "kitaabolo",
+    "किताबोलो",
+    "கிதாபோலோ",
+    "কিতাবোলো",
+    "కితాబోలో",
+    "ಕಿತಾಬೋಲೋ",
+    "કિતાબોલો",
+    "ਕਿਤਾਬੋਲੋ",
+];
+const COUNTS: [u32; 17] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 30, 50, 100];
+const MEANT: &str = "Could these words be meant for the reading app? Answer no when they are said to a person in the room, such as a child or a family member, or are about the home, food, sleep, a television, a fan, a light, a door or a phone. Answer yes for a command about the book, the page, the reading voice or the app, even a very short one, for a question about the story, when they ask for a story, a scene or a book to be found, opened or shown, and when they name the app's own side lights, its microphone or its first screen.";
 const MISTAKE: &str = "Does the reader say that the app did the wrong thing, or ask to undo or take back what it just did?";
 
 #[derive(Default, Clone, Deserialize)]
@@ -123,6 +156,23 @@ pub struct Screen {
     pub confirming: Option<String>,
     pub aloud: bool,
     pub last: Option<String>,
+    pub talk: Option<String>,
+    pub recent: Vec<String>,
+    pub now: Now,
+}
+
+#[derive(Default, Clone, Deserialize)]
+#[serde(default)]
+pub struct Now {
+    pub title: String,
+    pub page: u32,
+    pub of: u32,
+    pub language: String,
+    pub speed: f64,
+    pub volume: f64,
+    pub letters: f64,
+    pub lights: bool,
+    pub night: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -130,7 +180,7 @@ pub struct Intent {
     pub kind: String,
     pub sure: f32,
     pub item: usize,
-    pub number: Option<u32>,
+    pub count: u32,
     pub language: Option<String>,
     pub meant: f32,
 }
@@ -140,17 +190,33 @@ pub struct Intent {
 pub enum Act {
     Do,
     Check,
+    Reply,
     Ignore,
 }
 
 impl Intent {
+    pub fn controls(&self) -> bool {
+        !self.searches()
+            && !["question", "pick", "other", "own", "yes", "no"].contains(&self.kind.as_str())
+    }
+
     pub fn searches(&self) -> bool {
         ["scene", "book", "mood", "unsure"].contains(&self.kind.as_str())
     }
 
-    pub fn act(&self, reading: bool) -> Act {
+    /// What to do when no command is clear: answer if the words were for the app, else stay silent.
+    fn unclear(&self, aloud: bool) -> Act {
+        let (meant, chat) = if aloud { (0.7, 0.85) } else { (0.5, 0.5) };
+        if self.meant >= meant || self.kind == "chat" && self.sure >= chat {
+            Act::Reply
+        } else {
+            Act::Ignore
+        }
+    }
+
+    pub fn act(&self, reading: bool, aloud: bool) -> Act {
         let (sure, fair) = match self.kind.as_str() {
-            "none" => return Act::Ignore,
+            "none" | "chat" => return self.unclear(aloud),
             _ if self.searches() && reading => (0.75, 0.4),
             _ if self.searches() => (0.35, 0.0),
             "close" | "mute" | "home" | "language" | "done" => (0.65, 0.4),
@@ -159,13 +225,21 @@ impl Intent {
         let about_the_room = match self.kind.as_str() {
             "question" | "mute" => false,
             "yes" | "no" => self.meant < 0.5,
+            "bigger" | "smaller" | "original" | "goto" | "goto_chapter" | "end" => false,
             _ => self.meant < 0.15 && !self.searches(),
         };
         match self.sure {
             _ if about_the_room => Act::Ignore,
             s if s >= sure => Act::Do,
+            _ if self.meant >= 0.8 && self.kind != "mute" => {
+                if self.controls() {
+                    Act::Do
+                } else {
+                    Act::Reply
+                }
+            }
             s if s >= fair => Act::Check,
-            _ => Act::Ignore,
+            _ => self.unclear(aloud),
         }
     }
 }
@@ -174,7 +248,7 @@ fn describe(screen: &Screen) -> Value {
     json!({
         "open_book": screen.open, "found_pages": screen.cards, "read_before": screen.past,
         "own_books": screen.own, "app_just_asked": screen.confirming,
-        "reading_aloud_now": screen.aloud, "app_just_did": screen.last,
+        "reading_aloud_now": screen.aloud, "app_just_did": screen.last, "just_said_before": screen.talk,
     })
 }
 
@@ -254,6 +328,20 @@ fn questions(screen: &Screen) -> Value {
             json!({"type": "choice", "instructions": about, "criteria": answers}),
         );
     }
+    if screen.open.is_some() {
+        let mut counts: Map<String, Value> = COUNTS
+            .iter()
+            .map(|n| (n.to_string(), format!("{n}").into()))
+            .collect();
+        counts.insert(
+            "0".to_owned(),
+            "no number of pages or chapters is said".into(),
+        );
+        out.insert(
+            "count".to_owned(),
+            json!({"type": "choice", "instructions": "How many pages or chapters does the reader want to move?", "criteria": counts}),
+        );
+    }
     if screen.last.is_some() {
         out.insert(
             "mistake".to_owned(),
@@ -276,6 +364,25 @@ fn questions(screen: &Screen) -> Value {
     out.into()
 }
 
+/// The app's name in every script, and "kitab bolo", which speech to text often writes for it.
+fn calls_the_app(said: &str) -> bool {
+    let said = said.to_lowercase();
+    let split = ["किताब बोलो", "kitab bolo", "kitaab bolo"];
+    NAMES.iter().any(|n| said.contains(n))
+        || split.iter().any(|n| {
+            said.strip_prefix(n)
+                .is_some_and(|rest| rest.trim().len() > 3)
+        })
+}
+
+fn count_in(said: &str, chosen: &str) -> u32 {
+    match numbers_in(said).as_slice() {
+        [only] => *only,
+        _ => chosen.parse().unwrap_or(0),
+    }
+    .clamp(1, 1000)
+}
+
 fn numbers_in(text: &str) -> Vec<u32> {
     let plain: String = text.chars().map(crate::desk::ascii_digit).collect();
     plain
@@ -286,6 +393,8 @@ fn numbers_in(text: &str) -> Vec<u32> {
 
 pub async fn understand(sarvam: &Sarvam, said: &str, screen: &Screen) -> Result<Intent> {
     let said = said.trim_end_matches(['।', '.', ' ', '\n']);
+    let named = calls_the_app(said);
+    let said = &said.replace("किताब बोलो", "किताबोलो");
     let state = json!({"screen": describe(screen), "reader_said": said});
     let reply = sarvam.decide(&state, &questions(screen)).await?;
     let choice = |name: &str| {
@@ -313,26 +422,17 @@ pub async fn understand(sarvam: &Sarvam, said: &str, screen: &Screen) -> Result<
     {
         (kind, sure) = ("undo".to_owned(), mistake);
     }
-    let mut number = None;
-    if kind == "goto" {
-        number = match numbers_in(said).as_slice() {
-            [only] => Some(*only),
-            _ => {
-                let system = "The reader asks to go to a page of the open book. Output only the number of that page in digits, or 0 if there is none.";
-                numbers_in(&sarvam.chat(system, said, 8).await?)
-                    .first()
-                    .copied()
-                    .filter(|&n| n > 0)
-            }
-        };
-    }
     Ok(Intent {
         item: choice(&kind).parse().unwrap_or(0),
         language: (kind == "language")
             .then(|| choice("language"))
             .filter(|l| l != "none"),
-        number,
-        meant: reply["meant"]["noul"].as_f64().unwrap_or(1.0) as f32,
+        count: count_in(said, &choice("count")),
+        meant: if named {
+            1.0
+        } else {
+            reply["meant"]["noul"].as_f64().unwrap_or(1.0) as f32
+        },
         kind,
         sure,
     })
@@ -374,27 +474,39 @@ mod tests {
             kind: kind.into(),
             sure,
             item: 0,
-            number: None,
+            count: 1,
             language: None,
             meant: 1.0,
         };
-        assert_eq!(heard("scene", 0.6).act(true), Act::Check);
-        assert_eq!(heard("scene", 0.3).act(true), Act::Ignore);
-        assert_eq!(heard("scene", 0.6).act(false), Act::Do);
-        assert_eq!(heard("close", 0.5).act(true), Act::Check);
-        assert_eq!(heard("next", 0.5).act(true), Act::Do);
-        assert_eq!(heard("next", 0.2).act(true), Act::Ignore);
-        assert_eq!(heard("none", 0.9).act(false), Act::Ignore);
+        let maybe = |kind: &str, sure| Intent {
+            meant: 0.6,
+            ..heard(kind, sure)
+        };
+        assert_eq!(maybe("scene", 0.6).act(true, false), Act::Check);
+        assert_eq!(heard("scene", 0.3).act(true, false), Act::Reply);
+        assert_eq!(heard("scene", 0.6).act(false, false), Act::Do);
+        assert_eq!(maybe("close", 0.5).act(true, false), Act::Check);
+        assert_eq!(heard("close", 0.5).act(true, false), Act::Do);
+        assert_eq!(heard("next", 0.5).act(true, false), Act::Do);
+        assert_eq!(heard("next", 0.2).act(true, false), Act::Do);
+        assert_eq!(heard("chat", 0.9).act(false, false), Act::Reply);
         let to_a_child = |kind: &str| Intent {
             meant: 0.05,
             ..heard(kind, 0.95)
         };
-        assert_eq!(to_a_child("undo").act(true), Act::Ignore);
-        assert_eq!(to_a_child("stop").act(true), Act::Ignore);
-        assert_eq!(to_a_child("question").act(true), Act::Do);
-        assert_eq!(to_a_child("yes").act(true), Act::Ignore);
-        assert_eq!(to_a_child("pick").act(false), Act::Ignore);
-        assert_eq!(heard("yes", 0.9).act(true), Act::Do);
+        assert_eq!(to_a_child("none").act(false, false), Act::Ignore);
+        assert_eq!(to_a_child("undo").act(true, false), Act::Ignore);
+        assert_eq!(to_a_child("stop").act(true, false), Act::Ignore);
+        assert_eq!(to_a_child("question").act(true, false), Act::Do);
+        assert_eq!(to_a_child("yes").act(true, false), Act::Ignore);
+        assert_eq!(to_a_child("pick").act(false, false), Act::Ignore);
+        assert_eq!(heard("yes", 0.9).act(true, false), Act::Do);
+    }
+
+    #[test]
+    fn knows_its_own_name() {
+        assert!(calls_the_app("किताब बोलो, क्या तुम सुन रहे हो") && calls_the_app("Kitabolo stop"));
+        assert!(!calls_the_app("किताब बोलो") && !calls_the_app("यह किताब बंद करो"));
     }
 
     #[test]
@@ -402,5 +514,10 @@ mod tests {
         assert_eq!(numbers_in("chapter 3 ka page 40"), [3, 40]);
         assert_eq!(numbers_in("पेज ४० पर जाओ"), [40]);
         assert!(numbers_in("agla panna").is_empty());
+        assert_eq!(count_in("5 पन्ने पीछे", "0"), 5);
+        assert_eq!(
+            (count_in("पाँच पन्ने", "5"), count_in("agla panna", "0")),
+            (5, 1)
+        );
     }
 }

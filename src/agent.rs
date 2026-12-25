@@ -1,0 +1,435 @@
+use crate::{
+    desk::{LANGUAGES, language_name},
+    intent::{Intent, Screen},
+    sarvam::Sarvam,
+};
+use anyhow::Result;
+use serde_json::{Value, json};
+
+const SYSTEM: &str = include_str!("agent.txt");
+const MOST_STEPS: usize = 6;
+const PLAIN_ENOUGH: f32 = 0.85;
+const VAGUE_WORDS: usize = 5;
+const PLAIN: [&str; 12] = [
+    "original", "read", "again", "stop", "library", "finished", "home", "help", "close", "done",
+    "mute", "undo",
+];
+const PLACEHOLDERS: [&str; 3] = ["TITLE", "WORDS", "QUESTION"];
+const SHOTS: [(&str, &str); 8] = [
+    (
+        "The book \"Emma\" is being read aloud, at page 30 of 120, shown in Hindi. Its pace is 1.1, loudness 50, letter size 1, side lights lit, day colours. Earlier books: none.\nAlready done: Reader: अक्षर बड़े करो. Steps: letters +1. Reader: तेज़ पढ़ो. Steps: speed +0.1. Reader: यह कौन है. Steps: explain यह कौन है.\nReader: दो पन्ने आगे",
+        "page +2",
+    ),
+    (
+        "No book is open. Its pace is 1, loudness 75, letter size 0, side lights lit, day colours. Earlier books: none. Found pages to pick from: 1: Emma, page 12. 2: Kim, page 3.\nAlready done: Reader: एक लड़का सड़क पर. Steps: find एक लड़का सड़क पर\nReader: आखिरी वाला, गुजराती में सुनाओ",
+        "pick 2\nlanguage gu-IN\nread",
+    ),
+    (
+        "The book \"Kim\" is open, silent, at page 9 of 200, shown in Hindi. Its pace is 1, loudness 75, letter size 0, side lights lit, day colours. Earlier books: none.\nAlready done: nothing\nReader: चौथा अध्याय खोलो",
+        "chapter =4",
+    ),
+    (
+        "The book \"Emma\" is being read aloud, at page 8 of 120, shown in Marathi. Its pace is 1, loudness 50, letter size 1, side lights lit, day colours. Earlier books: none.\nAlready done: nothing\nReader: पुढच्या चार पानांनंतर जा आणि अक्षरं लहान कर",
+        "page +4\nletters -1",
+    ),
+    (
+        "The book \"Emma\" is open, silent, at page 12 of 120, shown in English. Its pace is 1.1, loudness 50, letter size 0, side lights lit, day colours. Earlier books: \"Kim\".\nAlready done: Reader: faster. Steps: speed +0.1\nReader: a little more, and read to me",
+        "speed +0.1\nread",
+    ),
+    (
+        "The book \"Kim\" is being read aloud, at page 40 of 200, shown in Hindi. Its pace is 1, loudness 75, letter size 0, side lights lit, day colours. Earlier books: none.\nAlready done: Reader: अगला पन्ना. Steps: page +1\nReader: इसे मेरे दोस्त को भेज दो",
+        "say मैं किताब भेज नहीं सकता। क्या मैं यह पन्ना ज़ोर से पढ़ूँ?",
+    ),
+    (
+        "The book \"Kim\" is open, silent, at page 40 of 200, shown in Hindi. Its pace is 1, loudness 75, letter size 0, side lights lit, day colours. Earlier books: none.\nAlready done: nothing\nReader: ज़रा आगे ले चलो ना",
+        "say कितने पन्ने आगे चलूँ?",
+    ),
+    (
+        "The book \"Kim\" is open, silent, at page 9 of 200, shown in Hindi. Its pace is 1, loudness 75, letter size 0, side lights lit, day colours. Earlier books: none.\nAlready done: Reader: किताब. Kitabolo: क्या मैं लाइब्रेरी खोलूँ?\nReader: हाँ",
+        "library",
+    ),
+];
+
+impl Plan {
+    fn only(&self, name: &str) -> bool {
+        self.steps.len() == 1 && self.steps[0]["do"] == name
+    }
+
+    /// Whether this is only a search, which the finder does best from the reader's own words.
+    pub fn only_searches(&self) -> bool {
+        self.steps
+            .iter()
+            .all(|s| s["do"] == "find" || s["do"] == "open")
+    }
+}
+
+pub struct Plan {
+    pub steps: Vec<Value>,
+    pub wrote: String,
+    pub say: Option<String>,
+}
+
+fn round(n: f64) -> f64 {
+    (n * 100.0).round() / 100.0
+}
+
+fn step(line: &str) -> Option<Value> {
+    let line = line.trim().trim_start_matches(['-', '*', ' ']);
+    let (name, rest) = line.split_once(' ').unwrap_or((line, ""));
+    let (name, rest) = (name.trim_end_matches(':').to_lowercase(), rest.trim());
+    let amount = |rest: &str| -> Option<Value> {
+        let (sign, number) = rest.split_at_checked(1)?;
+        let number = number.trim().trim_end_matches('%').parse::<f64>().ok()?;
+        Some(match sign {
+            "+" => json!({"do": name, "by": round(number)}),
+            "-" => json!({"do": name, "by": round(-number)}),
+            "=" if rest.ends_with('%') && name == "page" => json!({"do": name, "part": number}),
+            "=" => json!({"do": name, "to": round(number)}),
+            _ => return None,
+        })
+    };
+    match name.as_str() {
+        "page" if rest.starts_with("=last") => {
+            let before = rest["=last".len()..].trim_start_matches('-').trim();
+            Some(json!({"do": "page", "last": before.parse::<u32>().unwrap_or(0)}))
+        }
+        "pick" => amount(&format!("={rest}")),
+        "page" | "chapter" | "speed" | "volume" | "letters" => amount(rest),
+        "language" => LANGUAGES
+            .iter()
+            .any(|l| l.0 == rest)
+            .then(|| json!({"do": name, "to": rest})),
+        "lights" | "night" => ["on", "off"]
+            .contains(&rest)
+            .then(|| json!({"do": name, "to": rest == "on"})),
+        "find" | "open" | "explain" | "say" => {
+            let text = rest.trim_matches(['"', '“', '”']);
+            (!text.is_empty() && !PLACEHOLDERS.contains(&text))
+                .then(|| json!({"do": name, "text": text}))
+        }
+        plain => PLAIN.contains(&plain).then(|| json!({"do": name})),
+    }
+}
+
+/// The model sometimes repeats how the screen already is, so such steps are dropped.
+fn changes(step: &Value, screen: &Screen) -> bool {
+    let now = &screen.now;
+    let to = |value: f64| step["to"].as_f64() == Some(value);
+    match step["do"].as_str().unwrap_or_default() {
+        "page" => !to(now.page.into()),
+        "speed" => !to(now.speed),
+        "volume" => !to(now.volume),
+        "letters" => !to(now.letters),
+        "lights" => step["to"] != now.lights,
+        "night" => step["to"] != now.night,
+        "language" => step["to"] != now.language.as_str(),
+        "open" => step["text"] != now.title.as_str(),
+        _ => true,
+    }
+}
+
+fn read(reply: &str, screen: &Screen) -> Plan {
+    let mut done: Vec<(Value, &str)> = Vec::new();
+    let mut say = None;
+    for line in reply.lines() {
+        let Some(step) = step(line).filter(|s| changes(s, screen)) else {
+            continue;
+        };
+        if step["do"] == "say" {
+            say = step["text"].as_str().map(str::to_owned);
+        } else if done.len() < MOST_STEPS && !done.iter().any(|d| d.0 == step) {
+            done.push((step, line.trim()));
+        }
+    }
+    let repeats = repeated(&done, screen);
+    done.drain(..repeats);
+    // A search replaces the screen, so opening a book is pointless and the rest has to come before it.
+    if done.iter().any(|d| d.0["do"] == "find") {
+        done.retain(|d| d.0["do"] != "open");
+    }
+    done.sort_by_key(|d| d.0["do"] == "find");
+    let (steps, wrote): (Vec<_>, Vec<_>) = done.into_iter().unzip();
+    Plan {
+        say: say.filter(|_| steps.is_empty()),
+        wrote: wrote.join("; "),
+        steps,
+    }
+}
+
+/// How many leading steps only replay the last two or more requests, which the model does at times.
+fn repeated(done: &[(Value, &str)], screen: &Screen) -> usize {
+    let earlier: Vec<Vec<&str>> = screen
+        .recent
+        .iter()
+        .filter_map(|r| r.split_once("Steps: "))
+        .map(|(_, steps)| steps.trim_end_matches('.').split("; ").collect())
+        .collect();
+    (0..earlier.len().saturating_sub(1))
+        .map(|from| earlier[from..].concat())
+        .find(|old| old.len() < done.len() && old.iter().zip(done).all(|(o, d)| *o == d.1))
+        .map_or(0, |old| old.len())
+}
+
+/// Short, sure and simple words, such as "stop", are carried out at once without asking the model.
+fn at_once(intent: &Intent, said: &str, screen: &Screen) -> Option<Plan> {
+    let words = said.split_whitespace().count();
+    let (most, sure) = match intent.kind.as_str() {
+        "stop" => (3, 0.6),
+        "help" => (8, 0.7),
+        "undo" => (8, 0.85),
+        _ => (2, 0.8),
+    };
+    let several = ["next", "back"].contains(&intent.kind.as_str()) && intent.count > 1;
+    if words > most || intent.sure < sure || several {
+        return None;
+    }
+    simple(&intent.kind, screen)
+}
+
+fn simple(kind: &str, screen: &Screen) -> Option<Plan> {
+    let read_on = if screen.aloud { "" } else { "\nread" };
+    let line = match kind {
+        "next" => "page +1".to_owned(),
+        "back" => "page -1".to_owned(),
+        "slower" => format!("speed -0.1{read_on}"),
+        "faster" => format!("speed +0.1{read_on}"),
+        "louder" => "volume +25".to_owned(),
+        "softer" => "volume -25".to_owned(),
+        "bigger" => "letters +1".to_owned(),
+        "smaller" => "letters -1".to_owned(),
+        "end" => "page =last".to_owned(),
+        "start" => "chapter =1".to_owned(),
+        plain if PLAIN.contains(&plain) => plain.to_owned(),
+        _ => return None,
+    };
+    Some(read(&line, screen))
+}
+
+fn describe(screen: &Screen) -> String {
+    let now = &screen.now;
+    let place = match (&screen.open, screen.aloud) {
+        (Some(_), aloud) => format!(
+            "The book \"{}\" {}, at page {} of {}, shown in {}.",
+            now.title,
+            if aloud {
+                "is being read aloud"
+            } else {
+                "is open, silent"
+            },
+            now.page,
+            now.of,
+            language_name(&now.language).unwrap_or("English"),
+        ),
+        (None, _) => "No book is open.".to_owned(),
+    };
+    let found: String = screen
+        .cards
+        .iter()
+        .enumerate()
+        .map(|(n, card)| format!(" {}: {card}.", n + 1))
+        .collect();
+    let found = if found.is_empty() {
+        found
+    } else {
+        format!(" Found pages to pick from:{found}")
+    };
+    let asked = screen.confirming.as_ref().map_or(String::new(), |q| {
+        format!(" Kitabolo is waiting for an answer to: {q}")
+    });
+    let earlier: Vec<&str> = screen
+        .past
+        .iter()
+        .chain(&screen.own)
+        .map(|b| b.split(": ").next().unwrap_or(b))
+        .filter(|b| *b != now.title)
+        .collect();
+    format!(
+        "{place} Its pace is {}, loudness {}, letter size {}, side lights {}, {} colours. Earlier books: {}.{found}{asked}",
+        now.speed,
+        now.volume,
+        now.letters,
+        if now.lights { "lit" } else { "dark" },
+        if now.night { "night" } else { "day" },
+        if earlier.is_empty() {
+            "none".to_owned()
+        } else {
+            format!("\"{}\"", earlier.join("\", \""))
+        },
+    )
+}
+
+fn plainly(intent: &Intent) -> bool {
+    intent.sure >= PLAIN_ENOUGH
+        && !["close", "home", "mute", "done"].contains(&intent.kind.as_str())
+}
+
+/// Uses the plan the model is already making, unless the words are plain enough to act on at once.
+pub async fn respond(
+    intent: &Intent,
+    agreed: bool,
+    said: &str,
+    screen: &Screen,
+    planned: impl Future<Output = Result<Plan>>,
+) -> Result<Plan> {
+    let quick = if agreed {
+        simple(&intent.kind, screen)
+    } else {
+        at_once(intent, said, screen)
+    };
+    if let Some(plan) = quick {
+        return Ok(plan);
+    }
+    match planned.await {
+        // Asking a silent book for another pace means it should start reading.
+        Ok(plan) if !screen.aloud && plan.only("speed") && screen.open.is_some() => {
+            Ok(read(&format!("{}\nread", plan.wrote), screen))
+        }
+        // Talking instead of doing is wrong when the wish was plain, such as "read" while reading.
+        Ok(plan) if plan.say.is_some() && plainly(intent) => {
+            Ok(simple(&intent.kind, screen).unwrap_or(plan))
+        }
+        Ok(plan) => Ok(plan),
+        Err(error) => simple(&intent.kind, screen).ok_or(error),
+    }
+}
+
+/// Turns anything the reader says into steps for the page, or into something to say back.
+pub async fn plan(sarvam: &Sarvam, said: &str, screen: &Screen, language: &str) -> Result<Plan> {
+    // A long request says everything itself, and earlier ones only tempt the model to repeat them.
+    let vague = said.split_whitespace().count() <= VAGUE_WORDS;
+    let before = if vague && !screen.recent.is_empty() {
+        screen.recent.join(" ")
+    } else {
+        screen.talk.clone().unwrap_or("nothing".to_owned())
+    };
+    let user = format!(
+        "{}\nAlready done: {before}\nReader: {said}",
+        describe(screen)
+    );
+    let system = SYSTEM.replace("{language}", language);
+    let reply = sarvam.follow(&system, &SHOTS, &user, 160).await?;
+    Ok(read(&reply, screen))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::intent::Now;
+
+    fn screen() -> Screen {
+        Screen {
+            open: Some("Alice".into()),
+            now: Now {
+                title: "Alice".into(),
+                page: 26,
+                of: 55,
+                language: "hi-IN".into(),
+                speed: 1.0,
+                volume: 75.0,
+                lights: true,
+                ..Now::default()
+            },
+            ..Screen::default()
+        }
+    }
+
+    #[test]
+    fn reads_steps_with_any_number() {
+        let plan = read(
+            "page -5\nspeed =1.2\nchapter =3\npage =50%\npage =last-2\nlanguage ta-IN",
+            &screen(),
+        );
+        assert_eq!(
+            Value::from(plan.steps),
+            json!([
+                {"do": "page", "by": -5.0}, {"do": "speed", "to": 1.2}, {"do": "chapter", "to": 3.0},
+                {"do": "page", "part": 50.0}, {"do": "page", "last": 2}, {"do": "language", "to": "ta-IN"}
+            ])
+        );
+    }
+
+    #[test]
+    fn drops_what_is_already_so_and_what_is_unknown() {
+        let plan = read(
+            "open Alice\npage =26\nspeed =1\nlights on\nlanguage hi-IN\nlanguage xx\ndelete all\nnight on",
+            &screen(),
+        );
+        assert_eq!(
+            Value::from(plan.steps),
+            json!([{"do": "night", "to": true}])
+        );
+    }
+
+    #[test]
+    fn knows_a_search_that_asks_for_more() {
+        assert!(read("find भूत वाली कहानी", &screen()).only_searches());
+        assert_eq!(
+            read("find x\nlanguage ta-IN", &screen()).wrote,
+            "language ta-IN; find x"
+        );
+        assert!(!read("language ta-IN\nfind भूत वाली कहानी", &screen()).only_searches());
+        assert_eq!(
+            read("pick 2", &screen()).steps,
+            [json!({"do": "pick", "to": 2.0})]
+        );
+    }
+
+    #[test]
+    fn never_replays_earlier_requests() {
+        let recent = [
+            "Reader: a Steps: explain कौन.",
+            "Reader: b Steps: letters +1.",
+        ];
+        let screen = Screen {
+            recent: recent.map(String::from).to_vec(),
+            ..screen()
+        };
+        assert_eq!(
+            read("explain कौन\nletters +1\nchapter +1", &screen).wrote,
+            "chapter +1"
+        );
+        assert_eq!(
+            read("letters +1\nchapter +1", &screen).wrote,
+            "letters +1; chapter +1"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_question_is_skipped_only_when_the_wish_is_harmless() {
+        let sure = |kind: &str| Intent {
+            kind: kind.into(),
+            sure: 0.95,
+            item: 0,
+            count: 1,
+            language: None,
+            meant: 1.0,
+        };
+        let asked = || async { Ok(read("say क्या?", &screen())) };
+        let said = "a long wish in many words";
+        let reads = respond(&sure("read"), false, said, &screen(), asked())
+            .await
+            .unwrap();
+        let closes = respond(&sure("close"), false, said, &screen(), asked())
+            .await
+            .unwrap();
+        assert_eq!(reads.wrote, "read");
+        assert!(closes.say.is_some() && closes.steps.is_empty());
+    }
+
+    #[test]
+    fn a_search_never_opens_another_book() {
+        let plan = read("open Kim\nread\nfind a count on a wall", &screen());
+        assert_eq!(plan.wrote, "read; find a count on a wall");
+        assert_eq!(read("open TITLE\nread", &screen()).wrote, "read");
+        assert_eq!(read("open Kim\nread", &screen()).wrote, "open Kim; read");
+    }
+
+    #[test]
+    fn speaks_only_when_there_is_nothing_to_do() {
+        assert_eq!(
+            read("say कितने पन्ने?", &screen()).say.as_deref(),
+            Some("कितने पन्ने?")
+        );
+        assert!(read("page +2\nsay हो गया", &screen()).say.is_none());
+    }
+}

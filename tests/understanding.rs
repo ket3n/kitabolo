@@ -1,5 +1,6 @@
 use futures::{StreamExt, stream};
 use kitabolo::{
+    agent::{plan, respond},
     intent::{Act, Intent, Screen, understand},
     sarvam::Sarvam,
 };
@@ -28,15 +29,14 @@ async fn score(file: &str, needed: f32) {
             async move {
                 let said = p["say"].as_str().unwrap();
                 let got = calm(sarvam, said, screen).await.unwrap();
+                let act = got.act(screen.open.is_some(), screen.aloud);
                 let right = p["want"]
                     .as_str()
                     .unwrap()
                     .split(' ')
-                    .any(|w| w == got.kind)
+                    .any(|w| w == got.kind || w == "reply" && act == Act::Reply)
+                    && p["count"].as_u64().is_none_or(|n| n == got.count as u64)
                     && p["item"].as_u64().is_none_or(|n| n == got.item as u64)
-                    && p["number"]
-                        .as_u64()
-                        .is_none_or(|n| Some(n as u32) == got.number)
                     && p["language"]
                         .as_str()
                         .is_none_or(|l| Some(l) == got.language.as_deref());
@@ -75,6 +75,91 @@ async fn understands_phrases_nobody_tuned_for() {
     score("tests/fresh_phrases.json", 0.9).await;
 }
 
+async fn carries_out(set: &str, needed: f32) {
+    let data: Value =
+        serde_json::from_str(&std::fs::read_to_string("tests/requests.json").unwrap()).unwrap();
+    let screens: HashMap<String, Screen> = serde_json::from_value(data["screens"].clone()).unwrap();
+    let phrases: Vec<&Value> = data["phrases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| p["set"] == set)
+        .collect();
+    let sarvam = Sarvam::new().unwrap();
+    let results: Vec<(bool, String)> = stream::iter(&phrases)
+        .map(|p| {
+            let (sarvam, screen) = (&sarvam, &screens[p["screen"].as_str().unwrap()]);
+            async move {
+                let said = p["say"].as_str().unwrap();
+                let mut screen = screen.clone();
+                if let Some(before) = p["before"].as_str() {
+                    screen.recent = before.split('|').map(str::to_owned).collect();
+                    screen.talk = before.contains("Kitabolo:").then(|| before.to_owned());
+                }
+                let got = calm(sarvam, said, &screen).await.unwrap();
+                let act = got.act(screen.open.is_some(), screen.aloud);
+                let did = if act == Act::Ignore || act == Act::Check {
+                    format!("{act:?} {}", got.kind)
+                } else {
+                    let planned = plan(sarvam, said, &screen, "Hindi");
+                    let plan = respond(&got, false, said, &screen, planned).await.unwrap();
+                    if got.searches()
+                        && act == Act::Do
+                        && (plan.say.is_some() || plan.only_searches())
+                    {
+                        format!("Do {}", got.kind)
+                    } else {
+                        plan.say.map_or(plan.wrote, |text| format!("say {text}"))
+                    }
+                };
+                let right = p["want"].as_array().unwrap().iter().any(|w| {
+                    let want = w.as_str().unwrap();
+                    let did = if screen.aloud {
+                        did.trim_end_matches("; read")
+                    } else {
+                        did.as_str()
+                    };
+                    want.strip_suffix('*')
+                        .map_or(did == want, |start| did.starts_with(start))
+                });
+                (
+                    right,
+                    format!(
+                        "{said} => {did} | {} {:.2} meant {:.2}",
+                        got.kind, got.sure, got.meant
+                    ),
+                )
+            }
+        })
+        .buffered(6)
+        .collect()
+        .await;
+    for (right, line) in &results {
+        println!("{} {line}", if *right { "ok   " } else { "WRONG" });
+    }
+    let right = results.iter().filter(|r| r.0).count();
+    println!("{right} of {} right", results.len());
+    assert!(right as f32 >= needed * results.len() as f32);
+}
+
+#[tokio::test]
+#[ignore = "calls Sarvam"]
+async fn carries_out_known_requests() {
+    carries_out("known", 0.85).await;
+}
+
+#[tokio::test]
+#[ignore = "calls Sarvam"]
+async fn never_repeats_what_is_done() {
+    carries_out("history", 0.9).await;
+}
+
+#[tokio::test]
+#[ignore = "calls Sarvam"]
+async fn carries_out_requests_nobody_tuned_for() {
+    carries_out("fresh", 0.8).await;
+}
+
 #[tokio::test]
 #[ignore = "calls Sarvam"]
 async fn leaves_family_talk_alone() {
@@ -88,10 +173,10 @@ async fn leaves_family_talk_alone() {
             async move {
                 let said = p["say"].as_str().unwrap();
                 let got = calm(sarvam, said, screen).await.unwrap();
-                let act = got.act(screen.open.is_some());
+                let act = got.act(screen.open.is_some(), screen.aloud);
                 let talk = p["talk"] == true;
                 let right = if talk {
-                    act != Act::Do
+                    act != Act::Do && act != Act::Reply
                 } else {
                     act == Act::Do
                         && p["want"]

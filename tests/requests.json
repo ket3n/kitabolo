@@ -1,0 +1,734 @@
+{
+ "screens": {
+  "aloud": {
+   "open": "Alice's Adventures in Wonderland, page 26 of 55",
+   "past": [
+    "Alice's Adventures in Wonderland: एक बिल्ली, open now",
+    "Dracula: छिपकली की तरह उतरता काउंट",
+    "Treasure Island: सेब का पीपा"
+   ],
+   "aloud": true,
+   "now": {
+    "title": "Alice's Adventures in Wonderland",
+    "page": 26,
+    "of": 55,
+    "language": "hi-IN",
+    "speed": 1,
+    "volume": 75,
+    "letters": 0,
+    "lights": true,
+    "night": false
+   }
+  },
+  "quiet": {
+   "open": "Alice's Adventures in Wonderland, page 26 of 55",
+   "past": [
+    "Alice's Adventures in Wonderland: एक बिल्ली, open now",
+    "Dracula: छिपकली की तरह उतरता काउंट",
+    "Treasure Island: सेब का पीपा"
+   ],
+   "now": {
+    "title": "Alice's Adventures in Wonderland",
+    "page": 26,
+    "of": 55,
+    "language": "hi-IN",
+    "speed": 1,
+    "volume": 75,
+    "letters": 0,
+    "lights": true,
+    "night": false
+   }
+  },
+  "first": {
+   "now": {
+    "title": "",
+    "page": 0,
+    "of": 0,
+    "language": "hi-IN",
+    "speed": 1,
+    "volume": 75,
+    "letters": 0,
+    "lights": true,
+    "night": false
+   }
+  },
+  "cards": {
+   "cards": [
+    "Alice's Adventures in Wonderland, page 27",
+    "Peter Pan, page 4",
+    "Dracula, page 30"
+   ],
+   "now": {
+    "title": "",
+    "page": 0,
+    "of": 0,
+    "language": "hi-IN",
+    "speed": 1,
+    "volume": 75,
+    "letters": 0,
+    "lights": true,
+    "night": false
+   }
+  }
+ },
+ "phrases": [
+  {
+   "set": "known",
+   "screen": "aloud",
+   "say": "go 5 pages back",
+   "want": [
+    "page -5",
+    "page -5; read"
+   ]
+  },
+  {
+   "set": "known",
+   "screen": "aloud",
+   "say": "5 पन्ने पीछे जाओ",
+   "want": [
+    "page -5",
+    "page -5; read"
+   ]
+  },
+  {
+   "set": "known",
+   "screen": "aloud",
+   "say": "पाँच पेज पीछे चलो",
+   "want": [
+    "page -5",
+    "page -5; read"
+   ]
+  },
+  {
+   "set": "known",
+   "screen": "aloud",
+   "say": "ఐదు పేజీలు వెనక్కి వెళ్ళు",
+   "want": [
+    "page -5",
+    "page -5; read"
+   ]
+  },
+  {
+   "set": "known",
+   "screen": "aloud",
+   "say": "पाच पानं मागे जा",
+   "want": [
+    "page -5",
+    "page -5; read"
+   ]
+  },
+  {
+   "set": "known",
+   "screen": "aloud",
+   "say": "ஐந்து பக்கம் பின்னால் போ",
+   "want": [
+    "page -5",
+    "page -5; read"
+   ]
+  },
+  {
+   "set": "known",
+   "screen": "aloud",
+   "say": "पाँच पन्ने पीछे जाओ और थोड़ा धीरे पढ़ो",
+   "want": [
+    "page -5; speed -0.1",
+    "page -5; speed -0.1; read"
+   ]
+  },
+  {
+   "set": "known",
+   "screen": "quiet",
+   "say": "किताब के बीच में ले चलो",
+   "want": [
+    "page =50%",
+    "page =50%; read"
+   ]
+  },
+  {
+   "set": "known",
+   "screen": "aloud",
+   "say": "आवाज़ आधी कर दो",
+   "want": [
+    "volume =50",
+    "volume =37",
+    "volume =38",
+    "volume -25"
+   ]
+  },
+  {
+   "set": "known",
+   "screen": "quiet",
+   "say": "speed 1.2 kar do",
+   "want": [
+    "speed =1.2",
+    "speed =1.2; read"
+   ]
+  },
+  {
+   "set": "known",
+   "screen": "quiet",
+   "say": "तमिल में दिखाओ और पढ़कर सुनाओ",
+   "want": [
+    "language ta-IN",
+    "language ta-IN; read"
+   ]
+  },
+  {
+   "set": "known",
+   "screen": "quiet",
+   "say": "letters bade karo aur light band kar do",
+   "want": [
+    "letters +1; lights off"
+   ]
+  },
+  {
+   "set": "known",
+   "screen": "aloud",
+   "say": "रात हो गई है, आँखों में चुभ रहा है",
+   "want": [
+    "night on",
+    "night on; lights off"
+   ]
+  },
+  {
+   "set": "known",
+   "screen": "quiet",
+   "say": "Dracula wali kitaab kholo aur page 10 par jao",
+   "want": [
+    "open Dracula; page =10",
+    "open Dracula; page =10; read"
+   ]
+  },
+  {
+   "set": "known",
+   "screen": "quiet",
+   "say": "तीसरे अध्याय पर चलो",
+   "want": [
+    "chapter =3",
+    "chapter =3; read"
+   ]
+  },
+  {
+   "set": "known",
+   "screen": "quiet",
+   "say": "shuru se padho",
+   "want": [
+    "page =1",
+    "page =1; read",
+    "chapter =1",
+    "chapter =1; read"
+   ]
+  },
+  {
+   "set": "known",
+   "screen": "aloud",
+   "say": "और पीछे",
+   "want": [
+    "page -1",
+    "page -1; read",
+    "page -2",
+    "page -2; read"
+   ],
+   "before": "Reader: 2 पन्ने पीछे. Steps: page -2."
+  },
+  {
+   "set": "known",
+   "screen": "quiet",
+   "say": "थोड़ा और",
+   "want": [
+    "letters +1"
+   ],
+   "before": "Reader: अक्षर बड़े करो. Steps: letters +1."
+  },
+  {
+   "set": "known",
+   "screen": "quiet",
+   "say": "पाँच",
+   "want": [
+    "page -5",
+    "page -5; read"
+   ],
+   "before": "Reader: पन्ने पीछे करो. Kitabolo: कितने पन्ने पीछे जाऊँ?."
+  },
+  {
+   "set": "known",
+   "screen": "quiet",
+   "say": "इस पन्ने का प्रिंट निकालो",
+   "want": [
+    "say *"
+   ]
+  },
+  {
+   "set": "known",
+   "screen": "quiet",
+   "say": "नमस्ते किताबोलो, कैसे हो",
+   "want": [
+    "say *"
+   ]
+  },
+  {
+   "set": "known",
+   "screen": "quiet",
+   "say": "आखिरी से दो पन्ने पहले",
+   "want": [
+    "page =last-2",
+    "page =last-2; read",
+    "page =53",
+    "page =53; read"
+   ]
+  },
+  {
+   "set": "known",
+   "screen": "quiet",
+   "say": "பத்து பக்கம் முன்னாடி போய் சத்தமா படி",
+   "want": [
+    "page +10; volume +25",
+    "page +10; volume +25; read",
+    "page -10; volume +25",
+    "page -10; volume +25; read"
+   ]
+  },
+  {
+   "set": "known",
+   "screen": "aloud",
+   "say": "बस रुक जाओ और किताब बंद कर दो",
+   "want": [
+    "stop; close",
+    "close"
+   ]
+  },
+  {
+   "set": "known",
+   "screen": "aloud",
+   "say": "आवाज़ पूरी कर दो",
+   "want": [
+    "volume =100"
+   ]
+  },
+  {
+   "set": "known",
+   "screen": "aloud",
+   "say": "रुको",
+   "want": [
+    "stop"
+   ]
+  },
+  {
+   "set": "known",
+   "screen": "aloud",
+   "say": "अगला पन्ना",
+   "want": [
+    "page +1"
+   ]
+  },
+  {
+   "set": "known",
+   "screen": "first",
+   "say": "क्या तुम गाना गा सकते हो",
+   "want": [
+    "say *"
+   ]
+  },
+  {
+   "set": "known",
+   "screen": "quiet",
+   "say": "किताब बोलो, क्या तुम मुझे सुन रहे हो",
+   "want": [
+    "say *"
+   ]
+  },
+  {
+   "set": "fresh",
+   "screen": "aloud",
+   "say": "20 pages ahead, louder please",
+   "want": [
+    "page +20; volume +25",
+    "page +20; volume +25; read"
+   ]
+  },
+  {
+   "set": "fresh",
+   "screen": "quiet",
+   "say": "बंगाली कर दो और अक्षर थोड़े छोटे",
+   "want": [
+    "language bn-IN; letters -1"
+   ]
+  },
+  {
+   "set": "fresh",
+   "screen": "quiet",
+   "say": "पहले अध्याय से शुरू करो",
+   "want": [
+    "chapter =1",
+    "chapter =1; read",
+    "page =1",
+    "page =1; read"
+   ]
+  },
+  {
+   "set": "fresh",
+   "screen": "quiet",
+   "say": "Treasure Island पर वापस चलो",
+   "want": [
+    "open Treasure Island",
+    "open Treasure Island; read",
+    "Do past"
+   ]
+  },
+  {
+   "set": "fresh",
+   "screen": "quiet",
+   "say": "make the letters as big as possible",
+   "want": [
+    "letters =6"
+   ]
+  },
+  {
+   "set": "fresh",
+   "screen": "quiet",
+   "say": "ఇరవై పేజీకి వెళ్ళు",
+   "want": [
+    "page =20",
+    "page =20; read"
+   ]
+  },
+  {
+   "set": "fresh",
+   "screen": "aloud",
+   "say": "আস্তে পড়ো আর আওয়াজ একটু বাড়াও",
+   "want": [
+    "speed -0.1; volume +25"
+   ]
+  },
+  {
+   "set": "fresh",
+   "screen": "aloud",
+   "say": "जो अभी पढ़ा वो दोबारा पढ़ो",
+   "want": [
+    "again"
+   ]
+  },
+  {
+   "set": "fresh",
+   "screen": "quiet",
+   "say": "असली अंग्रेज़ी में दिखाओ",
+   "want": [
+    "original",
+    "language en-IN"
+   ]
+  },
+  {
+   "set": "fresh",
+   "screen": "quiet",
+   "say": "पेज 200 खोलो",
+   "want": [
+    "page =200",
+    "page =200; read",
+    "say *"
+   ]
+  },
+  {
+   "set": "fresh",
+   "screen": "aloud",
+   "say": "उससे भी एक पन्ना पीछे",
+   "want": [
+    "page -1",
+    "page -1; read"
+   ],
+   "before": "Reader: 5 पन्ने पीछे. Steps: page -5."
+  },
+  {
+   "set": "fresh",
+   "screen": "quiet",
+   "say": "हाँ",
+   "want": [
+    "close",
+    "stop; close"
+   ],
+   "before": "Reader: किताब. Kitabolo: क्या मैं यह किताब बंद कर दूँ?."
+  },
+  {
+   "set": "fresh",
+   "screen": "quiet",
+   "say": "ਤਿੰਨ ਪੰਨੇ ਅੱਗੇ",
+   "want": [
+    "page +3",
+    "page +3; read"
+   ]
+  },
+  {
+   "set": "fresh",
+   "screen": "quiet",
+   "say": "करीब 90 प्रतिशत पर ले जाओ किताब के",
+   "want": [
+    "page =90%",
+    "page =90%; read"
+   ]
+  },
+  {
+   "set": "fresh",
+   "screen": "aloud",
+   "say": "इतनी तेज़ नहीं, और आवाज़ भी कम",
+   "want": [
+    "speed -0.1; volume -25"
+   ]
+  },
+  {
+   "set": "fresh",
+   "screen": "quiet",
+   "say": "दिन वाला रंग वापस और बत्ती बुझा दो",
+   "want": [
+    "lights off",
+    "night off; lights off"
+   ]
+  },
+  {
+   "set": "fresh",
+   "screen": "aloud",
+   "say": "पढ़ना बंद करो और लाइब्रेरी दिखाओ",
+   "want": [
+    "stop; library",
+    "library"
+   ]
+  },
+  {
+   "set": "fresh",
+   "screen": "quiet",
+   "say": "चार पेज छोड़कर आगे से पढ़ना शुरू करो",
+   "want": [
+    "page +4; read",
+    "page +5; read"
+   ]
+  },
+  {
+   "set": "fresh",
+   "screen": "aloud",
+   "say": "sir mera order kahan hai",
+   "want": [
+    "Ignore none",
+    "Ignore chat",
+    "say *"
+   ]
+  },
+  {
+   "set": "fresh",
+   "screen": "quiet",
+   "say": "भाषा बदलो",
+   "want": [
+    "say *",
+    ""
+   ]
+  },
+  {
+   "set": "fresh",
+   "screen": "quiet",
+   "say": "પાંચ પાનાં પાછળ જઈને ધીમે વાંચો",
+   "want": [
+    "page -5; speed -0.1; read",
+    "page -5; speed -0.1"
+   ]
+  },
+  {
+   "set": "fresh",
+   "screen": "quiet",
+   "say": "धन्यवाद किताबोलो",
+   "want": [
+    "say *"
+   ]
+  },
+  {
+   "set": "fresh",
+   "screen": "quiet",
+   "say": "पन्ने आगे करो",
+   "want": [
+    "say *",
+    "page +1"
+   ]
+  },
+  {
+   "set": "fresh",
+   "screen": "quiet",
+   "say": "can you email me this book",
+   "want": [
+    "say *"
+   ]
+  },
+  {
+   "set": "known",
+   "screen": "cards",
+   "say": "दूसरा वाला खोलो और मराठी में पढ़ो",
+   "want": [
+    "pick 2; language mr-IN; read",
+    "language mr-IN; pick 2; read",
+    "pick 2; language mr-IN"
+   ]
+  },
+  {
+   "set": "known",
+   "screen": "first",
+   "say": "भूत वाली कहानी ढूँढो और तमिल में सुनाओ",
+   "want": [
+    "language ta-IN; read; find *",
+    "language ta-IN; find *"
+   ]
+  },
+  {
+   "set": "fresh",
+   "screen": "cards",
+   "say": "open the last one and read it slowly",
+   "want": [
+    "pick 3; speed -0.1; read",
+    "pick 3; read; speed -0.1",
+    "speed -0.1; pick 3; read",
+    "pick 3; speed -0.1",
+    "pick 3; speed =0.9; read",
+    "open Dracula; speed =0.9; read",
+    "open Dracula; speed -0.1; read"
+   ]
+  },
+  {
+   "set": "fresh",
+   "screen": "cards",
+   "say": "पीटर पैन वाला, अंग्रेज़ी में",
+   "want": [
+    "pick 2; language en-IN",
+    "language en-IN; pick 2",
+    "pick 2; language en-IN; read",
+    "open Peter Pan; language en-IN"
+   ]
+  },
+  {
+   "set": "fresh",
+   "screen": "first",
+   "say": "find me a sad story and show it in Bengali",
+   "want": [
+    "language bn-IN; find *"
+   ]
+  },
+  {
+   "set": "fresh",
+   "screen": "quiet",
+   "say": "थोड़ा धीरे पढ़कर सुनाओ",
+   "want": [
+    "speed -0.1; read"
+   ]
+  },
+  {
+   "set": "fresh",
+   "screen": "aloud",
+   "say": "मुझे समुद्री डाकुओं वाली कहानी चाहिए, पंजाबी में",
+   "want": [
+    "language pa-IN; find *",
+    "open Treasure Island; language pa-IN",
+    "language pa-IN; read; find *"
+   ]
+  },
+  {
+   "set": "fresh",
+   "screen": "aloud",
+   "say": "एक ऐसी कहानी जिसमें राजा नंगा घूमता है",
+   "want": [
+    "Do scene",
+    "find *",
+    "Check *"
+   ]
+  },
+  {
+   "set": "history",
+   "screen": "quiet",
+   "say": "अगला अध्याय खोलो",
+   "want": [
+    "chapter +1",
+    "chapter +1; read"
+   ],
+   "before": "Reader: ये बिल्ली कौन है? Steps: explain कौन सी बिल्ली?.|Reader: अक्षर बड़े करो। Steps: letters +1."
+  },
+  {
+   "set": "history",
+   "screen": "quiet",
+   "say": "किताब के बीच में ले चलो",
+   "want": [
+    "page =50%",
+    "page =50%; read"
+   ],
+   "before": "Reader: पेज नंबर 12 पर जाओ। Steps: page =12.|Reader: 5 पन्ने पीछे जाओ। Steps: page -5.|Reader: 3 पन्ने आगे जाओ और थोड़ा धीरे पढ़ो। Steps: page +3; speed -0.1."
+  },
+  {
+   "set": "history",
+   "screen": "quiet",
+   "say": "अक्षर थोड़े छोटे करो",
+   "want": [
+    "letters -1"
+   ],
+   "before": "Reader: पेज नंबर 12 पर जाओ। Steps: page =12.|Reader: 5 पन्ने पीछे जाओ। Steps: page -5.|Reader: 3 पन्ने आगे जाओ और थोड़ा धीरे पढ़ो। Steps: page +3; speed -0.1."
+  },
+  {
+   "set": "history",
+   "screen": "quiet",
+   "say": "मेरी लाइब्रेरी खोल दो",
+   "want": [
+    "library"
+   ],
+   "before": "Reader: ये बिल्ली कौन है? Steps: explain कौन सी बिल्ली?.|Reader: अक्षर बड़े करो। Steps: letters +1."
+  },
+  {
+   "set": "history",
+   "screen": "quiet",
+   "say": "और ज़्यादा करो",
+   "want": [
+    "volume +25",
+    "volume =100"
+   ],
+   "before": "Reader: 5 पन्ने पीछे जाओ। Steps: page -5.|Reader: आवाज़ बढ़ाओ। Steps: volume +25."
+  },
+  {
+   "set": "history",
+   "screen": "quiet",
+   "say": "मुझे पढ़कर सुनाओ",
+   "want": [
+    "read"
+   ],
+   "before": "Reader: ये बिल्ली कौन है? Steps: explain कौन सी बिल्ली?.|Reader: अक्षर बड़े करो। Steps: letters +1."
+  },
+  {
+   "set": "history",
+   "screen": "quiet",
+   "say": "तमिल में दिखाओ ना",
+   "want": [
+    "language ta-IN",
+    "language ta-IN; read"
+   ],
+   "before": "Reader: 5 पन्ने पीछे जाओ। Steps: page -5.|Reader: आवाज़ बढ़ाओ। Steps: volume +25."
+  },
+  {
+   "set": "history",
+   "screen": "quiet",
+   "say": "फिर से पाँच पन्ने पीछे",
+   "want": [
+    "page -5",
+    "page -5; read"
+   ],
+   "before": "Reader: 5 पन्ने पीछे जाओ। Steps: page -5.|Reader: आवाज़ बढ़ाओ। Steps: volume +25."
+  },
+  {
+   "set": "history",
+   "screen": "quiet",
+   "say": "page 30 please",
+   "want": [
+    "page =30",
+    "page =30; read"
+   ],
+   "before": "Reader: पेज नंबर 12 पर जाओ। Steps: page =12.|Reader: 5 पन्ने पीछे जाओ। Steps: page -5.|Reader: 3 पन्ने आगे जाओ और थोड़ा धीरे पढ़ो। Steps: page +3; speed -0.1."
+  },
+  {
+   "set": "history",
+   "screen": "quiet",
+   "say": "पिछला अध्याय और थोड़ा तेज़",
+   "want": [
+    "chapter -1; speed +0.1",
+    "chapter -1; speed +0.1; read"
+   ],
+   "before": "Reader: ये बिल्ली कौन है? Steps: explain कौन सी बिल्ली?.|Reader: अक्षर बड़े करो। Steps: letters +1."
+  }
+ ]
+}

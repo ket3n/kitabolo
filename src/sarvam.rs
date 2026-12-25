@@ -139,16 +139,40 @@ impl Sarvam {
             if started.elapsed().as_secs() + wait > PATIENCE {
                 break;
             }
+            eprintln!("Sarvam {status}: waiting {wait} s");
             sleep(Duration::from_secs(wait)).await;
         }
         bail!(Busy)
     }
 
     pub async fn chat(&self, system: &str, user: &str, max: u32) -> Result<String> {
+        let messages =
+            json!([{"role": "system", "content": system}, {"role": "user", "content": user}]);
+        self.complete(messages, 0.2, max).await
+    }
+
+    /// Like `chat`, with worked examples that the model should follow.
+    pub async fn follow(
+        &self,
+        system: &str,
+        shots: &[(&str, &str)],
+        user: &str,
+        max: u32,
+    ) -> Result<String> {
+        let mut messages = vec![json!({"role": "system", "content": system})];
+        for (ask, reply) in shots {
+            messages.push(json!({"role": "user", "content": ask}));
+            messages.push(json!({"role": "assistant", "content": reply}));
+        }
+        messages.push(json!({"role": "user", "content": user}));
+        self.complete(messages.into(), 0.0, max).await
+    }
+
+    async fn complete(&self, messages: Value, temperature: f32, max: u32) -> Result<String> {
         let body = json!({
             "model": "sarvam-105b",
-            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-            "temperature": 0.2,
+            "messages": messages,
+            "temperature": temperature,
             "max_tokens": max,
             "reasoning_effort": null,
         });

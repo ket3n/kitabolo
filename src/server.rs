@@ -1,4 +1,5 @@
 use crate::{
+    agent,
     desk::{
         self, App, Desk, LANGUAGES, WEB, groups, language, language_name, page_json, word_times,
     },
@@ -219,10 +220,13 @@ impl Ask {
             past,
             confirming,
             last,
+            talk,
+            recent,
+            now,
             ..
         } = &self.screen;
         require(
-            self.chat.len() <= 4 && cards.len() <= 12 && past.len() <= 12,
+            self.chat.len() <= 4 && cards.len() <= 12 && past.len() <= 12 && recent.len() <= 6,
             "That is too much at once.",
         )?;
         short(
@@ -236,6 +240,9 @@ impl Ask {
                 .chain(past)
                 .chain(confirming)
                 .chain(last)
+                .chain(talk)
+                .chain(recent)
+                .chain([&now.title])
                 .chain(&self.agreed),
         )
     }
@@ -261,6 +268,7 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
         ..ask.screen
     };
     let reading = screen.open.is_some();
+    let (_, spoken, _) = *language(&ask.language)?;
 
     let sorted = async {
         match &ask.agreed {
@@ -268,13 +276,22 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
                 kind: kind.clone(),
                 sure: 1.0,
                 item: 0,
-                number: None,
+                count: 1,
                 language: None,
                 meant: 1.0,
             }),
             None => understand(&desk.sarvam, &request, &screen).await,
         }
     };
+    let planned = ask.agreed.is_none().then(|| {
+        let (desk, said, screen, name) = (
+            desk.clone(),
+            ask.text.clone(),
+            screen.clone(),
+            spoken.to_owned(),
+        );
+        tokio::spawn(async move { agent::plan(&desk.sarvam, &said, &screen, &name).await })
+    });
     let (sorted, early) = tokio::join!(sorted, async {
         if reading {
             None
@@ -287,11 +304,46 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
     if !ask.voice && intent.kind == "none" {
         intent.kind = "scene".to_owned();
     }
-    let act = if ask.voice {
-        intent.act(reading)
+    let act = if intent.kind == "chat" && !ask.voice {
+        Act::Reply
+    } else if ask.voice {
+        intent.act(reading, screen.aloud)
     } else {
         Act::Do
     };
+    let mut plan = None;
+    if act == Act::Do || act == Act::Reply {
+        let agreed = ask.agreed.is_some();
+        let made = agent::respond(&intent, agreed, &ask.text, &screen, async {
+            match planned {
+                Some(planned) => planned.await?,
+                None => agent::plan(&desk.sarvam, &ask.text, &screen, spoken).await,
+            }
+        });
+        let own_way = !intent.controls() && act == Act::Do;
+        if !own_way {
+            plan = Some(made.await?);
+        } else if !agreed {
+            plan = made
+                .await
+                .ok()
+                .filter(|p| p.say.is_none() && !p.steps.is_empty() && !p.only_searches());
+        }
+    }
+    if let Some(plan) = plan {
+        let ms = json!({"understand": understood, "plan": ms(clock) - understood});
+        if let Some(text) = &plan.say {
+            desk.said(text, None);
+        }
+        let act = if plan.say.is_some() {
+            Act::Reply
+        } else {
+            Act::Do
+        };
+        return Ok(Json(json!({
+            "act": act, "intent": intent, "steps": plan.steps, "wrote": plan.wrote, "text": plan.say, "ms": ms,
+        })));
+    }
     if act != Act::Do || !intent.searches() {
         let book = own
             .get(intent.item.wrapping_sub(1))

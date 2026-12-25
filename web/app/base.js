@@ -6,6 +6,7 @@ const keep = (name, value) => { try { localStorage.setItem(name, JSON.stringify(
 
 export const MOST_TABS = 5;
 export const MOST_PAST = 24;
+const MOST_HISTORY = 200;
 export const STILL = matchMedia("(prefers-reduced-motion: reduce)");
 export const narrow = () => innerWidth < 704;
 
@@ -15,6 +16,9 @@ const fresh = {
 };
 export const memory = { ...fresh, ...load("kitabolo", {}) };
 export const mine = load("kitabolo-mine", []);
+export const history = load("kitabolo-history", []);
+export const saveHistory = () => keep("kitabolo-history", history);
+export const log = entry => { history.push(entry); history.splice(0, history.length - MOST_HISTORY); saveHistory(); };
 export const state = { view: "home", labels: {}, languages: [], cards: [], chat: [], request: "", page: null, original: false, asking: null, done: null };
 export const remember = () => { keep("kitabolo", memory); keep("kitabolo-mine", mine); };
 remember();

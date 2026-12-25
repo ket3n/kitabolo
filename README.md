@@ -94,7 +94,7 @@ Set `KITABOLO_CONTACT` to your email or website if you run Kitabolo for others. 
 
 See how long each step took and what it cost with `cargo run --release -- usage`. The notes are kept in `data/usage.jsonl` and never hold what was said or read.
 
-Reading a scanned page costs ₹0.50, once. Adding a scan reads only its first page, or up to three if it starts with blank ones. Pages of typed text cost nothing. A page that is mostly a picture counts as scanned unless it has a full page of text with it. In a typed PDF of more than 1,000 pages, pages that are pictures are left out.
+Reading a scanned page costs ₹0.50, once. Adding a scan reads only its first page, or up to three if it starts with blank ones. Pages of typed text cost nothing. A page with a large picture counts as scanned unless it has a full page of text with it. In a typed PDF of more than 1,000 pages, pages that are pictures are left out.
 
 Set `KITABOLO_DAILY_RUPEES` to stop calling Sarvam once that much is spent in a day. One visitor can use a quarter of it, and listening can use at most 40%. Use at least ₹5, because reading aloud sets ₹1.20 aside for each sentence and must fit in one visitor's quarter. Examples and pages that were already opened keep working. Without it there is no spending limit, only a limit on requests per minute.
 

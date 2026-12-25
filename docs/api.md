@@ -138,7 +138,7 @@ Send this for every page of a scan the reader opens, first with `ahead` 0. It co
 
 In the library, `scan` is `{"read": 7, "failed": 0, "pages": 100, "rupees": 46.5, "reading": false}`, or null for other books. `rupees` is the price of the pages that are left, and `reading` is true while all of them are being read.
 
-When the reader looks for a scene, the reply of `/api/ask` has `unread`: the scans that could be searched only in part, each with `book`, `title` and the same `scan`. Use it to say "I searched 7 of 100 pages. Shall I read the rest for ₹46.50?"
+When the reader looks for a scene, the reply of `/api/ask` has `unread`: the scans that could be searched only in part, each with `book`, `title` and the same `scan`. Use it to say "I searched 7 of 100 pages. Shall I read the rest for ₹46.50?" If `rupees` is 0, the missing pages could not be read, so do not offer it.
 
 ### `POST /api/speak`
 

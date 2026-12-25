@@ -113,12 +113,12 @@ Every reply with steps has `feedback`, so that the reader can see what was done:
 | `POST /api/article` with `site`, `language`, `title` from a piece | the first page of the article |
 | `POST /api/bring` with `id`, `text`, `language`, `plan`, `wanted` | fetches a missing book: `cards` and `exact`. `id` is `missing.add`, `plan` comes from the reply and `wanted` is its `intent.kind`. |
 | `POST /api/answer` with `page`, `text`, `language` | `text`, an answer from the page. Add `sentence` to get the meaning of a word in it. |
-| `GET /api/library`, `POST /api/library?name=file.pdf`, `DELETE /api/library/{id}` | the reader's own books: list, add, remove. Each has `book`, `title`, `author`, `language`, `pages`, `first`, `id` and `scene`, and `scan` for a scanned PDF. Open it at `id`, and remove it with `book`. A file can have 30 MB and a reader 30 books. |
+| `GET /api/library`, `POST /api/library?name=file.pdf`, `DELETE /api/library/{id}` | the reader's own books: list, add, remove. Each has `book`, `title`, `author`, `language`, `pages`, `first`, `id` and `scene`, and `scan` for a scanned PDF. Open it at `id`, and remove it with `book`. A file can have 30 MB, and a reader 30 books and 60 MB in total. |
 | `GET /api/examples`, `GET /api/info`, `GET /api/labels?language=ta-IN` | example scenes, the languages, and all words for buttons in that language |
 
 ### Scanned books
 
-A scanned PDF opens after its first page is read. The other pages are read when the reader gets to them, for ₹0.50 each, and only once. The page numbers are those of the PDF. Only the two `POST` requests below cost money.
+A scanned PDF opens after its first page is read. The other pages are read when the reader gets to them, for ₹0.50 each, and only once. The page numbers are those of the PDF. Adding a scan reads one page, or up to three if it starts with blank ones. After that, pages are read only by the two `POST` requests below.
 
 | `state` | Meaning |
 | --- | --- |
@@ -134,7 +134,7 @@ A scanned PDF opens after its first page is read. The other pages are read when 
 | `POST /api/library/{book}/scan` with `rupees` | Reads all the pages that are left. Send the price the reader said yes to. |
 | `DELETE /api/library/{book}/scan` | Stops that. Pages already read are kept. |
 
-When the reader opens a page, send `ahead` 0 if it is `unread` or `reading`. After about 4 seconds on the page, send it again with `ahead` 2, so that skipping through pages costs little.
+Send this for every page of a scan the reader opens, first with `ahead` 0. It costs nothing for a page that is ready, and it stops the pages ahead of the page they left. After about 4 seconds on the page, send it again with `ahead` 2, so that skipping through pages costs little.
 
 In the library, `scan` is `{"read": 7, "failed": 0, "pages": 100, "rupees": 46.5, "reading": false}`, or null for other books. `rupees` is the price of the pages that are left, and `reading` is true while all of them are being read.
 

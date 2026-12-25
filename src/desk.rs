@@ -4,7 +4,7 @@ use crate::{
     sarvam::Sarvam,
     shelf::{Page, Shelf},
 };
-use anyhow::{Context, Result, anyhow, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use futures::future::try_join_all;
 use include_dir::{Dir, include_dir};
 use serde_json::{Map, Value, json};
@@ -241,25 +241,23 @@ impl Desk {
             .clone();
         let lines = cell
             .get_or_try_init(|| async {
-                let stored = file.file_name().and_then(|n| n.to_str()).unwrap_or_default();
-                if let Some(raw) = shipped(stored) {
-                    return anyhow::Ok(serde_json::from_slice(raw)?);
-                }
-                if let Ok(raw) = tokio::fs::read(&file).await {
-                    return anyhow::Ok(serde_json::from_slice(&raw)?);
+                if let Some(lines) = saved_lines(&file, paras).await {
+                    return anyhow::Ok(lines);
                 }
                 let system = format!(
                     "Translate {about} into natural, flowing {name}, written fully in the {name} script. Keep every detail. Use the right verb gender for each person. The paragraphs are numbered. Return the same numbers, each paragraph on one line. Output only the numbered lines."
                 );
-                let user: String = paras.iter().enumerate().map(|(n, p)| format!("{}. {p}\n", n + 1)).collect();
-                let reply = self.sarvam.chat(&system, &user, 3500).await?;
-                let lines = match numbered(&reply, paras.len()) {
+                let system = &system;
+                let lines = match self.numbered_lines(system, paras).await? {
                     Some(lines) => lines,
                     None => {
-                        let system = &system;
                         try_join_all(paras.iter().map(|p| async move {
-                            let one = self.sarvam.chat(system, &format!("1. {p}"), 3500).await?;
-                            anyhow::Ok(numbered(&one, 1).map_or(one.replace('\n', " "), |mut l| l.remove(0)))
+                            for _ in 0..3 {
+                                if let Some(mut line) = self.numbered_lines(system, &[p]).await? {
+                                    return Ok(line.remove(0));
+                                }
+                            }
+                            bail!("This paragraph could not be translated")
                         }))
                         .await?
                     }
@@ -270,6 +268,16 @@ impl Desk {
             })
             .await?;
         Ok(lines.clone())
+    }
+
+    async fn numbered_lines(&self, system: &str, paras: &[&str]) -> Result<Option<Vec<String>>> {
+        let user: String = paras
+            .iter()
+            .enumerate()
+            .map(|(n, p)| format!("{}. {p}\n", n + 1))
+            .collect();
+        let reply = self.sarvam.chat(system, &user, 3500).await?;
+        Ok(numbered(&reply, paras.len()).filter(|lines| faithful(paras, lines)))
     }
 
     pub async fn translated(&self, page: &Page, part: usize, code: &str) -> Result<Vec<String>> {
@@ -358,6 +366,25 @@ impl Desk {
     }
 }
 
+async fn saved_lines(file: &Path, paras: &[&str]) -> Option<Vec<String>> {
+    let raw = match shipped(file.file_name()?.to_str()?) {
+        Some(raw) => raw.to_vec(),
+        None => tokio::fs::read(file).await.ok()?,
+    };
+    let lines: Vec<String> = serde_json::from_slice(&raw).ok()?;
+    faithful(paras, &lines).then_some(lines)
+}
+
+/// The model sometimes goes on with a story of its own, which shows as a line far longer than the original.
+fn faithful(paras: &[&str], lines: &[String]) -> bool {
+    let size = |text: &str| text.chars().count();
+    paras.len() == lines.len()
+        && paras
+            .iter()
+            .zip(lines)
+            .all(|(p, l)| size(l) <= 2 * size(p) + 40 && 3 * size(l) + 40 >= size(p))
+}
+
 fn numbered(reply: &str, count: usize) -> Option<Vec<String>> {
     let mut out = vec![String::new(); count];
     let mut at: Option<usize> = None;
@@ -370,19 +397,19 @@ fn numbered(reply: &str, count: usize) -> Option<Vec<String>> {
                 .collect::<String>()
                 .parse()
                 .ok()?;
-            ((1..=count).contains(&n) && out[n - 1].is_empty())
-                .then(|| (n - 1, rest.trim().to_owned()))
+            Some((n, rest.trim().to_owned()))
         });
         match (next, at) {
-            (Some((n, rest)), _) => {
-                out[n] = rest;
-                at = Some(n);
+            (Some((n, rest)), _) if (1..=count).contains(&n) && out[n - 1].is_empty() => {
+                out[n - 1] = rest;
+                at = Some(n - 1);
             }
-            (None, Some(n)) => {
+            (Some((n, _)), _) if n == count + 1 => return None,
+            (_, Some(n)) => {
                 out[n].push(' ');
                 out[n].push_str(line);
             }
-            (None, None) => {}
+            (_, None) => {}
         }
     }
     out.iter().all(|l| !l.is_empty()).then_some(out)
@@ -491,6 +518,20 @@ mod tests {
         for size in [0, 10, 28, 43, 44] {
             assert_eq!(word_times("एक दो", &sound(vec![1; size])), [0.0, 0.0]);
         }
+    }
+
+    #[test]
+    fn refuses_what_the_model_adds() {
+        assert_eq!(numbered("1. एक\n2. दो\n3. फिर वह चला गया", 2), None);
+        let page = ["It was on a dreary night of November."];
+        let line = |times: usize| ["नवंबर की एक उदास रात थी। ".repeat(times)];
+        assert!(faithful(&page, &line(1)) && faithful(&page, &line(3)));
+        assert!(!faithful(&page, &line(12)));
+        assert!(!faithful(
+            &["word ".repeat(80).as_str()],
+            &["एक".to_owned()]
+        ));
+        assert!(!faithful(&page, &[]));
     }
 
     #[test]

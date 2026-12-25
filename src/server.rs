@@ -61,17 +61,21 @@ fn require(right: bool, otherwise: &'static str) -> Result<()> {
 impl IntoResponse for Fail {
     fn into_response(self) -> Response {
         eprintln!("{:#}", self.0);
-        let (status, code) = if let Some(stop) = self.0.downcast_ref::<Stop>() {
-            (StatusCode::TOO_MANY_REQUESTS, stop.code())
-        } else if self.0.is::<Busy>() {
-            (StatusCode::SERVICE_UNAVAILABLE, "busy")
-        } else if self.0.is::<Refused>() {
-            (StatusCode::BAD_REQUEST, "trouble")
-        } else {
-            (StatusCode::BAD_GATEWAY, "trouble")
-        };
+        let (status, code) = reason(&self.0);
         let error = json!({"error": self.0.to_string(), "code": code});
         (status, Json(error)).into_response()
+    }
+}
+
+fn reason(error: &anyhow::Error) -> (StatusCode, &'static str) {
+    if let Some(stop) = error.downcast_ref::<Stop>() {
+        (StatusCode::TOO_MANY_REQUESTS, stop.code())
+    } else if error.is::<Busy>() {
+        (StatusCode::SERVICE_UNAVAILABLE, "busy")
+    } else if error.is::<Refused>() {
+        (StatusCode::BAD_REQUEST, "trouble")
+    } else {
+        (StatusCode::BAD_GATEWAY, "trouble")
     }
 }
 
@@ -504,7 +508,7 @@ async fn translate(
             async move {
                 let line = match desk.translated(&page, part, &code).await {
                     Ok(lines) => json!({"part": part, "lines": lines, "ms": ms(clock)}),
-                    Err(e) => json!({"part": part, "error": e.to_string()}),
+                    Err(e) => json!({"part": part, "error": e.to_string(), "code": reason(&e).1}),
                 };
                 Ok::<_, std::convert::Infallible>(format!("{line}\n"))
             }

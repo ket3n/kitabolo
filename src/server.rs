@@ -130,7 +130,15 @@ async fn only_ours(request: Request, next: Next) -> Response {
         let error = "Other websites cannot use Kitabolo.";
         return failure(StatusCode::FORBIDDEN, error, "trouble");
     }
-    next.run(request).await
+    let api = request.uri().path().starts_with("/api/");
+    let reply = next.run(request).await;
+    let kind = reply.headers().get(header::CONTENT_TYPE);
+    let json = kind.is_some_and(|k| k.as_bytes() == b"application/json");
+    if api && reply.status().is_client_error() && !json {
+        let error = "Something in this request is missing or wrong.";
+        return failure(reply.status(), error, "trouble");
+    }
+    reply
 }
 
 /// Notes how long the reader waited for each kind of request.

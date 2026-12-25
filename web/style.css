@@ -188,8 +188,7 @@ body:not([data-ear=on]) .bar .talk::after { content: ""; position: absolute; wid
 .options button { min-height: 2.75rem; font-weight: 600; text-decoration: underline; text-underline-offset: .25em; }
 .options label { display: flex; align-items: center; gap: .6rem; }
 
-dialog { border: 0; padding: 2rem 1.75rem 2rem 3.25rem; width: min(30rem, 100% - 2rem); max-height: 90dvh; background: var(--bahi); color: var(--thread); border-radius: .3rem 1rem 1rem .3rem; }
-dialog::before { content: ""; position: absolute; left: 1.4rem; top: 1.25rem; bottom: 1.25rem; border-left: 3px dashed var(--thread); }
+dialog { border: 0; padding: 2rem 1.75rem 2rem 3.25rem; width: min(30rem, 100% - 2rem); max-height: 90dvh; background: repeating-linear-gradient(var(--thread) 0 9px, transparent 9px 15px) 1.4rem 0 / 3px 100% no-repeat var(--bahi); color: var(--thread); border-radius: .3rem 1rem 1rem .3rem; }
 dialog::backdrop { background: rgb(28 43 79 / .45); }
 dialog h2 { margin: 0 3rem .5rem 0; font-size: 1.75rem; line-height: 1.2; }
 dialog .close { position: absolute; right: .75rem; top: .75rem; width: 2.75rem; height: 2.75rem; font-size: 1.5rem; }
@@ -199,6 +198,10 @@ dialog li button::before { content: "“"; }
 dialog li button::after { content: "”"; }
 dialog li button:disabled { cursor: default; }
 dialog li button:hover:enabled { text-decoration: underline; text-underline-offset: .25em; }
+dialog h3 { margin: 1.5rem 0 .25rem; font-size: 1.2rem; }
+#history li { display: grid; padding: .4rem 0; line-height: 1.4; overflow-wrap: anywhere; }
+#history small { font-size: .95rem; }
+#forget { min-height: 2.75rem; text-decoration: underline; text-underline-offset: .25em; }
 dialog :focus-visible { outline-color: var(--thread); }
 
 @media (max-width: 44rem) {

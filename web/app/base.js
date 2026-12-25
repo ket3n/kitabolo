@@ -19,6 +19,7 @@ export const mine = load("kitabolo-mine", []);
 export const history = load("kitabolo-history", []);
 export const saveHistory = () => keep("kitabolo-history", history);
 export const log = entry => { history.push(entry); history.splice(0, history.length - MOST_HISTORY); saveHistory(); };
+export const clearHistory = () => { history.length = 0; saveHistory(); };
 export const state = { view: "home", labels: {}, languages: [], cards: [], chat: [], request: "", page: null, original: false, asking: null, done: null };
 export const remember = () => { keep("kitabolo", memory); keep("kitabolo-mine", mine); };
 remember();

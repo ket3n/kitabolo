@@ -1,4 +1,4 @@
-import { $, button, get, make, memory, mood, narrow, remember, state, t, tabNow } from "./base.js";
+import { $, button, clearHistory, get, history, make, memory, mood, narrow, remember, state, t, tabNow } from "./base.js";
 import { halt } from "./voice.js";
 import { earState } from "./ear.js";
 import { openTab, settle, showPage } from "./page.js";
@@ -7,6 +7,7 @@ import { notice, quiet, status, view } from "./screen.js";
 import { cancel, typed } from "./ask.js";
 
 const HELP = ["find", "mood", "page", "goto", "read", "pace", "mean", "language", "back", "undo"];
+const MOST_SHOWN = 12;
 let examples = [];
 
 export function offers(list) {
@@ -64,7 +65,20 @@ export async function dress(code) {
 }
 
 const ANYWHERE = ["find", "mood", "language", "back"];
+function showHistory() {
+  const said = history.slice(-MOST_SHOWN).reverse().map(({ when, heard, said, book, page }) => {
+    const row = make("li"), after = said || (book ? `${book}, ${page}` : "");
+    const time = new Date(when).toLocaleTimeString(memory.language, { hour: "numeric", minute: "2-digit" });
+    row.append(make("span", `“${heard}”`), make("small", [after, time].filter(Boolean).join(", ")));
+    return row;
+  });
+  $("before").hidden = !said.length;
+  $("history").replaceChildren(...said);
+}
+export function forget() { clearHistory(); showHistory(); }
+
 export function showHelp() {
+  showHistory();
   [...$("phrases").querySelectorAll("button")].forEach((phrase, n) => { phrase.disabled = state.view !== "work" && !ANYWHERE.includes(HELP[n]); });
   $("help").showModal();
 }

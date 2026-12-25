@@ -6,7 +6,7 @@ import { finish, listen, question, speed } from "./reading.js";
 import { bring, openPast, showLibrary } from "./library.js";
 import { quiet, status } from "./screen.js";
 import { cancel, change, heard, trouble, typed } from "./ask.js";
-import { dress, home, letters, look, original, showEar, showHelp, start } from "./home.js";
+import { dress, forget, home, letters, look, original, showEar, showHelp, start } from "./home.js";
 
 const byHand = way => { cancel(); halt(); quiet(); turnBy(way); };
 
@@ -27,6 +27,7 @@ $("speed").oninput = () => speed(+$("speed").value);
 $("volume").oninput = () => { memory.volume = +$("volume").value; loudness(); look(); };
 $("lights").onchange = () => { memory.lights = $("lights").checked; look(); };
 $("night").onchange = () => { memory.night = $("night").checked; look(); };
+$("forget").onclick = forget;
 $("hush").onclick = () => { halt(); quiet(); };
 $("ask").onclick = $("ask2").onclick = showHelp;
 $("help").querySelector(".close").onclick = () => $("help").close();

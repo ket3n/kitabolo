@@ -2,7 +2,7 @@ import { $, call, level, memory, mood, remember, state, t } from "./base.js";
 import { notice } from "./screen.js";
 import { lower, playing, voice } from "./voice.js";
 
-const QUIET = 850, LONGEST = 24000, SHORTEST = 200, SHORT = 3000, FAINT = .3, RUMBLE = 110, JOIN = 2600, PATIENCE = 12;
+const QUIET = 850, LONGEST = 24000, SHORTEST = 200, SHORT = 3000, FAINT = .3, RUMBLE = 110, JOIN = 2600, PATIENCE = 12, SAME = .4;
 const ear = { floor: .004, before: [], sound: [], loud: 0, voiced: 0, quiet: 0, talking: false, ignored: 0, ended: 0, waiting: [] };
 let onheard = () => {}, onchange = () => {};
 
@@ -142,10 +142,18 @@ async function write(chunks, rate) {
 }
 
 const words = text => text.toLowerCase().match(/[\p{L}\p{M}]+/gu) || [];
+const pairs = said => said.slice(1).map((word, i) => `${said[i]} ${word}`);
+
+/// Compares neighbouring words, because common words alone also make up requests such as "no, not this one".
+function repeats(said, source) {
+  const known = new Set(pairs(words(source))), all = pairs(said);
+  return all.filter(pair => known.has(pair)).length >= all.length * SAME;
+}
+
 function echo(text, over) {
-  const said = words(text), share = set => said.filter(word => set.has(word)).length / said.length;
-  if (over && said.length > 1 && share(new Set(words(voice.saying))) > .75) return true;
-  return document.body.dataset.view === "work" && said.length > 3 && share(new Set(words($("text").textContent))) > .75;
+  const said = words(text);
+  if (over && said.length > 1 && repeats(said, voice.saying)) return true;
+  return document.body.dataset.view === "work" && said.length > 3 && repeats(said, $("text").textContent);
 }
 
 const power = sound => sound.reduce((sum, v) => sum + v * v, 0);

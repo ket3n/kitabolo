@@ -13,3 +13,4 @@ pub mod sarvam;
 pub mod server;
 pub mod setup;
 pub mod shelf;
+pub mod sources;

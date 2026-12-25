@@ -4,6 +4,7 @@ use crate::{
     index,
     library::{Library, front_matter, is_heading, opening, split_pages},
     setup::MIRROR,
+    sources::Article,
 };
 use anyhow::{Context, Result, ensure};
 use rustc_hash::FxHashMap;
@@ -25,6 +26,9 @@ const MOST_OWN: usize = 30;
 const MOST_OWN_BYTES: u64 = 60 << 20;
 const MOST_BYTES: u64 = 2 << 30;
 const MOST_ADDED: usize = 40;
+/// Articles share the numbers of fetched books, above every Gutenberg number.
+const ARTICLES: u32 = 150_000;
+const MOST_ARTICLES: usize = 20_000;
 const IN_COPYRIGHT: &str = "This book may still be under copyright, so it cannot be added";
 
 #[derive(Debug, PartialEq)]
@@ -49,7 +53,10 @@ impl std::fmt::Display for No {
 impl std::error::Error for No {}
 
 struct Added {
-    entry: Entry,
+    title: String,
+    author: String,
+    language: String,
+    url: Option<String>,
     pages: Vec<String>,
 }
 
@@ -78,6 +85,7 @@ pub struct Shelf {
     pub library: Library,
     pub catalogue: Catalogue,
     added: Mutex<HashMap<u32, Arc<Added>>>,
+    articles: Mutex<HashMap<String, u32>>,
     mine: Mutex<BTreeMap<u32, Arc<Mine>>>,
     folder: PathBuf,
     own: PathBuf,
@@ -92,6 +100,7 @@ pub struct Page {
     pub first: u32,
     pub of: u32,
     pub language: String,
+    pub url: Option<String>,
 }
 
 #[derive(Clone)]
@@ -194,10 +203,25 @@ impl Shelf {
                 }
             }
         }
+        let mut articles = HashMap::new();
+        for file in std::fs::read_dir(&folder)? {
+            let path = file?.path();
+            let id = path
+                .extension()
+                .is_some_and(|e| e == "json")
+                .then(|| path.file_stem()?.to_str()?.parse::<u32>().ok())
+                .flatten();
+            if let Some(id) = id
+                && let Ok(article) = serde_json::from_slice::<Article>(&std::fs::read(&path)?)
+            {
+                articles.insert(article.url, id);
+            }
+        }
         Ok(Self {
             library: Library::open(dir)?,
             catalogue: Catalogue::open(&dir.join("pg_catalog.csv"))?,
             added: Mutex::default(),
+            articles: Mutex::new(articles),
             mine: Mutex::new(mine),
             folder,
             own,
@@ -218,6 +242,7 @@ impl Shelf {
                 first: book.first,
                 of: book.pages,
                 language: "en-IN".to_owned(),
+                url: None,
             });
         }
         if id >= MINE {
@@ -231,6 +256,7 @@ impl Shelf {
                 first: MINE + book * ROOM,
                 of: own.ends.len() as u32,
                 language: own.language.clone(),
+                url: None,
             });
         }
         let (book, n) = ((id - ADDED) / ROOM, (id - ADDED) % ROOM);
@@ -238,11 +264,12 @@ impl Shelf {
         Some(Page {
             id,
             text: added.pages.get(n as usize)?.clone(),
-            title: added.entry.title.clone(),
-            author: added.entry.author.clone(),
+            title: added.title.clone(),
+            author: added.author.clone(),
             first: ADDED + book * ROOM,
             of: added.pages.len() as u32,
-            language: "en-IN".to_owned(),
+            language: added.language.clone(),
+            url: added.url.clone(),
         })
     }
 
@@ -262,13 +289,30 @@ impl Shelf {
         if let Some(book) = self.added.lock().unwrap().get(&id) {
             return Some(book.clone());
         }
-        let raw = std::fs::read_to_string(self.folder.join(format!("{id}.txt"))).ok()?;
-        let mut pages = split_pages(readable(&raw), 450);
-        pages.truncate(ROOM as usize);
-        let book = Arc::new(Added {
-            entry: self.catalogue.get(id)?.clone(),
-            pages,
-        });
+        let mut book = if id >= ARTICLES {
+            let raw = std::fs::read(self.folder.join(format!("{id}.json"))).ok()?;
+            let article: Article = serde_json::from_slice(&raw).ok()?;
+            Added {
+                pages: split_pages(&article.text, 450),
+                title: article.title,
+                author: article.from,
+                language: article.language,
+                url: Some(article.url),
+            }
+        } else {
+            let raw = std::fs::read_to_string(self.folder.join(format!("{id}.txt"))).ok()?;
+            let entry = self.catalogue.get(id)?;
+            Added {
+                pages: split_pages(readable(&raw), 450),
+                title: entry.title.clone(),
+                author: entry.author.clone(),
+                language: "en-IN".to_owned(),
+                url: None,
+            }
+        };
+        book.pages.retain(|p| p.chars().any(index::letter));
+        book.pages.truncate(ROOM as usize);
+        let book = Arc::new(book);
         let mut added = self.added.lock().unwrap();
         if added.len() >= MOST_ADDED {
             added.clear();
@@ -279,7 +323,7 @@ impl Shelf {
 
     pub fn own_books(&self, reader: &str) -> Vec<(u32, Found, Arc<Mine>)> {
         let found = |id: u32, m: &Arc<Mine>| {
-            let first = MINE + id * ROOM;
+            let first = Self::first_of_own(id);
             (
                 id,
                 Found {
@@ -332,7 +376,12 @@ impl Shelf {
             all.values().map(|m| m.size()).sum::<u64>() + own.size() <= MOST_BYTES,
             No::Room
         );
-        let id = all.keys().next_back().map_or(1, |last| last + 1);
+        // A number is never used twice, so nothing kept about a removed book can reach a new one.
+        let counter = self.own.join("last");
+        let last = std::fs::read_to_string(&counter).ok();
+        let last = last.and_then(|n| n.trim().parse().ok()).unwrap_or(0);
+        let id = all.keys().next_back().map_or(0, |&id| id).max(last) + 1;
+        std::fs::write(&counter, id.to_string())?;
         std::fs::write(self.own_file(id), text)?;
         std::fs::write(
             self.own.join(format!("{id}.json")),
@@ -352,6 +401,10 @@ impl Shelf {
 
     pub fn is_own(id: u32) -> bool {
         id >= MINE
+    }
+
+    pub fn first_of_own(book: u32) -> u32 {
+        MINE + book * ROOM
     }
 
     pub fn own_book(page: u32) -> Option<u32> {
@@ -392,9 +445,30 @@ impl Shelf {
             .context("The book could not be opened")?;
         let first = ADDED + id * ROOM;
         Ok(Found {
-            title: book.entry.title.clone(),
+            title: book.title.clone(),
             range: first..first + book.pages.len() as u32,
         })
+    }
+
+    pub fn article(&self, url: &str) -> Option<u32> {
+        let id = *self.articles.lock().unwrap().get(url)?;
+        Some(ADDED + id * ROOM)
+    }
+
+    /// Keeps an article and returns its first page.
+    pub fn keep_article(&self, article: &Article) -> Result<u32> {
+        let mut all = self.articles.lock().unwrap();
+        if let Some(id) = all.get(&article.url) {
+            return Ok(ADDED + id * ROOM);
+        }
+        ensure!(all.len() < MOST_ARTICLES, No::Room);
+        let id = all.values().max().map_or(ARTICLES, |last| last + 1);
+        std::fs::write(
+            self.folder.join(format!("{id}.json")),
+            serde_json::to_vec(article)?,
+        )?;
+        all.insert(article.url.clone(), id);
+        Ok(ADDED + id * ROOM)
     }
 
     pub fn book(&self, reader: &str, title: &str, author: &str) -> Option<Found> {
@@ -527,6 +601,9 @@ mod tests {
         shelf.remove("asha", id).unwrap();
         assert!(shelf.page_for("asha", page).is_none());
         assert_eq!(empty_shelf(dir.path()).own_books("ravi").len(), 1);
+        let theirs = shelf.own_books("ravi")[0].0;
+        shelf.remove("ravi", theirs).unwrap();
+        assert!(empty_shelf(dir.path()).keep("ravi", diary()).unwrap() > theirs);
     }
 
     #[test]

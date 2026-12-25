@@ -54,7 +54,7 @@ fn plain_text(bytes: &[u8]) -> Result<String> {
     })
 }
 
-fn html_text(html: &str) -> String {
+pub fn html_text(html: &str) -> String {
     let mut out = String::new();
     let mut rest = html;
     while let Some(at) = rest.find('<') {

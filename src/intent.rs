@@ -1,4 +1,4 @@
-use crate::{sarvam::Sarvam, server::LANGUAGES};
+use crate::{desk::LANGUAGES, sarvam::Sarvam};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -275,7 +275,7 @@ fn questions(screen: &Screen) -> Value {
 }
 
 fn numbers_in(text: &str) -> Vec<u32> {
-    let plain: String = text.chars().map(crate::server::ascii_digit).collect();
+    let plain: String = text.chars().map(crate::desk::ascii_digit).collect();
     plain
         .split(|c: char| !c.is_ascii_digit())
         .filter_map(|n| n.parse().ok())

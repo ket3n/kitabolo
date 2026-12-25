@@ -19,6 +19,7 @@ use std::{
 const ADDED: u32 = 1 << 30;
 const MINE: u32 = 1 << 31;
 const ROOM: u32 = 4096;
+const MOST_OWN: usize = 30;
 const IN_COPYRIGHT: &str = "This book may still be under copyright, so it cannot be added";
 
 struct Added {
@@ -28,6 +29,8 @@ struct Added {
 
 #[derive(Serialize, Deserialize)]
 pub struct Mine {
+    #[serde(default)]
+    pub owner: String,
     pub title: String,
     pub author: String,
     pub language: String,
@@ -223,7 +226,7 @@ impl Shelf {
         Some(book)
     }
 
-    pub fn own_books(&self) -> Vec<(u32, Found, Arc<Mine>)> {
+    pub fn own_books(&self, reader: &str) -> Vec<(u32, Found, Arc<Mine>)> {
         let found = |id: u32, m: &Arc<Mine>| {
             let first = MINE + id * ROOM;
             (
@@ -239,16 +242,18 @@ impl Shelf {
             .lock()
             .unwrap()
             .iter()
+            .filter(|(_, m)| m.owner == reader)
             .map(|(&id, m)| found(id, m))
             .collect()
     }
 
-    pub fn keep(&self, book: Imported, language: &str) -> Result<u32> {
+    pub fn keep(&self, reader: &str, book: Imported, language: &str) -> Result<u32> {
         let mut pages = split_pages(&book.text, 450);
         ensure!(pages.len() <= ROOM as usize, "This book is too long");
         pages.retain(|p| p.chars().any(index::letter));
         ensure!(!pages.is_empty(), "No readable text was found");
         let own = Mine {
+            owner: reader.to_owned(),
             title: book.title,
             author: book.author,
             language: language.to_owned(),
@@ -257,10 +262,14 @@ impl Shelf {
         let mut all = self.mine.lock().unwrap();
         if let Some((&id, _)) = all
             .iter()
-            .find(|(_, m)| m.title == own.title && m.pages == own.pages)
+            .find(|(_, m)| m.owner == own.owner && m.title == own.title && m.pages == own.pages)
         {
             return Ok(id);
         }
+        ensure!(
+            all.values().filter(|m| m.owner == own.owner).count() < MOST_OWN,
+            "Your library is full. Remove a book first."
+        );
         let id = all.keys().next_back().map_or(1, |last| last + 1);
         std::fs::write(
             self.own.join(format!("{id}.json")),
@@ -270,17 +279,33 @@ impl Shelf {
         Ok(id)
     }
 
-    pub fn remove(&self, id: u32) -> Result<()> {
-        self.mine
-            .lock()
-            .unwrap()
-            .remove(&id)
-            .context("This book is not in your library")?;
+    pub fn remove(&self, reader: &str, id: u32) -> Result<()> {
+        let mut all = self.mine.lock().unwrap();
+        ensure!(
+            all.get(&id).is_some_and(|m| m.owner == reader),
+            "This book is not in your library"
+        );
+        all.remove(&id);
         Ok(std::fs::remove_file(self.own.join(format!("{id}.json")))?)
     }
 
     pub fn is_own(id: u32) -> bool {
         id >= MINE
+    }
+
+    pub fn own_book(page: u32) -> Option<u32> {
+        page.checked_sub(MINE).map(|n| n / ROOM)
+    }
+
+    pub fn page_for(&self, reader: &str, id: u32) -> Option<Page> {
+        if let Some(book) = Self::own_book(id) {
+            self.mine
+                .lock()
+                .unwrap()
+                .get(&book)
+                .filter(|m| m.owner == reader)?;
+        }
+        self.page(id)
     }
 
     pub async fn add(&self, id: u32) -> Result<Found> {
@@ -311,10 +336,10 @@ impl Shelf {
         })
     }
 
-    pub fn book(&self, title: &str, author: &str) -> Option<Found> {
+    pub fn book(&self, reader: &str, title: &str, author: &str) -> Option<Found> {
         let asked = title_words(title);
         let own = self
-            .own_books()
+            .own_books(reader)
             .into_iter()
             .find(|(_, _, m)| likeness(&asked, author, &title_words(&m.title), &m.author) >= 0.75);
         if let Some((_, found, _)) = own {
@@ -384,6 +409,41 @@ impl Shelf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn empty_shelf(dir: &Path) -> Shelf {
+        let row = "Text#,Type,Issued,Title,Language,Authors,Subjects\n1,Text,,Sea,en,\"Writer, Old, 1800-1870\",\n";
+        std::fs::write(dir.join("pg_catalog.csv"), row).unwrap();
+        let book = serde_json::json!({"id": 1, "title": "Sea", "author": "W", "words": 450, "text": "The sea was calm that day. ".repeat(100)});
+        std::fs::write(dir.join("books.jsonl"), book.to_string()).unwrap();
+        crate::library::build(&[&dir.join("books.jsonl")], dir).unwrap();
+        Shelf::open(dir).unwrap()
+    }
+
+    #[test]
+    fn own_books_are_seen_only_by_their_owner() {
+        let dir = tempfile::tempdir().unwrap();
+        let shelf = empty_shelf(dir.path());
+        let diary = || Imported {
+            title: "Blue lamp".into(),
+            author: "Me".into(),
+            text: "The blue lamp was lit. ".repeat(40),
+        };
+        let id = shelf.keep("asha", diary(), "en-IN").unwrap();
+        let page = shelf.own_books("asha")[0].1.range.start;
+        assert_eq!(Shelf::own_book(page), Some(id));
+        assert!(shelf.page_for("asha", page).is_some() && shelf.page_for("ravi", page).is_none());
+        assert!(
+            shelf.own_books("ravi").is_empty() && shelf.book("ravi", "Blue lamp", "").is_none()
+        );
+        assert!(
+            shelf.book("asha", "Blue lamp", "").is_some() && shelf.page_for("ravi", 0).is_some()
+        );
+        assert!(shelf.remove("ravi", id).is_err());
+        assert_ne!(shelf.keep("ravi", diary(), "en-IN").unwrap(), id);
+        shelf.remove("asha", id).unwrap();
+        assert!(shelf.page_for("asha", page).is_none());
+        assert_eq!(empty_shelf(dir.path()).own_books("ravi").len(), 1);
+    }
 
     #[test]
     fn adds_only_books_that_are_free() {

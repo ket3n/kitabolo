@@ -1,7 +1,7 @@
 use crate::{
+    desk::language_name,
     index,
     sarvam::Sarvam,
-    server::language_name,
     shelf::{Found, Shelf},
 };
 use anyhow::Result;
@@ -195,6 +195,7 @@ pub struct Finder<'a> {
     pub sarvam: &'a Sarvam,
     pub shelf: &'a Shelf,
     pub language: &'a str,
+    pub reader: &'a str,
 }
 
 impl Finder<'_> {
@@ -266,7 +267,7 @@ impl Finder<'_> {
     }
 
     pub async fn native(&self, scene: &str) -> String {
-        let own = self.shelf.own_books();
+        let own = self.shelf.own_books(self.reader);
         let mut names: Vec<&str> = own
             .iter()
             .map(|o| o.2.language.as_str())
@@ -382,7 +383,7 @@ impl Finder<'_> {
         let mut here: Vec<Found> = Vec::new();
         let (mut missing, mut spare) = (None, None);
         for (n, (title, author)) in plan.books.iter().enumerate() {
-            match self.shelf.book(title, author) {
+            match self.shelf.book(self.reader, title, author) {
                 Some(b) if !here.iter().any(|h| h.range == b.range) => here.push(b),
                 Some(_) => {}
                 None if n == 0 => missing = Some((title, author)),
@@ -409,7 +410,7 @@ impl Finder<'_> {
     }
 
     pub async fn scene(&self, request: &str, plan: &Plan) -> Result<Answer> {
-        let own = self.shelf.own_books();
+        let own = self.shelf.own_books(self.reader);
         let query = format!("{} {}", plan.words, plan.scene);
         let mut ids: Vec<u32> = own
             .iter()
@@ -419,7 +420,7 @@ impl Finder<'_> {
         let mut named = None;
         let mut books: Vec<Found> = Vec::new();
         for (n, (title, author)) in plan.books.iter().enumerate() {
-            if let Some(book) = self.shelf.book(title, author) {
+            if let Some(book) = self.shelf.book(self.reader, title, author) {
                 ids.extend(self.shelf.search(
                     &query,
                     if n == 0 { 9 } else { 5 },
@@ -451,7 +452,7 @@ impl Finder<'_> {
         let absent = plan
             .books
             .first()
-            .filter(|(t, a)| !from_named && self.shelf.book(t, a).is_none());
+            .filter(|(t, a)| !from_named && self.shelf.book(self.reader, t, a).is_none());
         if let Some((title, author)) = absent {
             let missing = self.missing(title, author);
             if !missing["add"].is_null() || self.confirmed(&plan.scene, title, author).await {
@@ -491,7 +492,7 @@ impl Finder<'_> {
         let Some((title, author)) = self.web(plan).await else {
             return Ok(nothing);
         };
-        if let Some(book) = self.shelf.book(&title, &author) {
+        if let Some(book) = self.shelf.book(self.reader, &title, &author) {
             return Ok(Answer {
                 picks: self.inside(request, plan, &book).await?,
                 ..nothing

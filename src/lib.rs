@@ -1,6 +1,7 @@
 #[cfg(target_os = "linux")]
 pub mod bench;
 pub mod catalogue;
+pub mod desk;
 pub mod finder;
 pub mod import;
 pub mod index;

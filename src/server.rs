@@ -1,119 +1,26 @@
 use crate::{
-    finder::{Finder, Pick, Plan, books_for, english, recall},
+    desk::{App, Desk, LANGUAGES, groups, language, language_name, page_json, word_times},
+    finder::{Plan, books_for, english, recall},
     import,
     intent::{Act, Intent, Screen, understand},
-    sarvam::Sarvam,
-    shelf::{Page, Shelf},
 };
 use anyhow::{Context, Result, anyhow, ensure};
 use axum::{
     Json, Router,
     body::{Body, Bytes},
-    extract::{DefaultBodyLimit, Path as Param, Query, State},
-    http::{HeaderMap, StatusCode, header},
+    extract::{DefaultBodyLimit, FromRequestParts, Path as Param, Query},
+    http::{HeaderMap, StatusCode, header, request::Parts},
     response::{Html, IntoResponse, Response},
     routing::{delete, get, post},
 };
 use base64::{Engine, prelude::BASE64_STANDARD};
-use futures::{StreamExt, future::try_join_all, stream::FuturesUnordered};
+use futures::{StreamExt, stream::FuturesUnordered};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{
-    collections::HashMap,
-    hash::{DefaultHasher, Hash, Hasher},
-    path::{Path, PathBuf},
-    sync::{Arc, Mutex},
-    time::Instant,
-};
-use tokio::sync::{OnceCell, Semaphore};
-
-pub const LANGUAGES: &[(&str, &str, &str)] = &[
-    ("hi-IN", "Hindi", "shilpa_hi_narration"),
-    ("mr-IN", "Marathi", "rupali_mr_stories"),
-    ("ta-IN", "Tamil", "gokul_ta_narration"),
-    ("bn-IN", "Bengali", "roopa_bn_conversational"),
-    ("te-IN", "Telugu", "kavitha_te_narration"),
-    ("kn-IN", "Kannada", "suchitra_kn_narration"),
-    ("gu-IN", "Gujarati", "pooja_gu_conversational"),
-    ("pa-IN", "Punjabi", "harpreet_pa_narration"),
-    ("en-IN", "English", "chandrika_en_stories"),
-];
-
-const LABELS: &[(&str, &str)] = &[
-    ("greet", "What do you want to read?"),
-    ("hint", "Tell me a scene, a book, or how you feel"),
-    ("think", "I am looking for your page."),
-    ("found", "I found these for you. Which one shall I open?"),
-    (
-        "near",
-        "I could not find the exact page, but this is the book.",
-    ),
-    (
-        "none",
-        "I could not find this scene. Tell me who is in it and what happens.",
-    ),
-    (
-        "getting",
-        "This book is not on my shelf. I am bringing it now.",
-    ),
-    (
-        "elsewhere",
-        "This book is not on my shelf. You can find it here.",
-    ),
-    ("open", "Read this"),
-    ("listen", "Read to me"),
-    ("pause", "Stop"),
-    ("more", "Continue reading to me"),
-    ("next", "Next page"),
-    ("back", "Previous page"),
-    ("done", "I finished this scene"),
-    ("mine", "My book"),
-    ("resume", "Continue where you stopped"),
-    ("other", "None of these"),
-    (
-        "first",
-        "A cat that slowly disappears until only its smile is left",
-    ),
-    (
-        "second",
-        "A girl follows a rabbit and falls down a deep hole",
-    ),
-    ("third", "I don't know what to read, help me choose"),
-    ("ask", "Ask, or say what to open next"),
-    ("goal", "Today's scene is done"),
-    ("togo", "Finish one scene today"),
-    ("library", "My library"),
-    (
-        "bare",
-        "Bring your own books and read them here in your language.",
-    ),
-    ("upload", "Add a book"),
-    ("kinds", "EPUB, PDF or text file, up to 30 MB"),
-    ("adding", "Adding your book"),
-    ("remove", "Remove"),
-    ("sure", "Tap again to remove"),
-    ("hearing", "I am listening. Just speak."),
-    ("muted", "Microphone is off"),
-    ("wake", "Tap anywhere once, then just speak."),
-    (
-        "empty",
-        "The scenes you finish are kept here, in your own words.",
-    ),
-];
+use std::{convert::Infallible, path::Path, sync::Arc, time::Instant};
 
 const LONGEST_SAID: usize = 600;
-
-type Shared<T> = Mutex<HashMap<u64, Arc<OnceCell<T>>>>;
-
-struct App {
-    shelf: Shelf,
-    sarvam: Sarvam,
-    saved: PathBuf,
-    texts: Shared<Vec<String>>,
-    imports: Semaphore,
-}
-
-type AppState = State<Arc<App>>;
+const GUEST: &str = "guest";
 
 struct Fail(anyhow::Error);
 
@@ -134,226 +41,29 @@ impl IntoResponse for Fail {
     }
 }
 
-fn key(parts: impl Hash) -> u64 {
-    let mut h = DefaultHasher::new();
-    parts.hash(&mut h);
-    h.finish()
+fn reader_of(headers: &HeaderMap) -> &str {
+    headers
+        .get("x-reader")
+        .and_then(|v| v.to_str().ok())
+        .filter(|id| (16..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric()))
+        .unwrap_or(GUEST)
 }
 
-fn language(code: &str) -> Result<&'static (&'static str, &'static str, &'static str)> {
-    LANGUAGES
-        .iter()
-        .find(|l| l.0 == code)
-        .ok_or_else(|| anyhow!("Unknown language"))
-}
+impl FromRequestParts<Arc<App>> for Desk {
+    type Rejection = Infallible;
 
-pub fn language_name(code: &str) -> Option<&'static str> {
-    LANGUAGES.iter().find(|l| l.0 == code).map(|l| l.1)
+    async fn from_request_parts(parts: &mut Parts, app: &Arc<App>) -> Result<Self, Infallible> {
+        Ok(app.desk(reader_of(&parts.headers)))
+    }
 }
 
 fn ms(from: Instant) -> f64 {
     (from.elapsed().as_secs_f64() * 1e4).round() / 10.0
 }
 
-fn groups(text: &str) -> Vec<Vec<&str>> {
-    let mut out: Vec<Vec<&str>> = Vec::new();
-    let mut size = 0;
-    for para in text.lines() {
-        let limit = if out.len() <= 1 { 450 } else { 1100 };
-        if out.is_empty() || size + para.len() > limit {
-            out.push(Vec::new());
-            size = 0;
-        }
-        size += para.len();
-        out.last_mut().unwrap().push(para);
-    }
-    out
-}
-
-impl App {
-    async fn in_language(
-        &self,
-        paras: &[&str],
-        about: &str,
-        from: &str,
-        code: &str,
-    ) -> Result<Vec<String>> {
-        let (_, name, _) = *language(code)?;
-        if code == from {
-            return Ok(paras.iter().map(|p| p.to_string()).collect());
-        }
-        let id = key(("text-2", paras, about, code));
-        let cell = self.texts.lock().unwrap().entry(id).or_default().clone();
-        let lines = cell
-            .get_or_try_init(|| async {
-                let file = self.saved.join(format!("{id:016x}.json"));
-                if let Ok(raw) = tokio::fs::read(&file).await {
-                    return anyhow::Ok(serde_json::from_slice(&raw)?);
-                }
-                let system = format!(
-                    "Translate {about} into natural, flowing {name}, written fully in the {name} script. Keep every detail. Use the right verb gender for each person. The paragraphs are numbered. Return the same numbers, each paragraph on one line. Output only the numbered lines."
-                );
-                let user: String = paras.iter().enumerate().map(|(n, p)| format!("{}. {p}\n", n + 1)).collect();
-                let reply = self.sarvam.chat(&system, &user, 3500).await?;
-                let lines = match numbered(&reply, paras.len()) {
-                    Some(lines) => lines,
-                    None => {
-                        let system = &system;
-                        try_join_all(paras.iter().map(|p| async move {
-                            let one = self.sarvam.chat(system, &format!("1. {p}"), 3500).await?;
-                            anyhow::Ok(numbered(&one, 1).map_or(one.replace('\n', " "), |mut l| l.remove(0)))
-                        }))
-                        .await?
-                    }
-                };
-                tokio::fs::write(&file, serde_json::to_vec(&lines)?).await?;
-                anyhow::Ok(lines)
-            })
-            .await?;
-        Ok(lines.clone())
-    }
-
-    async fn translated(&self, page: &Page, part: usize, code: &str) -> Result<Vec<String>> {
-        let groups = groups(&page.text);
-        let paras = groups.get(part).context("No such part")?;
-        self.in_language(
-            paras,
-            &format!("this part of the book \"{}\"", page.title),
-            &page.language,
-            code,
-        )
-        .await
-    }
-
-    async fn voice(&self, text: &str, code: &str) -> Result<Vec<u8>> {
-        let (_, _, speaker) = *language(code)?;
-        let file = self
-            .saved
-            .join(format!("{:016x}.wav", key(("voice-1", text, speaker))));
-        if let Ok(raw) = tokio::fs::read(&file).await {
-            return Ok(raw);
-        }
-        let audio = self.sarvam.speak(text, code, speaker).await?;
-        ensure!(audio.len() > 44, "The voice did not arrive. Try again.");
-        tokio::fs::write(&file, &audio).await?;
-        Ok(audio)
-    }
-
-    fn card(&self, pick: &Pick) -> Option<Value> {
-        let page = self.shelf.page(pick.id)?;
-        let mut card = page_json(&page);
-        let mut before = 0;
-        let part = groups(&page.text).iter().position(|g| {
-            before += g.len();
-            before > pick.scene
-        });
-        card["scene"] = pick.scene.into();
-        card["part"] = part.unwrap_or(0).into();
-        card["why"] = pick.why.as_str().into();
-        Some(card)
-    }
-
-    fn finder<'a>(&'a self, code: &str) -> Result<Finder<'a>> {
-        Ok(Finder {
-            sarvam: &self.sarvam,
-            shelf: &self.shelf,
-            language: language(code)?.1,
-        })
-    }
-}
-
-fn numbered(reply: &str, count: usize) -> Option<Vec<String>> {
-    let mut out = vec![String::new(); count];
-    let mut at: Option<usize> = None;
-    for line in reply.lines().map(str::trim).filter(|l| !l.is_empty()) {
-        let next = line.split_once(['.', ')']).and_then(|(number, rest)| {
-            let n: usize = number
-                .trim()
-                .chars()
-                .map(ascii_digit)
-                .collect::<String>()
-                .parse()
-                .ok()?;
-            ((1..=count).contains(&n) && out[n - 1].is_empty())
-                .then(|| (n - 1, rest.trim().to_owned()))
-        });
-        match (next, at) {
-            (Some((n, rest)), _) => {
-                out[n] = rest;
-                at = Some(n);
-            }
-            (None, Some(n)) => {
-                out[n].push(' ');
-                out[n].push_str(line);
-            }
-            (None, None) => {}
-        }
-    }
-    out.iter().all(|l| !l.is_empty()).then_some(out)
-}
-
-pub fn ascii_digit(c: char) -> char {
-    const ZEROS: &[u32] = &[
-        0x966, 0x9E6, 0xA66, 0xAE6, 0xB66, 0xBE6, 0xC66, 0xCE6, 0xD66,
-    ];
-    ZEROS
-        .iter()
-        .find_map(|zero| char::from_digit((c as u32).checked_sub(*zero)?, 10))
-        .unwrap_or(c)
-}
-
-fn spoken_part(wav: &[u8]) -> (f32, f32) {
-    let rate = wav
-        .get(24..28)
-        .map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap())) as f32;
-    if rate == 0.0 {
-        return (0.0, 0.0);
-    }
-    let loud = |b: &[u8; 2]| i16::from_le_bytes(*b).unsigned_abs() > 500;
-    let samples = || wav.get(44..).unwrap_or_default().as_chunks::<2>().0.iter();
-    let first = samples().position(loud).unwrap_or(0) as f32;
-    let last = samples().rposition(loud).unwrap_or(0) as f32;
-    (first / rate, last / rate)
-}
-
-fn word_times(text: &str, wav: &[u8]) -> Vec<f32> {
-    let (start, end) = spoken_part(wav);
-    let weights: Vec<f32> = text
-        .split_whitespace()
-        .map(|w| {
-            let letters = w.chars().filter(|c| c.is_alphanumeric()).count() as f32;
-            let pause = if w.ends_with(['।', '.', '?', '!', '…']) {
-                4.0
-            } else if w.ends_with([',', ';', ':', '-', '—']) {
-                2.0
-            } else {
-                0.0
-            };
-            letters + 1.0 + pause
-        })
-        .collect();
-    let total: f32 = weights.iter().sum::<f32>().max(1.0);
-    let mut at = 0.0;
-    weights
-        .iter()
-        .map(|w| {
-            let time = start + (end - start) * at / total;
-            at += w;
-            time
-        })
-        .collect()
-}
-
-fn page_json(page: &Page) -> Value {
-    json!({
-        "id": page.id, "title": page.title, "author": page.author,
-        "number": page.id - page.first + 1, "of": page.of, "parts": groups(&page.text), "language": page.language,
-    })
-}
-
-async fn info(State(app): AppState) -> Json<Value> {
+async fn info(desk: Desk) -> Json<Value> {
     let languages: Vec<_> = LANGUAGES.iter().map(|l| [l.0, l.1]).collect();
-    let library = &app.shelf.library;
+    let library = &desk.app.shelf.library;
     Json(
         json!({"books": library.books.len(), "pages": library.page_count(), "languages": languages}),
     )
@@ -364,36 +74,21 @@ struct In {
     language: String,
 }
 
-async fn labels(State(app): AppState, Query(q): Query<In>) -> Result<Json<Value>, Fail> {
-    let english: Vec<&str> = LABELS.iter().map(|l| l.1).collect();
-    let about = "these short phrases, said by a friendly librarian in a reading app or written on its buttons,";
-    let lines = app
-        .in_language(&english, about, "en-IN", &q.language)
-        .await?;
-    Ok(Json(
-        LABELS
-            .iter()
-            .zip(lines)
-            .map(|(l, line)| {
-                let line = if l.1.ends_with('.') {
-                    &line
-                } else {
-                    line.trim_end_matches(['.', '।', ' '])
-                };
-                (l.0.to_owned(), Value::from(line))
-            })
-            .collect::<serde_json::Map<_, _>>()
-            .into(),
-    ))
+async fn labels(desk: Desk, Query(q): Query<In>) -> Result<Json<Value>, Fail> {
+    Ok(Json(desk.labels(&q.language).await?.into()))
 }
 
-async fn hear(State(app): AppState, headers: HeaderMap, audio: Bytes) -> Result<Json<Value>, Fail> {
+async fn hear(desk: Desk, headers: HeaderMap, audio: Bytes) -> Result<Json<Value>, Fail> {
     let clock = Instant::now();
     let mime = headers
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("audio/webm");
-    let heard = app.sarvam.listen(audio.to_vec(), mime, "unknown").await?;
+    let heard = desk
+        .app
+        .sarvam
+        .listen(audio.to_vec(), mime, "unknown")
+        .await?;
     Ok(Json(
         json!({"text": heard.text, "language": heard.language, "ms": ms(clock)}),
     ))
@@ -416,7 +111,7 @@ struct Ask {
 fn short<'a>(texts: impl IntoIterator<Item = &'a String>) -> Result<()> {
     ensure!(
         texts.into_iter().all(|t| t.chars().count() <= LONGEST_SAID),
-        "That is too long. Say it in a few sentences."
+        "That is too long. Say it in a few sentences.",
     );
     Ok(())
 }
@@ -433,7 +128,7 @@ impl Ask {
         } = &self.screen;
         ensure!(
             self.chat.len() <= 4 && cards.len() <= 12 && past.len() <= 12,
-            "That is too much at once."
+            "That is too much at once.",
         );
         short(
             [&self.text]
@@ -451,17 +146,17 @@ impl Ask {
     }
 }
 
-async fn ask(State(app): AppState, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
+async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
     ask.check()?;
     let clock = Instant::now();
-    let finder = app.finder(&ask.language)?;
+    let finder = desk.finder(&ask.language)?;
     let talk: String = ask
         .chat
         .iter()
         .map(|(q, a)| format!("Librarian: {q}\nReader: {a}\n"))
         .collect();
     let request = format!("{}\n{talk}", ask.text);
-    let own = app.shelf.own_books();
+    let own = desk.app.shelf.own_books(&desk.reader);
     let screen = Screen {
         own: own
             .iter()
@@ -481,14 +176,14 @@ async fn ask(State(app): AppState, Json(ask): Json<Ask>) -> Result<Json<Value>, 
                 language: None,
                 meant: 1.0,
             }),
-            None => understand(&app.sarvam, &request, &screen).await,
+            None => understand(&desk.app.sarvam, &request, &screen).await,
         }
     };
     let (sorted, early) = tokio::join!(sorted, async {
         if reading {
             None
         } else {
-            Some(english(&app.sarvam, &request).await)
+            Some(english(&desk.app.sarvam, &request).await)
         }
     });
     let mut intent = sorted?;
@@ -506,7 +201,7 @@ async fn ask(State(app): AppState, Json(ask): Json<Ask>) -> Result<Json<Value>, 
             .get(intent.item.wrapping_sub(1))
             .filter(|_| intent.kind == "own");
         return Ok(Json(json!({
-            "act": act, "intent": intent, "book": book.and_then(|b| own_json(&app, b.0)), "ms": {"understand": understood},
+            "act": act, "intent": intent, "book": book.and_then(|b| own_json(&desk, b.0)), "ms": {"understand": understood},
         })));
     }
     if intent.kind == "mood" || intent.kind == "unsure" {
@@ -523,22 +218,22 @@ async fn ask(State(app): AppState, Json(ask): Json<Ask>) -> Result<Json<Value>, 
 
     let looking = Instant::now();
     let (plan, answer) = if intent.kind == "book" {
-        let plan = books_for(&app.sarvam, &request).await?;
+        let plan = books_for(&desk.app.sarvam, &request).await?;
         let answer = finder.suggest(&request, &plan).await?;
         (plan, answer)
     } else {
         let plainly = match early {
             Some(text) => text?,
-            None => english(&app.sarvam, &request).await?,
+            None => english(&desk.app.sarvam, &request).await?,
         };
         let (recalled, native) =
-            tokio::join!(recall(&app.sarvam, &plainly), finder.native(&plainly));
+            tokio::join!(recall(&desk.app.sarvam, &plainly), finder.native(&plainly));
         let mut plan = recalled?;
         plan.words = format!("{} {native}", plan.words);
         let answer = finder.scene(&request, &plan).await?;
         (plan, answer)
     };
-    let cards: Vec<Value> = answer.picks.iter().filter_map(|p| app.card(p)).collect();
+    let cards: Vec<Value> = answer.picks.iter().filter_map(|p| desk.card(p)).collect();
     Ok(Json(json!({
         "act": act, "intent": intent, "cards": cards, "missing": answer.missing, "exact": answer.exact,
         "plan": plan, "ms": {"understand": understood, "find": ms(looking)},
@@ -563,7 +258,7 @@ impl Bring {
         } = &self.plan;
         ensure!(
             books.len() <= 10 && words.chars().count() <= 4 * LONGEST_SAID,
-            "That is too much at once."
+            "That is too much at once.",
         );
         short(
             [&self.text, &self.wanted, scene]
@@ -573,12 +268,12 @@ impl Bring {
     }
 }
 
-async fn bring(State(app): AppState, Json(bring): Json<Bring>) -> Result<Json<Value>, Fail> {
+async fn bring(desk: Desk, Json(bring): Json<Bring>) -> Result<Json<Value>, Fail> {
     bring.check()?;
     let clock = Instant::now();
-    let book = app.shelf.add(bring.id).await?;
+    let book = desk.app.shelf.add(bring.id).await?;
     let fetched = ms(clock);
-    let finder = app.finder(&bring.language)?;
+    let finder = desk.finder(&bring.language)?;
     let mut picks = Vec::new();
     if bring.wanted == "scene" {
         picks = finder.inside(&bring.text, &bring.plan, &book).await?;
@@ -591,7 +286,7 @@ async fn bring(State(app): AppState, Json(bring): Json<Bring>) -> Result<Json<Va
             finder.near(&bring.text, &bring.plan, &book).await?
         };
     }
-    let cards: Vec<Value> = picks.iter().filter_map(|p| app.card(p)).collect();
+    let cards: Vec<Value> = picks.iter().filter_map(|p| desk.card(p)).collect();
     Ok(Json(
         json!({"kind": "cards", "cards": cards, "exact": exact, "ms": {"fetch": fetched, "all": ms(clock)}}),
     ))
@@ -605,16 +300,17 @@ struct Question {
     sentence: Option<String>,
 }
 
-async fn answer(State(app): AppState, Json(q): Json<Question>) -> Result<Json<Value>, Fail> {
+async fn answer(desk: Desk, Json(q): Json<Question>) -> Result<Json<Value>, Fail> {
     let (_, name, _) = *language(&q.language)?;
-    let page = app.shelf.page(q.page).context("No such page")?;
+    let page = desk.page(q.page)?;
     let cut = |s: &str, n: usize| s.chars().take(n).collect::<String>();
     let reply = match &q.sentence {
         Some(sentence) => {
             let system = format!(
                 "Explain what the given word means in the given sentence, in very simple {name}, under 15 words. Do not repeat the sentence. Output only the meaning."
             );
-            app.sarvam
+            desk.app
+                .sarvam
                 .chat(
                     &system,
                     &format!(
@@ -631,7 +327,8 @@ async fn answer(State(app): AppState, Json(q): Json<Question>) -> Result<Json<Va
                 "A reader asks about the page they are reading from \"{}\". Answer in simple spoken {name}, in at most 3 short sentences, using only what this page says. If the page does not answer it, say so. Do not use lists or symbols.",
                 page.title
             );
-            app.sarvam
+            desk.app
+                .sarvam
                 .chat(
                     &system,
                     &format!("Page:\n{}\n\nReader: {}", page.text, cut(&q.text, 600)),
@@ -643,21 +340,27 @@ async fn answer(State(app): AppState, Json(q): Json<Question>) -> Result<Json<Va
     Ok(Json(json!({"text": reply})))
 }
 
-fn own_json(app: &App, id: u32) -> Option<Value> {
-    let (_, found, book) = app.shelf.own_books().into_iter().find(|b| b.0 == id)?;
-    let (page, scene) = app.shelf.start(&found);
+fn own_json(desk: &Desk, id: u32) -> Option<Value> {
+    let (_, found, book) = desk
+        .app
+        .shelf
+        .own_books(&desk.reader)
+        .into_iter()
+        .find(|b| b.0 == id)?;
+    let (page, scene) = desk.app.shelf.start(&found);
     Some(json!({
         "book": id, "title": book.title, "author": book.author, "language": language_name(&book.language),
         "pages": book.pages.len(), "first": found.range.start, "id": page, "scene": scene,
     }))
 }
 
-async fn own_books(State(app): AppState) -> Json<Value> {
+async fn own_books(desk: Desk) -> Json<Value> {
     Json(
-        app.shelf
-            .own_books()
+        desk.app
+            .shelf
+            .own_books(&desk.reader)
             .iter()
-            .filter_map(|b| own_json(&app, b.0))
+            .filter_map(|b| own_json(&desk, b.0))
             .collect(),
     )
 }
@@ -667,58 +370,57 @@ struct Upload {
     name: String,
 }
 
-async fn upload(
-    State(app): AppState,
-    Query(file): Query<Upload>,
-    bytes: Bytes,
-) -> Result<Json<Value>, Fail> {
-    let _slot = app.imports.acquire().await?;
+async fn upload(desk: Desk, Query(file): Query<Upload>, bytes: Bytes) -> Result<Json<Value>, Fail> {
+    let _slot = desk.app.imports.acquire().await?;
     let id = tokio::task::spawn_blocking({
-        let app = app.clone();
+        let desk = desk.clone();
         move || {
             let book = import::read_apart(&std::env::current_exe()?, &file.name, bytes.to_vec())?;
             let language = import::language_of(&book.text);
-            app.shelf.keep(book, language)
+            desk.app.shelf.keep(&desk.reader, book, language)
         }
     })
     .await??;
-    Ok(Json(own_json(&app, id).context("The book was not kept")?))
+    Ok(Json(own_json(&desk, id).context("The book was not kept")?))
 }
 
-async fn remove(State(app): AppState, Param(id): Param<u32>) -> Result<Json<Value>, Fail> {
-    app.shelf.remove(id)?;
+async fn remove(desk: Desk, Param(id): Param<u32>) -> Result<Json<Value>, Fail> {
+    desk.app.shelf.remove(&desk.reader, id)?;
+    desk.app.forget(id)?;
     Ok(Json(json!({})))
 }
 
-async fn page(State(app): AppState, Param(id): Param<u32>) -> Response {
-    match app.shelf.page(id) {
-        Some(page) => Json(page_json(&page)).into_response(),
-        None => StatusCode::NOT_FOUND.into_response(),
+async fn page(desk: Desk, Param(id): Param<u32>) -> Response {
+    match desk.page(id) {
+        Ok(page) => Json(page_json(&page)).into_response(),
+        Err(_) => StatusCode::NOT_FOUND.into_response(),
     }
 }
 
 async fn part(
-    State(app): AppState,
+    desk: Desk,
     Param((id, part)): Param<(u32, usize)>,
     Query(q): Query<In>,
 ) -> Result<Json<Value>, Fail> {
-    let page = app.shelf.page(id).context("No such page")?;
-    Ok(Json(json!(app.translated(&page, part, &q.language).await?)))
+    let page = desk.page(id)?;
+    Ok(Json(json!(
+        desk.translated(&page, part, &q.language).await?
+    )))
 }
 
 async fn translate(
-    State(app): AppState,
+    desk: Desk,
     Param(id): Param<u32>,
     Query(q): Query<In>,
 ) -> Result<Response, Fail> {
     language(&q.language)?;
-    let page = Arc::new(app.shelf.page(id).context("No such page")?);
+    let page = Arc::new(desk.page(id)?);
     let clock = Instant::now();
     let work: FuturesUnordered<_> = (0..groups(&page.text).len())
         .map(|part| {
-            let (app, page, code) = (app.clone(), page.clone(), q.language.clone());
+            let (desk, page, code) = (desk.clone(), page.clone(), q.language.clone());
             async move {
-                let line = match app.translated(&page, part, &code).await {
+                let line = match desk.translated(&page, part, &code).await {
                     Ok(lines) => json!({"part": part, "lines": lines, "ms": ms(clock)}),
                     Err(e) => json!({"part": part, "error": e.to_string()}),
                 };
@@ -739,11 +441,11 @@ struct Say {
     language: String,
 }
 
-async fn speak(State(app): AppState, Json(say): Json<Say>) -> Result<Json<Value>, Fail> {
-    if say.text.chars().count() > 600 {
+async fn speak(desk: Desk, Json(say): Json<Say>) -> Result<Json<Value>, Fail> {
+    if say.text.chars().count() > LONGEST_SAID {
         return Err(anyhow!("That line is too long to read at once").into());
     }
-    let audio = app.voice(&say.text, &say.language).await?;
+    let audio = desk.voice(&say.text, &say.language).await?;
     Ok(Json(
         json!({"audio": BASE64_STANDARD.encode(&audio), "words": word_times(&say.text, &audio)}),
     ))
@@ -757,15 +459,7 @@ pub fn run(dir: &Path) -> Result<()> {
 }
 
 async fn serve(dir: &Path) -> Result<()> {
-    let saved = dir.join("saved");
-    std::fs::create_dir_all(&saved)?;
-    let app = Arc::new(App {
-        shelf: Shelf::open(dir)?,
-        sarvam: Sarvam::new()?,
-        saved,
-        texts: Shared::default(),
-        imports: Semaphore::new(2),
-    });
+    let app = Arc::new(App::open(dir)?);
     let routes = Router::new()
         .route(
             "/",
@@ -802,18 +496,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reads_numbered_paragraphs() {
-        let want = Some(vec!["एक".to_owned(), "दोन".to_owned()]);
-        assert_eq!(numbered("१. एक\n२. दोन", 2), want);
-        assert_eq!(numbered("1. एक\n2) दोन", 2), want);
-        assert_eq!(numbered("1. एक", 2), None);
-        assert_eq!(
-            numbered("1. एक\nऔर\n2. दो", 2),
-            Some(vec!["एक और".to_owned(), "दो".to_owned()])
-        );
-    }
-
-    #[test]
     fn refuses_long_requests() {
         let ask = |text: usize, card: usize, cards: usize| {
             let body = json!({"text": "अ".repeat(text), "language": "hi-IN", "screen": {"cards": vec!["x".repeat(card); cards]}});
@@ -839,31 +521,15 @@ mod tests {
     }
 
     #[test]
-    fn a_broken_voice_file_has_no_times() {
-        for size in [0, 10, 28, 43, 44] {
-            assert_eq!(word_times("एक दो", &vec![1; size]), [0.0, 0.0]);
-        }
-    }
-
-    #[test]
-    fn keeps_every_paragraph_in_a_group() {
-        let text = vec!["x".repeat(400); 7].join("\n");
-        assert_eq!(groups(&text).concat().len(), 7);
-    }
-
-    #[test]
-    fn word_times_follow_the_voice() {
-        let mut wav = vec![0u8; 44];
-        wav[24..28].copy_from_slice(&1000u32.to_le_bytes());
-        let voice =
-            (0..1000).flat_map(|i| if (100..900).contains(&i) { 9000i16 } else { 0 }.to_le_bytes());
-        wav.extend(voice);
-        let times = word_times("वह धीरे गिर गई।", &wav);
-        assert_eq!(times.len(), 4);
-        assert!(
-            (times[0] - 0.1).abs() < 0.01
-                && times.windows(2).all(|w| w[0] < w[1])
-                && times[3] < 0.9
-        );
+    fn a_reader_key_must_look_like_one() {
+        let reader = |key: &str| {
+            let mut headers = HeaderMap::new();
+            headers.insert("x-reader", key.parse().unwrap());
+            reader_of(&headers).to_owned()
+        };
+        assert_eq!(reader("0123456789abcdef"), "0123456789abcdef");
+        assert_eq!(reader("short"), GUEST);
+        assert_eq!(reader("../../../../etc/passwd"), GUEST);
+        assert_eq!(reader_of(&HeaderMap::new()), GUEST);
     }
 }

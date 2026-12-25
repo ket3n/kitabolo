@@ -5,7 +5,7 @@ use crate::{
     sarvam::Sarvam,
     shelf::{Page, Shelf},
 };
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result, anyhow, ensure};
 use axum::{
     Json, Router,
     body::{Body, Bytes},
@@ -102,6 +102,8 @@ const LABELS: &[(&str, &str)] = &[
         "The scenes you finish are kept here, in your own words.",
     ),
 ];
+
+const LONGEST_SAID: usize = 600;
 
 type Shared<T> = Mutex<HashMap<u64, Arc<OnceCell<T>>>>;
 
@@ -234,6 +236,7 @@ impl App {
             return Ok(raw);
         }
         let audio = self.sarvam.speak(text, code, speaker).await?;
+        ensure!(audio.len() > 44, "The voice did not arrive. Try again.");
         tokio::fs::write(&file, &audio).await?;
         Ok(audio)
     }
@@ -309,7 +312,7 @@ fn spoken_part(wav: &[u8]) -> (f32, f32) {
         return (0.0, 0.0);
     }
     let loud = |b: &[u8; 2]| i16::from_le_bytes(*b).unsigned_abs() > 500;
-    let samples = || wav[44..].as_chunks::<2>().0.iter();
+    let samples = || wav.get(44..).unwrap_or_default().as_chunks::<2>().0.iter();
     let first = samples().position(loud).unwrap_or(0) as f32;
     let last = samples().rposition(loud).unwrap_or(0) as f32;
     (first / rate, last / rate)
@@ -412,11 +415,46 @@ struct Ask {
     agreed: Option<String>,
 }
 
-async fn ask(State(app): AppState, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
-    let long = |s: &str| s.chars().count() > 600;
-    if long(&ask.text) || ask.chat.len() > 4 || ask.chat.iter().any(|(q, a)| long(q) || long(a)) {
-        return Err(anyhow!("That is too long. Say it in a few sentences.").into());
+fn short<'a>(texts: impl IntoIterator<Item = &'a String>) -> Result<()> {
+    ensure!(
+        texts.into_iter().all(|t| t.chars().count() <= LONGEST_SAID),
+        "That is too long. Say it in a few sentences."
+    );
+    Ok(())
+}
+
+impl Ask {
+    fn check(&self) -> Result<()> {
+        let Screen {
+            open,
+            cards,
+            past,
+            confirming,
+            last,
+            ..
+        } = &self.screen;
+        ensure!(
+            self.chat.len() <= 4 && cards.len() <= 12 && past.len() <= 12,
+            "That is too much at once."
+        );
+        short(
+            [&self.text]
+                .into_iter()
+                .chain(self.chat.iter().flat_map(|(q, a)| [q, a])),
+        )?;
+        short(
+            open.iter()
+                .chain(cards)
+                .chain(past)
+                .chain(confirming)
+                .chain(last)
+                .chain(&self.agreed),
+        )
     }
+}
+
+async fn ask(State(app): AppState, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
+    ask.check()?;
     let clock = Instant::now();
     let finder = app.finder(&ask.language)?;
     let talk: String = ask
@@ -518,7 +556,27 @@ struct Bring {
     plan: Plan,
 }
 
+impl Bring {
+    fn check(&self) -> Result<()> {
+        let Plan {
+            scene,
+            books,
+            words,
+        } = &self.plan;
+        ensure!(
+            books.len() <= 10 && words.chars().count() <= 4 * LONGEST_SAID,
+            "That is too much at once."
+        );
+        short(
+            [&self.text, &self.wanted, scene]
+                .into_iter()
+                .chain(books.iter().flat_map(|(t, a)| [t, a])),
+        )
+    }
+}
+
 async fn bring(State(app): AppState, Json(bring): Json<Bring>) -> Result<Json<Value>, Fail> {
+    bring.check()?;
     let clock = Instant::now();
     let book = app.shelf.add(bring.id).await?;
     let fetched = ms(clock);
@@ -755,6 +813,38 @@ mod tests {
             numbered("1. एक\nऔर\n2. दो", 2),
             Some(vec!["एक और".to_owned(), "दो".to_owned()])
         );
+    }
+
+    #[test]
+    fn refuses_long_requests() {
+        let ask = |text: usize, card: usize, cards: usize| {
+            let body = json!({"text": "अ".repeat(text), "language": "hi-IN", "screen": {"cards": vec!["x".repeat(card); cards]}});
+            serde_json::from_value::<Ask>(body).unwrap().check().is_ok()
+        };
+        assert!(ask(600, 600, 12));
+        assert!(!ask(601, 1, 1) && !ask(1, 601, 1) && !ask(1, 1, 13));
+    }
+
+    #[test]
+    fn refuses_a_long_plan() {
+        let bring = |scene: usize, words: usize, books: usize| {
+            let plan = json!({"scene": "x".repeat(scene), "words": "x".repeat(words), "books": vec![("a", "b"); books]});
+            let body =
+                json!({"id": 1, "text": "x", "language": "hi-IN", "wanted": "scene", "plan": plan});
+            serde_json::from_value::<Bring>(body)
+                .unwrap()
+                .check()
+                .is_ok()
+        };
+        assert!(bring(600, 2400, 10));
+        assert!(!bring(601, 1, 1) && !bring(1, 2401, 1) && !bring(1, 1, 11));
+    }
+
+    #[test]
+    fn a_broken_voice_file_has_no_times() {
+        for size in [0, 10, 28, 43, 44] {
+            assert_eq!(word_times("एक दो", &vec![1; size]), [0.0, 0.0]);
+        }
     }
 
     #[test]

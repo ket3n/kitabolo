@@ -1,5 +1,5 @@
 use anyhow::{Result, bail};
-use kitabolo::{bench, library, server, setup};
+use kitabolo::{bench, import, library, server, setup};
 use std::path::Path;
 
 fn main() -> Result<()> {
@@ -9,10 +9,14 @@ fn main() -> Result<()> {
         [] => server::run(Path::new("data")),
         ["serve", dir] => server::run(Path::new(dir)),
         ["setup"] => setup::run(Path::new("data")),
-        ["build", dir, sources @ ..] => {
-            library::build(&sources.iter().map(Path::new).collect::<Vec<_>>(), Path::new(dir))
-        }
+        ["build", dir, sources @ ..] => library::build(
+            &sources.iter().map(Path::new).collect::<Vec<_>>(),
+            Path::new(dir),
+        ),
+        ["read", name] => import::answer_apart(name),
         ["bench", dir] => bench::run(Path::new(dir)),
-        _ => bail!("use: kitabolo | kitabolo setup | kitabolo serve <dir> | kitabolo build <dir> <books.jsonl>... | kitabolo bench <dir>"),
+        _ => bail!(
+            "use: kitabolo | kitabolo setup | kitabolo serve <dir> | kitabolo build <dir> <books.jsonl>... | kitabolo bench <dir>"
+        ),
     }
 }

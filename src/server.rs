@@ -25,7 +25,7 @@ use std::{
     sync::{Arc, Mutex},
     time::Instant,
 };
-use tokio::sync::OnceCell;
+use tokio::sync::{OnceCell, Semaphore};
 
 pub const LANGUAGES: &[(&str, &str, &str)] = &[
     ("hi-IN", "Hindi", "shilpa_hi_narration"),
@@ -45,10 +45,22 @@ const LABELS: &[(&str, &str)] = &[
     ("speak", "I am listening. Speak now."),
     ("think", "I am looking for your page."),
     ("found", "I found these for you. Which one shall I open?"),
-    ("near", "I could not find the exact page, but this is the book."),
-    ("none", "I could not find this scene. Tell me who is in it and what happens."),
-    ("getting", "This book is not on my shelf. I am bringing it now."),
-    ("elsewhere", "This book is not on my shelf. You can find it here."),
+    (
+        "near",
+        "I could not find the exact page, but this is the book.",
+    ),
+    (
+        "none",
+        "I could not find this scene. Tell me who is in it and what happens.",
+    ),
+    (
+        "getting",
+        "This book is not on my shelf. I am bringing it now.",
+    ),
+    (
+        "elsewhere",
+        "This book is not on my shelf. You can find it here.",
+    ),
     ("open", "Read this"),
     ("listen", "Read to me"),
     ("pause", "Stop"),
@@ -60,14 +72,23 @@ const LABELS: &[(&str, &str)] = &[
     ("resume", "Continue where you stopped"),
     ("unheard", "I did not hear anything. Please speak again."),
     ("other", "None of these"),
-    ("first", "A cat that slowly disappears until only its smile is left"),
-    ("second", "A girl follows a rabbit and falls down a deep hole"),
+    (
+        "first",
+        "A cat that slowly disappears until only its smile is left",
+    ),
+    (
+        "second",
+        "A girl follows a rabbit and falls down a deep hole",
+    ),
     ("third", "I don't know what to read, help me choose"),
     ("ask", "Ask, or say what to open next"),
     ("goal", "Today's scene is done"),
     ("togo", "Finish one scene today"),
     ("library", "My library"),
-    ("bare", "Bring your own books and read them here in your language."),
+    (
+        "bare",
+        "Bring your own books and read them here in your language.",
+    ),
     ("upload", "Add a book"),
     ("kinds", "EPUB, PDF or text file, up to 30 MB"),
     ("adding", "Adding your book"),
@@ -76,7 +97,10 @@ const LABELS: &[(&str, &str)] = &[
     ("hearing", "I am listening. Just speak."),
     ("muted", "Microphone is off"),
     ("wake", "Tap anywhere once, then just speak."),
-    ("empty", "The scenes you finish are kept here, in your own words."),
+    (
+        "empty",
+        "The scenes you finish are kept here, in your own words.",
+    ),
 ];
 
 type Shared<T> = Mutex<HashMap<u64, Arc<OnceCell<T>>>>;
@@ -86,6 +110,7 @@ struct App {
     sarvam: Sarvam,
     saved: PathBuf,
     texts: Shared<Vec<String>>,
+    imports: Semaphore,
 }
 
 type AppState = State<Arc<App>>;
@@ -101,7 +126,11 @@ impl<E: Into<anyhow::Error>> From<E> for Fail {
 impl IntoResponse for Fail {
     fn into_response(self) -> Response {
         eprintln!("{:#}", self.0);
-        (StatusCode::BAD_GATEWAY, Json(json!({"error": self.0.to_string()}))).into_response()
+        (
+            StatusCode::BAD_GATEWAY,
+            Json(json!({"error": self.0.to_string()})),
+        )
+            .into_response()
     }
 }
 
@@ -112,7 +141,10 @@ fn key(parts: impl Hash) -> u64 {
 }
 
 fn language(code: &str) -> Result<&'static (&'static str, &'static str, &'static str)> {
-    LANGUAGES.iter().find(|l| l.0 == code).ok_or_else(|| anyhow!("Unknown language"))
+    LANGUAGES
+        .iter()
+        .find(|l| l.0 == code)
+        .ok_or_else(|| anyhow!("Unknown language"))
 }
 
 pub fn language_name(code: &str) -> Option<&'static str> {
@@ -139,7 +171,13 @@ fn groups(text: &str) -> Vec<Vec<&str>> {
 }
 
 impl App {
-    async fn in_language(&self, paras: &[&str], about: &str, from: &str, code: &str) -> Result<Vec<String>> {
+    async fn in_language(
+        &self,
+        paras: &[&str],
+        about: &str,
+        from: &str,
+        code: &str,
+    ) -> Result<Vec<String>> {
         let (_, name, _) = *language(code)?;
         if code == from {
             return Ok(paras.iter().map(|p| p.to_string()).collect());
@@ -178,12 +216,20 @@ impl App {
     async fn translated(&self, page: &Page, part: usize, code: &str) -> Result<Vec<String>> {
         let groups = groups(&page.text);
         let paras = groups.get(part).context("No such part")?;
-        self.in_language(paras, &format!("this part of the book \"{}\"", page.title), &page.language, code).await
+        self.in_language(
+            paras,
+            &format!("this part of the book \"{}\"", page.title),
+            &page.language,
+            code,
+        )
+        .await
     }
 
     async fn voice(&self, text: &str, code: &str) -> Result<Vec<u8>> {
         let (_, _, speaker) = *language(code)?;
-        let file = self.saved.join(format!("{:016x}.wav", key(("voice-1", text, speaker))));
+        let file = self
+            .saved
+            .join(format!("{:016x}.wav", key(("voice-1", text, speaker))));
         if let Ok(raw) = tokio::fs::read(&file).await {
             return Ok(raw);
         }
@@ -207,7 +253,11 @@ impl App {
     }
 
     fn finder<'a>(&'a self, code: &str) -> Result<Finder<'a>> {
-        Ok(Finder { sarvam: &self.sarvam, shelf: &self.shelf, language: language(code)?.1 })
+        Ok(Finder {
+            sarvam: &self.sarvam,
+            shelf: &self.shelf,
+            language: language(code)?.1,
+        })
     }
 }
 
@@ -216,8 +266,15 @@ fn numbered(reply: &str, count: usize) -> Option<Vec<String>> {
     let mut at: Option<usize> = None;
     for line in reply.lines().map(str::trim).filter(|l| !l.is_empty()) {
         let next = line.split_once(['.', ')']).and_then(|(number, rest)| {
-            let n: usize = number.trim().chars().map(ascii_digit).collect::<String>().parse().ok()?;
-            ((1..=count).contains(&n) && out[n - 1].is_empty()).then(|| (n - 1, rest.trim().to_owned()))
+            let n: usize = number
+                .trim()
+                .chars()
+                .map(ascii_digit)
+                .collect::<String>()
+                .parse()
+                .ok()?;
+            ((1..=count).contains(&n) && out[n - 1].is_empty())
+                .then(|| (n - 1, rest.trim().to_owned()))
         });
         match (next, at) {
             (Some((n, rest)), _) => {
@@ -235,7 +292,9 @@ fn numbered(reply: &str, count: usize) -> Option<Vec<String>> {
 }
 
 pub fn ascii_digit(c: char) -> char {
-    const ZEROS: &[u32] = &[0x966, 0x9E6, 0xA66, 0xAE6, 0xB66, 0xBE6, 0xC66, 0xCE6, 0xD66];
+    const ZEROS: &[u32] = &[
+        0x966, 0x9E6, 0xA66, 0xAE6, 0xB66, 0xBE6, 0xC66, 0xCE6, 0xD66,
+    ];
     ZEROS
         .iter()
         .find_map(|zero| char::from_digit((c as u32).checked_sub(*zero)?, 10))
@@ -243,7 +302,9 @@ pub fn ascii_digit(c: char) -> char {
 }
 
 fn spoken_part(wav: &[u8]) -> (f32, f32) {
-    let rate = wav.get(24..28).map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap())) as f32;
+    let rate = wav
+        .get(24..28)
+        .map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap())) as f32;
     if rate == 0.0 {
         return (0.0, 0.0);
     }
@@ -260,7 +321,13 @@ fn word_times(text: &str, wav: &[u8]) -> Vec<f32> {
         .split_whitespace()
         .map(|w| {
             let letters = w.chars().filter(|c| c.is_alphanumeric()).count() as f32;
-            let pause = if w.ends_with(['।', '.', '?', '!', '…']) { 4.0 } else if w.ends_with([',', ';', ':', '-', '—']) { 2.0 } else { 0.0 };
+            let pause = if w.ends_with(['।', '.', '?', '!', '…']) {
+                4.0
+            } else if w.ends_with([',', ';', ':', '-', '—']) {
+                2.0
+            } else {
+                0.0
+            };
             letters + 1.0 + pause
         })
         .collect();
@@ -286,7 +353,9 @@ fn page_json(page: &Page) -> Value {
 async fn info(State(app): AppState) -> Json<Value> {
     let languages: Vec<_> = LANGUAGES.iter().map(|l| [l.0, l.1]).collect();
     let library = &app.shelf.library;
-    Json(json!({"books": library.books.len(), "pages": library.page_count(), "languages": languages}))
+    Json(
+        json!({"books": library.books.len(), "pages": library.page_count(), "languages": languages}),
+    )
 }
 
 #[derive(Deserialize)]
@@ -297,18 +366,36 @@ struct In {
 async fn labels(State(app): AppState, Query(q): Query<In>) -> Result<Json<Value>, Fail> {
     let english: Vec<&str> = LABELS.iter().map(|l| l.1).collect();
     let about = "these short phrases, said by a friendly librarian in a reading app or written on its buttons,";
-    let lines = app.in_language(&english, about, "en-IN", &q.language).await?;
-    Ok(Json(LABELS.iter().zip(lines).map(|(l, line)| {
-        let line = if l.1.ends_with('.') { &line } else { line.trim_end_matches(['.', '।', ' ']) };
-        (l.0.to_owned(), Value::from(line))
-    }).collect::<serde_json::Map<_, _>>().into()))
+    let lines = app
+        .in_language(&english, about, "en-IN", &q.language)
+        .await?;
+    Ok(Json(
+        LABELS
+            .iter()
+            .zip(lines)
+            .map(|(l, line)| {
+                let line = if l.1.ends_with('.') {
+                    &line
+                } else {
+                    line.trim_end_matches(['.', '।', ' '])
+                };
+                (l.0.to_owned(), Value::from(line))
+            })
+            .collect::<serde_json::Map<_, _>>()
+            .into(),
+    ))
 }
 
 async fn hear(State(app): AppState, headers: HeaderMap, audio: Bytes) -> Result<Json<Value>, Fail> {
     let clock = Instant::now();
-    let mime = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("audio/webm");
+    let mime = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("audio/webm");
     let heard = app.sarvam.listen(audio.to_vec(), mime, "unknown").await?;
-    Ok(Json(json!({"text": heard.text, "language": heard.language, "ms": ms(clock)})))
+    Ok(Json(
+        json!({"text": heard.text, "language": heard.language, "ms": ms(clock)}),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -332,15 +419,31 @@ async fn ask(State(app): AppState, Json(ask): Json<Ask>) -> Result<Json<Value>, 
     }
     let clock = Instant::now();
     let finder = app.finder(&ask.language)?;
-    let talk: String = ask.chat.iter().map(|(q, a)| format!("Librarian: {q}\nReader: {a}\n")).collect();
+    let talk: String = ask
+        .chat
+        .iter()
+        .map(|(q, a)| format!("Librarian: {q}\nReader: {a}\n"))
+        .collect();
     let request = format!("{}\n{talk}", ask.text);
     let own = app.shelf.own_books();
-    let screen = Screen { own: own.iter().map(|b| format!("{} {}", b.2.title, b.2.author)).collect(), ..ask.screen };
+    let screen = Screen {
+        own: own
+            .iter()
+            .map(|b| format!("{} {}", b.2.title, b.2.author))
+            .collect(),
+        ..ask.screen
+    };
     let reading = screen.open.is_some();
 
     let sorted = async {
         match &ask.agreed {
-            Some(kind) => Ok(Intent { kind: kind.clone(), sure: 1.0, item: 0, number: None, language: None }),
+            Some(kind) => Ok(Intent {
+                kind: kind.clone(),
+                sure: 1.0,
+                item: 0,
+                number: None,
+                language: None,
+            }),
             None => understand(&app.sarvam, &request, &screen).await,
         }
     };
@@ -350,16 +453,24 @@ async fn ask(State(app): AppState, Json(ask): Json<Ask>) -> Result<Json<Value>, 
     if !ask.voice && intent.kind == "none" {
         intent.kind = "scene".to_owned();
     }
-    let act = if ask.voice { intent.act(reading) } else { Act::Do };
+    let act = if ask.voice {
+        intent.act(reading)
+    } else {
+        Act::Do
+    };
     if act != Act::Do || !intent.searches() {
-        let book = own.get(intent.item.wrapping_sub(1)).filter(|_| intent.kind == "own");
+        let book = own
+            .get(intent.item.wrapping_sub(1))
+            .filter(|_| intent.kind == "own");
         return Ok(Json(json!({
             "act": act, "intent": intent, "book": book.and_then(|b| own_json(&app, b.0)), "ms": {"understand": understood},
         })));
     }
     if intent.kind == "mood" || intent.kind == "unsure" {
         let limit = if intent.kind == "mood" { 1 } else { 2 };
-        if ask.chat.len() < limit && let Some((question, answers)) = finder.guide(&request).await? {
+        if ask.chat.len() < limit
+            && let Some((question, answers)) = finder.guide(&request).await?
+        {
             return Ok(Json(json!({
                 "act": act, "intent": intent, "question": question, "answers": answers, "ms": {"understand": understood},
             })));
@@ -374,7 +485,8 @@ async fn ask(State(app): AppState, Json(ask): Json<Ask>) -> Result<Json<Value>, 
         (plan, answer)
     } else {
         let plainly = plainly?;
-        let (recalled, native) = tokio::join!(recall(&app.sarvam, &plainly), finder.native(&plainly));
+        let (recalled, native) =
+            tokio::join!(recall(&app.sarvam, &plainly), finder.native(&plainly));
         let mut plan = recalled?;
         plan.words = format!("{} {native}", plan.words);
         let answer = finder.scene(&request, &plan).await?;
@@ -407,10 +519,16 @@ async fn bring(State(app): AppState, Json(bring): Json<Bring>) -> Result<Json<Va
     }
     let exact = bring.wanted != "scene" || !picks.is_empty();
     if picks.is_empty() {
-        picks = if exact { finder.starts(&bring.text, &[book]).await? } else { finder.near(&bring.text, &bring.plan, &book).await? };
+        picks = if exact {
+            finder.starts(&bring.text, &[book]).await?
+        } else {
+            finder.near(&bring.text, &bring.plan, &book).await?
+        };
     }
     let cards: Vec<Value> = picks.iter().filter_map(|p| app.card(p)).collect();
-    Ok(Json(json!({"kind": "cards", "cards": cards, "exact": exact, "ms": {"fetch": fetched, "all": ms(clock)}})))
+    Ok(Json(
+        json!({"kind": "cards", "cards": cards, "exact": exact, "ms": {"fetch": fetched, "all": ms(clock)}}),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -427,12 +545,33 @@ async fn answer(State(app): AppState, Json(q): Json<Question>) -> Result<Json<Va
     let cut = |s: &str, n: usize| s.chars().take(n).collect::<String>();
     let reply = match &q.sentence {
         Some(sentence) => {
-            let system = format!("Explain what the given word means in the given sentence, in very simple {name}, under 15 words. Do not repeat the sentence. Output only the meaning.");
-            app.sarvam.chat(&system, &format!("Word: {}\nSentence: {}", cut(&q.text, 60), cut(sentence, 600)), 120).await?
+            let system = format!(
+                "Explain what the given word means in the given sentence, in very simple {name}, under 15 words. Do not repeat the sentence. Output only the meaning."
+            );
+            app.sarvam
+                .chat(
+                    &system,
+                    &format!(
+                        "Word: {}\nSentence: {}",
+                        cut(&q.text, 60),
+                        cut(sentence, 600)
+                    ),
+                    120,
+                )
+                .await?
         }
         None => {
-            let system = format!("A reader asks about the page they are reading from \"{}\". Answer in simple spoken {name}, in at most 3 short sentences, using only what this page says. If the page does not answer it, say so. Do not use lists or symbols.", page.title);
-            app.sarvam.chat(&system, &format!("Page:\n{}\n\nReader: {}", page.text, cut(&q.text, 600)), 300).await?
+            let system = format!(
+                "A reader asks about the page they are reading from \"{}\". Answer in simple spoken {name}, in at most 3 short sentences, using only what this page says. If the page does not answer it, say so. Do not use lists or symbols.",
+                page.title
+            );
+            app.sarvam
+                .chat(
+                    &system,
+                    &format!("Page:\n{}\n\nReader: {}", page.text, cut(&q.text, 600)),
+                    300,
+                )
+                .await?
         }
     };
     Ok(Json(json!({"text": reply})))
@@ -448,7 +587,13 @@ fn own_json(app: &App, id: u32) -> Option<Value> {
 }
 
 async fn own_books(State(app): AppState) -> Json<Value> {
-    Json(app.shelf.own_books().iter().filter_map(|b| own_json(&app, b.0)).collect())
+    Json(
+        app.shelf
+            .own_books()
+            .iter()
+            .filter_map(|b| own_json(&app, b.0))
+            .collect(),
+    )
 }
 
 #[derive(Deserialize)]
@@ -456,17 +601,21 @@ struct Upload {
     name: String,
 }
 
-async fn upload(State(app): AppState, Query(file): Query<Upload>, bytes: Bytes) -> Result<Json<Value>, Fail> {
+async fn upload(
+    State(app): AppState,
+    Query(file): Query<Upload>,
+    bytes: Bytes,
+) -> Result<Json<Value>, Fail> {
+    let _slot = app.imports.acquire().await?;
     let id = tokio::task::spawn_blocking({
         let app = app.clone();
         move || {
-            let book = import::read(&file.name, &bytes)?;
+            let book = import::read_apart(&std::env::current_exe()?, &file.name, bytes.to_vec())?;
             let language = import::language_of(&book.text);
             app.shelf.keep(book, language)
         }
     })
-    .await
-    .map_err(|_| anyhow!("This file could not be read. Try an EPUB or text file of the same book."))??;
+    .await??;
     Ok(Json(own_json(&app, id).context("The book was not kept")?))
 }
 
@@ -482,12 +631,20 @@ async fn page(State(app): AppState, Param(id): Param<u32>) -> Response {
     }
 }
 
-async fn part(State(app): AppState, Param((id, part)): Param<(u32, usize)>, Query(q): Query<In>) -> Result<Json<Value>, Fail> {
+async fn part(
+    State(app): AppState,
+    Param((id, part)): Param<(u32, usize)>,
+    Query(q): Query<In>,
+) -> Result<Json<Value>, Fail> {
     let page = app.shelf.page(id).context("No such page")?;
     Ok(Json(json!(app.translated(&page, part, &q.language).await?)))
 }
 
-async fn translate(State(app): AppState, Param(id): Param<u32>, Query(q): Query<In>) -> Result<Response, Fail> {
+async fn translate(
+    State(app): AppState,
+    Param(id): Param<u32>,
+    Query(q): Query<In>,
+) -> Result<Response, Fail> {
     language(&q.language)?;
     let page = Arc::new(app.shelf.page(id).context("No such page")?);
     let clock = Instant::now();
@@ -503,7 +660,11 @@ async fn translate(State(app): AppState, Param(id): Param<u32>, Query(q): Query<
             }
         })
         .collect();
-    Ok(([(header::CONTENT_TYPE, "application/x-ndjson")], Body::from_stream(work.boxed())).into_response())
+    Ok((
+        [(header::CONTENT_TYPE, "application/x-ndjson")],
+        Body::from_stream(work.boxed()),
+    )
+        .into_response())
 }
 
 #[derive(Deserialize)]
@@ -517,20 +678,39 @@ async fn speak(State(app): AppState, Json(say): Json<Say>) -> Result<Json<Value>
         return Err(anyhow!("That line is too long to read at once").into());
     }
     let audio = app.voice(&say.text, &say.language).await?;
-    Ok(Json(json!({"audio": BASE64_STANDARD.encode(&audio), "words": word_times(&say.text, &audio)})))
+    Ok(Json(
+        json!({"audio": BASE64_STANDARD.encode(&audio), "words": word_times(&say.text, &audio)}),
+    ))
 }
 
 pub fn run(dir: &Path) -> Result<()> {
-    tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(serve(dir))
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?
+        .block_on(serve(dir))
 }
 
 async fn serve(dir: &Path) -> Result<()> {
     let saved = dir.join("saved");
     std::fs::create_dir_all(&saved)?;
-    let app = Arc::new(App { shelf: Shelf::open(dir)?, sarvam: Sarvam::new()?, saved, texts: Shared::default() });
+    let app = Arc::new(App {
+        shelf: Shelf::open(dir)?,
+        sarvam: Sarvam::new()?,
+        saved,
+        texts: Shared::default(),
+        imports: Semaphore::new(2),
+    });
     let routes = Router::new()
-        .route("/", get(|| async { Html(include_str!("../web/index.html")) }))
-        .route("/api/library", get(own_books).post(upload).layer(DefaultBodyLimit::max(30 << 20)))
+        .route(
+            "/",
+            get(|| async { Html(include_str!("../web/index.html")) }),
+        )
+        .route(
+            "/api/library",
+            get(own_books)
+                .post(upload)
+                .layer(DefaultBodyLimit::max(30 << 20)),
+        )
         .route("/api/library/{id}", delete(remove))
         .route("/api/info", get(info))
         .route("/api/labels", get(labels))
@@ -561,7 +741,10 @@ mod tests {
         assert_eq!(numbered("१. एक\n२. दोन", 2), want);
         assert_eq!(numbered("1. एक\n2) दोन", 2), want);
         assert_eq!(numbered("1. एक", 2), None);
-        assert_eq!(numbered("1. एक\nऔर\n2. दो", 2), Some(vec!["एक और".to_owned(), "दो".to_owned()]));
+        assert_eq!(
+            numbered("1. एक\nऔर\n2. दो", 2),
+            Some(vec!["एक और".to_owned(), "दो".to_owned()])
+        );
     }
 
     #[test]
@@ -574,10 +757,15 @@ mod tests {
     fn word_times_follow_the_voice() {
         let mut wav = vec![0u8; 44];
         wav[24..28].copy_from_slice(&1000u32.to_le_bytes());
-        let voice = (0..1000).flat_map(|i| if (100..900).contains(&i) { 9000i16 } else { 0 }.to_le_bytes());
+        let voice =
+            (0..1000).flat_map(|i| if (100..900).contains(&i) { 9000i16 } else { 0 }.to_le_bytes());
         wav.extend(voice);
         let times = word_times("वह धीरे गिर गई।", &wav);
         assert_eq!(times.len(), 4);
-        assert!((times[0] - 0.1).abs() < 0.01 && times.windows(2).all(|w| w[0] < w[1]) && times[3] < 0.9);
+        assert!(
+            (times[0] - 0.1).abs() < 0.01
+                && times.windows(2).all(|w| w[0] < w[1])
+                && times[3] < 0.9
+        );
     }
 }

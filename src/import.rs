@@ -1,8 +1,19 @@
-use anyhow::{Context, Result, bail, ensure};
-use std::{collections::HashMap, io::{Cursor, Read}};
+use anyhow::{Context, Result, anyhow, bail, ensure};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::HashMap,
+    io::{Cursor, Read, Write},
+    process::{Command, Stdio},
+};
 
 const MOST_TEXT: u64 = 40 << 20;
+const MOST_REPLY: u64 = 160 << 20;
+const MEMORY: u64 = 1 << 30;
+const SECONDS: u64 = 20;
+const TOO_LARGE: &str = "This book is too large";
+const UNREADABLE: &str = "This file could not be read. Try an EPUB or text file of the same book.";
 
+#[derive(Debug, Serialize, Deserialize)]
 pub struct Imported {
     pub title: String,
     pub author: String,
@@ -11,7 +22,14 @@ pub struct Imported {
 
 fn plain_text(bytes: &[u8]) -> Result<String> {
     let wide = |make: fn([u8; 2]) -> u16| {
-        String::from_utf16(&bytes[2..].as_chunks::<2>().0.iter().map(|b| make([b[0], b[1]])).collect::<Vec<_>>())
+        String::from_utf16(
+            &bytes[2..]
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|b| make([b[0], b[1]]))
+                .collect::<Vec<_>>(),
+        )
     };
     Ok(match bytes {
         [0xFF, 0xFE, ..] => wide(u16::from_le_bytes)?,
@@ -33,15 +51,44 @@ fn html_text(html: &str) -> String {
             rest = comment.split_once("-->").map_or("", |c| c.1);
             continue;
         }
-        let Some(end) = rest.find('>') else { return out };
+        let Some(end) = rest.find('>') else {
+            return out;
+        };
         let tag = rest[1..end].to_ascii_lowercase();
         rest = &rest[end + 1..];
-        let name = tag.trim_start_matches('/').split(|c: char| !c.is_ascii_alphanumeric()).next().unwrap_or_default();
-        if ["head", "style", "script"].contains(&name) && !tag.starts_with('/') && !tag.ends_with('/') {
+        let name = tag
+            .trim_start_matches('/')
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .next()
+            .unwrap_or_default();
+        if ["head", "style", "script"].contains(&name)
+            && !tag.starts_with('/')
+            && !tag.ends_with('/')
+        {
             let close = format!("</{name}");
-            let from = rest.to_ascii_lowercase().find(&close).unwrap_or(rest.len());
+            let from = rest
+                .as_bytes()
+                .windows(close.len())
+                .position(|w| w.eq_ignore_ascii_case(close.as_bytes()))
+                .unwrap_or(rest.len());
             rest = &rest[from..];
-        } else if ["p", "div", "br", "li", "h1", "h2", "h3", "h4", "h5", "h6", "tr", "blockquote", "section"].contains(&name) {
+        } else if [
+            "p",
+            "div",
+            "br",
+            "li",
+            "h1",
+            "h2",
+            "h3",
+            "h4",
+            "h5",
+            "h6",
+            "tr",
+            "blockquote",
+            "section",
+        ]
+        .contains(&name)
+        {
             out.push_str("\n\n");
         }
     }
@@ -55,19 +102,33 @@ fn epub(bytes: &[u8]) -> Result<Imported> {
     let mut open = |name: &str| -> Result<String> {
         let mut raw = Vec::new();
         let size = zip.by_name(name)?.take(left + 1).read_to_end(&mut raw)? as u64;
-        ensure!(size <= left, "This book is too large");
+        ensure!(size <= left, TOO_LARGE);
         left -= size;
         plain_text(&raw)
     };
-    let relaxed = || roxmltree::ParsingOptions { allow_dtd: true, ..Default::default() };
+    let relaxed = || roxmltree::ParsingOptions {
+        allow_dtd: true,
+        ..Default::default()
+    };
     let container = open("META-INF/container.xml").context("This EPUB file is damaged")?;
     let container = roxmltree::Document::parse_with_options(&container, relaxed())?;
-    let package = container.descendants().find_map(|n| n.attribute("full-path")).context("This EPUB has no contents")?;
-    let folder = package.rsplit_once('/').map_or(String::new(), |f| format!("{}/", f.0));
+    let package = container
+        .descendants()
+        .find_map(|n| n.attribute("full-path"))
+        .context("This EPUB has no contents")?;
+    let folder = package
+        .rsplit_once('/')
+        .map_or(String::new(), |f| format!("{}/", f.0));
     let source = open(package)?;
     let package = roxmltree::Document::parse_with_options(&source, relaxed())?;
     let named = |tag: &str| {
-        package.descendants().find(|n| n.tag_name().name() == tag).and_then(|n| n.text()).unwrap_or_default().trim().to_owned()
+        package
+            .descendants()
+            .find(|n| n.tag_name().name() == tag)
+            .and_then(|n| n.text())
+            .unwrap_or_default()
+            .trim()
+            .to_owned()
     };
     let files: HashMap<&str, &str> = package
         .descendants()
@@ -75,35 +136,124 @@ fn epub(bytes: &[u8]) -> Result<Imported> {
         .filter_map(|n| Some((n.attribute("id")?, n.attribute("href")?)))
         .collect();
     let mut text = String::new();
-    for part in package.descendants().filter(|n| n.tag_name().name() == "itemref") {
-        let Some(file) = part.attribute("idref").and_then(|id| files.get(id)) else { continue };
+    for part in package
+        .descendants()
+        .filter(|n| n.tag_name().name() == "itemref")
+    {
+        let Some(file) = part.attribute("idref").and_then(|id| files.get(id)) else {
+            continue;
+        };
         let file = format!("{folder}{file}").replace("%20", " ");
         text.push_str(&html_text(&open(&file)?));
         text.push_str("\n\n");
     }
-    Ok(Imported { title: named("title"), author: named("creator"), text })
+    Ok(Imported {
+        title: named("title"),
+        author: named("creator"),
+        text,
+    })
 }
 
 pub fn read(name: &str, bytes: &[u8]) -> Result<Imported> {
     let (stem, kind) = name.rsplit_once('.').unwrap_or((name, ""));
     let mut book = match kind.to_lowercase().as_str() {
-        "epub" => epub(bytes)?,
+        "epub" => epub(bytes).map_err(|e| {
+            if e.to_string() == TOO_LARGE {
+                e
+            } else {
+                anyhow!("This EPUB file is damaged")
+            }
+        })?,
         "pdf" => Imported {
             title: String::new(),
             author: String::new(),
-            text: pdf_extract::extract_text_from_mem(bytes).context("This PDF could not be read. It may be locked or damaged.")?,
+            text: pdf_extract::extract_text_from_mem(bytes)
+                .context("This PDF could not be read. It may be locked or damaged.")?,
         },
-        "txt" => Imported { title: String::new(), author: String::new(), text: plain_text(bytes)? },
+        "txt" => Imported {
+            title: String::new(),
+            author: String::new(),
+            text: plain_text(bytes).context(UNREADABLE)?,
+        },
         _ => bail!("Use an EPUB, PDF or text file"),
     };
     let letters = book.text.chars().filter(|c| c.is_alphabetic()).count();
-    ensure!(letters > 200, "No readable text was found. If the pages are scanned pictures, they cannot be read yet.");
+    ensure!(
+        letters > 200,
+        "No readable text was found. If the pages are scanned pictures, they cannot be read yet."
+    );
     let broken = book.text.chars().filter(|&c| c == '\u{fffd}').count();
-    ensure!(broken * 20 < letters, "The letters in this file could not be read. Try an EPUB or text file of the same book.");
+    ensure!(
+        broken * 20 < letters,
+        "The letters in this file could not be read. Try an EPUB or text file of the same book."
+    );
     if book.title.is_empty() {
-        book.title = stem.replace(['_', '-'], " ").split_whitespace().collect::<Vec<_>>().join(" ");
+        book.title = stem
+            .replace(['_', '-'], " ")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
     }
     Ok(book)
+}
+
+#[cfg(unix)]
+fn limited(command: &mut Command) -> &mut Command {
+    use std::os::unix::process::CommandExt;
+    let limits = || {
+        for (what, most) in [
+            (libc::RLIMIT_AS, MEMORY),
+            (libc::RLIMIT_CPU, SECONDS),
+            (libc::RLIMIT_CORE, 0),
+        ] {
+            let limit = libc::rlimit {
+                rlim_cur: most as _,
+                rlim_max: most as _,
+            };
+            unsafe { libc::setrlimit(what, &limit) };
+        }
+        Ok(())
+    };
+    unsafe { command.pre_exec(limits) }
+}
+
+#[cfg(not(unix))]
+fn limited(command: &mut Command) -> &mut Command {
+    command
+}
+
+/// Reads the file in a separate, limited process, because a hostile file can exhaust the stack or memory.
+pub fn read_apart(program: &std::path::Path, name: &str, bytes: Vec<u8>) -> Result<Imported> {
+    let mut command = Command::new(program);
+    command
+        .args(["read", name])
+        .env_clear()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let mut child = limited(&mut command).spawn()?;
+    let mut input = child.stdin.take().context("no input")?;
+    let feed = std::thread::spawn(move || input.write_all(&bytes));
+    let mut reply = Vec::new();
+    let got = child
+        .stdout
+        .take()
+        .context("no output")?
+        .take(MOST_REPLY)
+        .read_to_end(&mut reply);
+    let status = child.wait();
+    feed.join().ok();
+    got?;
+    ensure!(status?.success(), UNREADABLE);
+    let reply: Result<Imported, String> = serde_json::from_slice(&reply).context(UNREADABLE)?;
+    reply.map_err(anyhow::Error::msg)
+}
+
+pub fn answer_apart(name: &str) -> Result<()> {
+    let mut bytes = Vec::new();
+    std::io::stdin().read_to_end(&mut bytes)?;
+    let reply = read(name, &bytes).map_err(|e| e.to_string());
+    Ok(serde_json::to_writer(std::io::stdout().lock(), &reply)?)
 }
 
 pub fn language_of(text: &str) -> &'static str {
@@ -121,9 +271,22 @@ pub fn language_of(text: &str) -> &'static str {
         };
         *counts.entry(code).or_default() += 1;
     }
-    let code = counts.into_iter().max_by_key(|c| c.1).map_or("en-IN", |c| c.0);
-    let uses = |words: &[&str]| text.split_whitespace().take(50_000).filter(|w| words.contains(&w.trim_end_matches(['।', '.', ',']))).count();
-    if code == "hi-IN" && uses(&["आहे", "आणि", "होते", "नाही"]) > uses(&["है", "और", "था", "नहीं"]) { "mr-IN" } else { code }
+    let code = counts
+        .into_iter()
+        .max_by_key(|c| c.1)
+        .map_or("en-IN", |c| c.0);
+    let uses = |words: &[&str]| {
+        text.split_whitespace()
+            .take(50_000)
+            .filter(|w| words.contains(&w.trim_end_matches(['।', '.', ','])))
+            .count()
+    };
+    if code == "hi-IN" && uses(&["आहे", "आणि", "होते", "नाही"]) > uses(&["है", "और", "था", "नहीं"])
+    {
+        "mr-IN"
+    } else {
+        code
+    }
 }
 
 #[cfg(test)]
@@ -145,10 +308,24 @@ mod tests {
             zip.write_all(body.as_bytes()).unwrap();
         }
         let book = read("x.epub", &zip.finish().unwrap().into_inner()).unwrap();
-        assert_eq!((book.title.as_str(), book.author.as_str()), ("ईदगाह", "प्रेमचंद"));
+        assert_eq!(
+            (book.title.as_str(), book.author.as_str()),
+            ("ईदगाह", "प्रेमचंद")
+        );
         assert!(book.text.find("first").unwrap() < book.text.find("second & last").unwrap());
         assert!(!book.text.contains("no"));
         assert_eq!(language_of(&book.text), "hi-IN");
+    }
+
+    #[test]
+    fn reads_a_million_empty_styles_quickly() {
+        let page = format!(
+            "<STYLE>x</Style>{}<p>end</p>",
+            "<style></style>".repeat(1_000_000)
+        );
+        let clock = std::time::Instant::now();
+        assert_eq!(html_text(&page).trim(), "end");
+        assert!(clock.elapsed().as_secs() < 10);
     }
 
     #[test]
@@ -156,5 +333,20 @@ mod tests {
         assert!(read("a.txt", b"short").is_err());
         assert!(read("a.exe", &[b'a'; 900]).is_err());
         assert!(read("a.epub", &[b'a'; 900]).is_err());
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        zip.start_file(
+            "META-INF/container.xml",
+            zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated),
+        )
+        .unwrap();
+        for _ in 0..=MOST_TEXT >> 20 {
+            zip.write_all(&vec![b' '; 1 << 20]).unwrap();
+        }
+        let mut bomb = Cursor::new(zip.finish().unwrap().into_inner());
+        assert_eq!(
+            epub(bomb.get_mut()).unwrap_err().root_cause().to_string(),
+            TOO_LARGE
+        );
     }
 }

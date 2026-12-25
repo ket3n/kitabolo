@@ -29,7 +29,9 @@ Open http://localhost:4100, tap the red book and allow the microphone. The three
 - Describe a scene, name a book, or say you do not know what to read.
 - Choose from up to three real pages, then read in one of nine languages.
 - Listen while the words are highlighted. Tap a word for its meaning, or ask about the page.
-- Do all of it by voice, with no button to press: turn the page, go to a page or chapter, change the language, the speed or the loudness, open your last book, take back a mistake.
+- Do all of it by voice, in your own words, with no button to press. There is no list of commands to learn: "go back five pages and read slower", "take me to the middle", "open the second one in Marathi".
+- When Kitabolo does not understand, or cannot do something, it says so aloud, asks a short question and then goes on reading.
+- See what you said before in the help window. The list is kept only in your browser.
 - Keep reading while the room talks. Kitabolo tries to ignore speech that is not meant for it, and asks when it is unsure. So far this is tested with typed phrases, not with real voices in a noisy room.
 - Add your own EPUB, PDF or text books and search inside them. Only your browser can open them.
 - Find the books you opened and the scenes you finished in one library.
@@ -37,16 +39,17 @@ Open http://localhost:4100, tap the red book and allow the microphone. The three
 
 ## Your voice and your searches
 
-While the microphone is on, Kitabolo hears everyone nearby. Your computer sends that speech to Sarvam to turn it into text, and does not keep the sound. When a scene is hard to place, a plain English version of it is searched on Wikipedia.
+While the microphone is on, Kitabolo hears everyone nearby. Your computer sends that speech to Sarvam to turn it into text, and does not keep the sound. What you ask for also goes to Sarvam, together with up to four of your requests from the last ten minutes, so that "a little more" makes sense. When a scene is hard to place, a plain English version of it is searched on Wikipedia.
 
 ## How a scene becomes a page
 
 1. Saaras writes down what you said.
-2. Prism decides what you want and how sure it is, so talk that is not meant for the app can be ignored.
-3. Sarvam-105B names the likely book and words from that page.
-4. A full-text index, kept on disk and read through memory mapping, searches every page.
-5. Sarvam-105B picks the page that shows the scene and translates it.
-6. Bulbul reads it aloud.
+2. Prism decides whether it was meant for the app and how sure it is, so other talk can be ignored.
+3. At the same time, Sarvam-105B turns your words into steps for the page, using what is on the screen and what you said before.
+4. For a new scene, Sarvam-105B names the likely book and words from that page.
+5. A full-text index, kept on disk and read through memory mapping, searches every page.
+6. Sarvam-105B picks the page that shows the scene and translates it.
+7. Bulbul reads it aloud.
 
 ## Limits for a shared server
 
@@ -57,8 +60,8 @@ Set `KITABOLO_DAILY_RUPEES` to stop calling Sarvam once that much is spent in a 
 | Model | Job |
 | --- | --- |
 | Saaras (`saaras:v4`) | Speech to text |
-| Prism (`sarvam-prism`) | Understands commands |
-| Sarvam-105B (`sarvam-105b`) | Recalls books, picks pages, translates, answers questions |
+| Prism (`sarvam-prism`) | Decides if speech is for the app, and what kind of request it is |
+| Sarvam-105B (`sarvam-105b`) | Turns speech into steps, talks back, recalls books, picks pages, translates, answers questions |
 | Bulbul (`bulbul:v4-flash`) | Reads aloud |
 
 ## Tests

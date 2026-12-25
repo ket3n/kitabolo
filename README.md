@@ -109,6 +109,10 @@ Set `KITABOLO_DAILY_RUPEES` to stop calling Sarvam once that much is spent in a 
 | Sarvam Vision (`sarvam-vision-v1`) | Reads photos and scanned books |
 | Bulbul (`bulbul:v4-flash`) | Reads aloud |
 
+## Build your own page
+
+The page is separate from the server. [docs/api.md](docs/api.md) explains every request, and `KITABOLO_PAGES=folder` serves a page of your own.
+
 ## Tests
 
 ```sh

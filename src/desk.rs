@@ -56,6 +56,7 @@ pub struct App {
     pub imports: Arc<Semaphore>,
     pub sources: Sources,
     pub meaning: Meaning,
+    pub pages: Option<PathBuf>,
     sarvam: Sarvam,
     limits: Arc<Limits>,
     saved: PathBuf,
@@ -137,7 +138,13 @@ impl App {
         let saved = dir.join("saved");
         std::fs::create_dir_all(&saved)?;
         let shelf = Shelf::open(dir)?;
+        let pages = std::env::var_os("KITABOLO_PAGES")
+            .map(|p| {
+                std::fs::canonicalize(&p).with_context(|| format!("No folder {}", p.display()))
+            })
+            .transpose()?;
         Ok(Self {
+            pages,
             meaning: Meaning::open(dir.join("meaning"), &shelf)?,
             shelf,
             imports: Arc::new(Semaphore::new(2)),

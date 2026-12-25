@@ -1,0 +1,132 @@
+# Building a page for Kitabolo
+
+The server does the hearing, thinking, finding, translating and speaking. A page records sound, shows results and carries out steps. The page in `web/` is one example.
+
+## Run your own page
+
+- **A folder of finished files:** `KITABOLO_PAGES=path/to/dist cargo run --release`. Kitabolo then serves that folder at http://localhost:4100 instead of its own page. Addresses without a dot open `index.html`.
+- **A development server,** such as Vite: send `/api` to Kitabolo and leave the host name as it is, because requests from other websites are refused.
+
+```js
+export default { server: { proxy: { "/api": "http://localhost:4100" } } };
+```
+
+Send the header `x-reader` with every request: 16 to 64 letters and digits, made once in the browser and kept. It is the reader's key to their own books, so keep it private.
+
+## Reading aloud, step by step
+
+1. `POST /api/hear` turns a sound clip into text.
+2. `POST /api/ask` turns the text into something to do.
+3. The page does it and shows `feedback`.
+4. `GET /api/page/{id}/translate` brings the open page in the reader's language.
+5. `POST /api/speak` reads one sentence aloud.
+
+## Requests
+
+### `POST /api/hear?language=hi-IN&hint=&long=1800&asleep=false`
+
+The body is a WAV or WebM clip, with its type in `content-type`. `long` is its length in milliseconds, `language` is the language the reader last spoke, and `hint` is the `hint` from the reply before.
+
+```json
+{"text": "पाँच पन्ने पीछे जाओ", "language": "hi-IN", "hint": "hi-IN", "call": null, "ms": 160}
+```
+
+- `language` is null when it is not one of the nine. Then keep the usual one.
+- `call` is `"sleep"` or `"wake"` when the reader only called the app. Do that at once and skip `/api/ask`.
+- With `asleep=true`, `text` is empty unless the app was called by its name.
+
+### `POST /api/ask`
+
+```json
+{
+  "text": "two pages on and bigger letters", "language": "hi-IN", "voice": true, "chat": [], "agreed": null,
+  "screen": {
+    "open": "Dracula, page 27 of 316", "cards": [], "past": ["Emma: a clever matchmaker"], "aloud": true,
+    "confirming": null, "last": null, "talk": null, "recent": ["Reader: go to page 27. Steps: page =27."],
+    "now": {"title": "Dracula", "page": 27, "of": 316, "language": "hi-IN", "speed": 1, "volume": 100, "letters": 0, "lights": true, "night": false}
+  }
+}
+```
+
+Only `text` and `language` are required, but the more of `screen` is filled in, the better it understands "a bit more", "the second one" or "no, not that".
+
+| Field | What to send |
+| --- | --- |
+| `voice` | `true` for speech. Speech not meant for the app is then ignored. |
+| `chat` | the questions and answers so far, as `[question, answer]`, at most 4 |
+| `agreed` | the kind of request the reader said yes to, or `"find"` to carry out a `find` step |
+| `open` | the title, page and page count of the open book, or null |
+| `cards` | the results on the screen, in order, so "the second one" works. At most 12. |
+| `past` | earlier books as `title: the words that found it`. At most 12. |
+| `confirming` | the question on the screen that waits for yes or no |
+| `last` | what the app did last, if it can still be undone |
+| `recent` | up to 6 lines, `Reader: words. Steps: wrote.`, using `wrote` from earlier replies |
+
+The reply always has `act` and `intent`:
+
+| `act` | Meaning |
+| --- | --- |
+| `ignore` | It was not meant for the app. Go on as before. |
+| `reply` | Show and speak `text`. |
+| `check` | Ask the reader yes or no first. On yes, carry out `steps`, or ask again with `agreed` set to `intent.kind` if there are none. |
+| `do` | Use whichever of the fields below are there. |
+
+- `steps`: carry these out in order.
+- `question` and `answers`: ask the reader this and offer the answers.
+- `cards`: pages of books. `scene` is the paragraph to open at, and `why` is a reason when there is one.
+- `pieces`: articles and links. One with a `site` opens with `/api/article`. Any other opens its `url` on its own website.
+- `missing`: a book that is not here. If `add` is a number, `/api/bring` can fetch it.
+- `exact`: false when only the book was found, not the page.
+- none of these: `intent.kind` is the answer, such as `yes`, `no`, `pick` with `intent.item`, or `question`.
+
+#### Steps
+
+`page`, `chapter`, `speed`, `volume` and `letters` carry `to` or `by`. `page` can also carry `part`, a percentage, or `last`, the pages before the last one. `language`, `lights`, `night` and `pick` carry `to`. `find`, `open` and `explain` carry `text`. The rest are plain: `read`, `again`, `stop`, `original`, `library`, `finished`, `home`, `help`, `close`, `done`, `sleep`, `mute`, `undo`.
+
+#### Feedback
+
+Every reply with steps has `feedback`, so that the reader can see what was done:
+
+```json
+{
+  "did": [
+    {"do": "page", "from": 27, "to": 29, "of": 316, "limit": false},
+    {"do": "letters", "from": 0, "to": 1, "limit": false}
+  ],
+  "undo": [{"do": "letters", "to": 0}, {"do": "page", "to": 27}]
+}
+```
+
+- `limit` is true when it could not go as far as was asked, such as past the last page.
+- `undo` holds the steps that put everything back. It is null when nothing changed or when a step left the page, such as `find` or `open`. For those, the page keeps what it showed before.
+- The values come from `screen.now`, so send it with every request.
+
+### Books and pages
+
+| Request | Reply |
+| --- | --- |
+| `GET /api/page/{id}` | `title`, `author`, `number`, `of`, `language`, `url` and `parts`, each a list of paragraphs. The next page is `id + 1`. |
+| `GET /api/page/{id}/translate?language=ta-IN` | one JSON line for each part as it is ready: `{"part": 0, "lines": ["…"]}`, or `error` and `code`. Parts can arrive in any order. |
+| `GET /api/page/{id}/part/{part}?language=ta-IN` | the lines of one part, to try again |
+| `GET /api/page/{id}/go/{to}` | `id` and `scene` of a chapter, where `to` is `start`, `next` or `back`, or null |
+| `POST /api/article` with `site`, `language`, `title` from a piece | the first page of the article |
+| `POST /api/bring` with `id`, `text`, `language`, `plan`, `wanted` | fetches a missing book: `cards` and `exact`. `id` is `missing.add`, `plan` comes from the reply and `wanted` is its `intent.kind`. |
+| `POST /api/answer` with `page`, `text`, `language` | `text`, an answer from the page. Add `sentence` to get the meaning of a word in it. |
+| `GET /api/library`, `POST /api/library?name=file.pdf`, `DELETE /api/library/{id}` | the reader's own books: list, add, remove |
+| `GET /api/examples`, `GET /api/info`, `GET /api/labels?language=ta-IN` | example scenes, the languages, and all words for buttons in that language |
+
+### `POST /api/speak`
+
+Send `text`, `language` and, for words from a page, `page`. The reply has `audio`, a data address to play, and `words`, the second at which each word starts, for lighting them up. It speaks only text that came from a page, an answer or the labels, at most 600 letters at a time.
+
+## When something fails
+
+Failed requests have `error` in English and a `code`. The labels have a sentence for each code in every language.
+
+| `code` | Meaning |
+| --- | --- |
+| `slow` | too many requests in a minute |
+| `used`, `quiet` | today's credit is used up, or only the part for listening |
+| `busy` | Sarvam is busy, or there is no room |
+| `full`, `long` | the reader's library is full, or the book is too long |
+| `trouble` | anything else |

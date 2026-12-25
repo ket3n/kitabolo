@@ -173,26 +173,49 @@ async fn go(desk: Desk, Param((id, to)): Param<(u32, String)>) -> Result<Json<Va
     )))
 }
 
-async fn file(uri: Uri) -> Response {
+/// Serves the page that is built in, or the folder named in `KITABOLO_PAGES`.
+async fn file(State(app): State<Arc<App>>, uri: Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
-    let path = if path.is_empty() { "index.html" } else { path };
+    let whole = path.is_empty() || app.pages.is_some() && !path.contains('.');
+    if path.starts_with("api/") {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let path = if whole { "index.html" } else { path };
     let kind = match path.rsplit_once('.').map(|p| p.1) {
         Some("html") => "text/html; charset=utf-8",
         Some("css") => "text/css",
-        Some("js") => "text/javascript",
+        Some("js" | "mjs") => "text/javascript",
+        Some("json" | "map") => "application/json",
+        Some("svg") => "image/svg+xml",
+        Some("png") => "image/png",
+        Some("jpg" | "jpeg") => "image/jpeg",
+        Some("webp") => "image/webp",
+        Some("ico") => "image/x-icon",
+        Some("woff2") => "font/woff2",
+        Some("mp3") => "audio/mpeg",
+        Some("wasm") => "application/wasm",
         _ => return StatusCode::NOT_FOUND.into_response(),
     };
-    match WEB.get_file(path) {
-        Some(file) => (
-            [
-                (header::CONTENT_TYPE, kind),
-                (header::CACHE_CONTROL, "no-cache"),
-            ],
-            file.contents(),
-        )
-            .into_response(),
-        None => StatusCode::NOT_FOUND.into_response(),
-    }
+    let found = match &app.pages {
+        Some(folder) => tokio::fs::canonicalize(folder.join(path))
+            .await
+            .ok()
+            .filter(|full| full.starts_with(folder)),
+        None => None,
+    };
+    let bytes = match (&app.pages, found) {
+        (Some(_), Some(full)) => tokio::fs::read(full).await.ok().map(Bytes::from),
+        (Some(_), None) => None,
+        (None, _) => WEB.get_file(path).map(|f| Bytes::from_static(f.contents())),
+    };
+    let headers = [
+        (header::CONTENT_TYPE, kind),
+        (header::CACHE_CONTROL, "no-cache"),
+    ];
+    bytes.map_or_else(
+        || StatusCode::NOT_FOUND.into_response(),
+        |bytes| (headers, bytes).into_response(),
+    )
 }
 
 #[derive(Deserialize)]

@@ -242,7 +242,6 @@ pub fn photo(name: &str) -> Option<&'static str> {
     }
 }
 
-/// Makes a book from words that were read from pictures.
 pub fn from_pictures(name: &str, text: String) -> Result<Imported> {
     ensure!(letters(&text) > 20, "No words were found in this picture.");
     bound(Raw {

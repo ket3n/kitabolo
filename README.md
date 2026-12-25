@@ -47,7 +47,7 @@ To find scenes better from the first request, also run `cargo run --release -- p
 
 ## Your voice and your searches
 
-While the microphone is on, Kitabolo hears everyone nearby. Your computer sends that speech to Sarvam to turn it into text, and does not keep the sound. Kitabolo decides whether words were meant for it only after they reach Sarvam, so talk it ignores is sent too.
+While the microphone is on, Kitabolo hears everyone nearby. Your computer sends that speech to Sarvam to turn it into text, and does not keep the sound. Kitabolo decides whether words were meant for it only after they reach Sarvam, so talk it ignores is sent too. Clips under three seconds are sent twice, to catch both short commands and a change of language.
 
 Each request also carries what is needed to understand it:
 
@@ -62,7 +62,7 @@ When Kitabolo sleeps, it still sends nearby speech to Sarvam, because that is ho
 
 The history of requests stays in your browser until you clear it. Articles you open, translated pages and everything Kitabolo says aloud, including its replies to you, are saved on the computer that runs it, so the same words are not paid for twice.
 
-Books you add are stored on that computer too. Their text goes to Sarvam once, to get them ready for search, and parts of it again when Kitabolo translates, explains or reads them aloud. Photos and scanned books are sent to Sarvam to be read, which keeps them for up to 8 days.
+Books you add are stored on that computer too. Their text goes to Sarvam once, to get them ready for search, and parts of it again when Kitabolo translates, explains or reads them aloud. Photos and scanned books are sent to Sarvam to be read. Sarvam keeps them and the results for 45 days by default, according to its [documentation](https://docs.sarvam.ai/doc-ai/resources/data-retention).
 
 When a scene is hard to place, a plain English version of it is searched on Wikipedia.
 
@@ -114,7 +114,7 @@ cargo test
 cargo test --test understanding -- --ignored --nocapture
 ```
 
-The second command calls Sarvam and checks what the app understands from spoken-style phrases in Hindi, Hinglish, Marathi, Tamil, Bengali, Telugu and Gujarati.
+The second command calls Sarvam, which costs credit, and checks what the app understands from spoken-style phrases in Hindi, Hinglish, Marathi, Tamil, Bengali, Telugu and Gujarati. The room talk test currently gets 121 of 131 right, just under its target of 93%, so it fails.
 
 ## More books
 

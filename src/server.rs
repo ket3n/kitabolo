@@ -184,6 +184,11 @@ fn changed(speech: &Speech, heard: &Heard) -> bool {
         && (speech.long >= CLEAR || heard.language == speech.hint)
 }
 
+/// Saaras knows more languages than the app offers, and those requests stay in the usual one.
+fn offered(heard: &str) -> Option<&str> {
+    Some(heard).filter(|l| language(l).is_ok())
+}
+
 /// Hears short clips twice: finding the language by itself, and expecting command words in the usual one.
 async fn hear(
     desk: Desk,
@@ -228,7 +233,7 @@ async fn hear(
         (free, told, None)
     };
     Ok(Json(
-        json!({"text": heard.text, "language": heard.language, "hint": hint, "call": told, "ms": ms(clock)}),
+        json!({"text": heard.text, "language": offered(&heard.language), "hint": hint, "call": told, "ms": ms(clock)}),
     ))
 }
 
@@ -560,6 +565,7 @@ struct Wanted {
 async fn article(desk: Desk, Json(wanted): Json<Wanted>) -> Result<Json<Value>, Fail> {
     desk.pace(Kind::Ask)?;
     short([&wanted.title])?;
+    language(&wanted.language)?;
     let App { shelf, sources, .. } = &*desk.app;
     let url = sources::link(wanted.site, &wanted.language, &wanted.title);
     let id = match shelf.article(&url) {
@@ -828,6 +834,14 @@ mod tests {
     fn knows_a_bare_no() {
         assert!(bare("नहीं, नहीं नहीं।") && bare("No no") && bare("नहीं जी"));
         assert!(!bare("नहीं, पाँच पन्ने पीछे जाओ"));
+    }
+
+    #[test]
+    fn follows_only_languages_it_offers() {
+        assert_eq!(offered("ta-IN"), Some("ta-IN"));
+        for other in ["ur-IN", "od-IN", "ml-IN", ""] {
+            assert_eq!(offered(other), None);
+        }
     }
 
     #[test]

@@ -51,6 +51,7 @@ struct Line {
     chat: Room,
     decide: Room,
     embed: Room,
+    hand_in: Room,
     see: Room,
     listen: Room,
     speak: Room,
@@ -59,13 +60,16 @@ struct Line {
 /// How many calls of one kind may run at once.
 struct Room {
     name: &'static str,
+    /// The most rupees one call is expected to cost.
+    dearest: f64,
     slots: Semaphore,
 }
 
 impl Room {
-    fn new(name: &'static str, most: usize) -> Self {
+    fn new(name: &'static str, most: usize, dearest: f64) -> Self {
         Self {
             name,
+            dearest,
             slots: Semaphore::new(most),
         }
     }
@@ -128,12 +132,13 @@ impl Sarvam {
             key: std::env::var("SARVAM_API_KEY")
                 .ok()
                 .filter(|k| !k.trim().is_empty()),
-            chat: Room::new("chat", 10),
-            decide: Room::new("decide", 10),
-            embed: Room::new("embed", 4),
-            see: Room::new("see", 4),
-            listen: Room::new("listen", 10),
-            speak: Room::new("speak", 10),
+            chat: Room::new("chat", 10, 0.1),
+            decide: Room::new("decide", 10, 0.02),
+            embed: Room::new("embed", 4, 0.05),
+            hand_in: Room::new("hand in pages", 4, 10.0),
+            see: Room::new("see", 4, 0.0),
+            listen: Room::new("listen", 10, 0.5),
+            speak: Room::new("speak", 10, 1.2),
         };
         Ok(Self {
             line: Arc::new(line),
@@ -160,9 +165,10 @@ impl Sarvam {
             .key
             .as_deref()
             .context("SARVAM_API_KEY is not set, so only saved scenes work")?;
-        if let Some((limits, reader)) = &self.payer {
-            limits.afford(reader, listening)?;
-        }
+        let payer = self.payer.as_ref();
+        let _hold = payer
+            .map(|(limits, reader)| limits.hold(reader, listening, room.dearest))
+            .transpose()?;
         let started = Instant::now();
         let mut stalled = false;
         for attempt in 0..5 {
@@ -318,7 +324,7 @@ impl Sarvam {
         let jobs = format!("{BASE}/doc-ai/v1/job");
         let job = self
             .send(
-                &self.line.see,
+                &self.line.hand_in,
                 |_| 0.0,
                 || {
                     let part = multipart::Part::bytes(file.to_vec())

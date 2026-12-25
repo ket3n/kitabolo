@@ -19,7 +19,7 @@ use axum::{
         DefaultBodyLimit, FromRequestParts, MatchedPath, Path as Param, Query, Request, State,
     },
     http::{HeaderMap, StatusCode, Uri, header, request::Parts},
-    middleware::{Next, from_fn_with_state},
+    middleware::{Next, from_fn, from_fn_with_state},
     response::{IntoResponse, Response},
     routing::{delete, get, post},
 };
@@ -111,6 +111,20 @@ impl FromRequestParts<Arc<App>> for Desk {
 
 fn ms(from: Instant) -> f64 {
     (from.elapsed().as_secs_f64() * 1e4).round() / 10.0
+}
+
+/// Another website must not spend the owner's credit through a visitor's browser.
+fn from_elsewhere(headers: &HeaderMap) -> bool {
+    let text = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
+    let origin = text("origin").map(|o| o.split_once("://").map_or(o, |o| o.1));
+    text("sec-fetch-site") == Some("cross-site") || origin.is_some() && origin != text("host")
+}
+
+async fn only_ours(request: Request, next: Next) -> Response {
+    if request.uri().path().starts_with("/api/") && from_elsewhere(request.headers()) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    next.run(request).await
 }
 
 /// Notes how long the reader waited for each kind of request.
@@ -837,6 +851,7 @@ async fn serve(dir: &Path) -> Result<()> {
         .route("/api/page/{id}/translate", get(translate))
         .route("/api/speak", post(speak))
         .route_layer(from_fn_with_state(app.clone(), timed))
+        .layer(from_fn(only_ours))
         .layer(DefaultBodyLimit::max(5 << 20))
         .with_state(app);
     let port = std::env::var("PORT").unwrap_or_else(|_| "4100".to_owned());
@@ -854,6 +869,26 @@ mod tests {
     fn knows_a_bare_no() {
         assert!(bare("नहीं, नहीं नहीं।") && bare("No no") && bare("नहीं जी"));
         assert!(!bare("नहीं, पाँच पन्ने पीछे जाओ"));
+    }
+
+    #[test]
+    fn other_websites_are_refused() {
+        let elsewhere = |pairs: &[(&'static str, &str)]| {
+            let pairs = pairs.iter().map(|(k, v)| (*k, v.parse().unwrap()));
+            let mut headers = HeaderMap::new();
+            pairs.for_each(|(k, v)| _ = headers.insert(k, v));
+            from_elsewhere(&headers)
+        };
+        let host = ("host", "localhost:4100");
+        assert!(!elsewhere(&[host]));
+        assert!(!elsewhere(&[
+            host,
+            ("origin", "http://localhost:4100"),
+            ("sec-fetch-site", "same-origin")
+        ]));
+        assert!(elsewhere(&[host, ("origin", "https://other.example")]));
+        assert!(elsewhere(&[host, ("origin", "null")]));
+        assert!(elsewhere(&[host, ("sec-fetch-site", "cross-site")]));
     }
 
     #[test]

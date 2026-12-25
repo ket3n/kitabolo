@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, VecDeque},
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{Arc, Mutex},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -47,6 +47,7 @@ struct Day {
 struct Reader {
     recent: HashMap<Kind, VecDeque<Instant>>,
     spent: f64,
+    held: f64,
 }
 
 impl Reader {
@@ -58,6 +59,7 @@ impl Reader {
 
 struct State {
     day: Day,
+    held: f64,
     readers: HashMap<String, Reader>,
 }
 
@@ -66,6 +68,19 @@ pub struct Limits {
     cap: Option<f64>,
     file: PathBuf,
     state: Mutex<State>,
+}
+
+/// Money set aside for a call that is still running.
+pub struct Hold {
+    limits: Arc<Limits>,
+    reader: String,
+    most: f64,
+}
+
+impl Drop for Hold {
+    fn drop(&mut self) {
+        self.limits.release(&self.reader, self.most);
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -118,6 +133,7 @@ impl Limits {
             file,
             state: Mutex::new(State {
                 day,
+                held: 0.0,
                 readers: HashMap::new(),
             }),
         }
@@ -126,7 +142,9 @@ impl Limits {
     pub fn pace(&self, reader: &str, kind: Kind) -> Result<()> {
         let mut state = self.state.lock().unwrap();
         if state.readers.len() >= MOST_READERS && !state.readers.contains_key(reader) {
-            state.readers.retain(|_, r| r.spent > 0.0 || r.active());
+            state
+                .readers
+                .retain(|_, r| r.spent > 0.0 || r.held > 0.0 || r.active());
             if state.readers.len() >= MOST_READERS {
                 bail!(Stop::TooFast);
             }
@@ -150,10 +168,15 @@ impl Limits {
     }
 
     pub fn afford(&self, reader: &str, listening: bool) -> Result<()> {
-        self.afford_on(today(), reader, listening)
+        self.set_aside_on(today(), reader, listening, 0.0)
     }
 
+    #[cfg(test)]
     fn afford_on(&self, day: u64, reader: &str, listening: bool) -> Result<()> {
+        self.set_aside_on(day, reader, listening, 0.0)
+    }
+
+    fn set_aside_on(&self, day: u64, reader: &str, listening: bool, most: f64) -> Result<()> {
         let mut state = self.state.lock().unwrap();
         if state.day.number != day {
             *state = State {
@@ -161,11 +184,12 @@ impl Limits {
                     number: day,
                     ..Day::default()
                 },
+                held: state.held,
                 readers: HashMap::new(),
             };
         }
         let Some(cap) = self.cap else { return Ok(()) };
-        if state.day.spent >= cap {
+        if state.day.spent + state.held >= cap {
             bail!(Stop::DayDone);
         }
         if listening && state.day.listening >= cap * LISTENING_SHARE {
@@ -174,11 +198,34 @@ impl Limits {
         if state
             .readers
             .get(reader)
-            .is_some_and(|own| own.spent >= cap * READER_SHARE)
+            .is_some_and(|own| own.spent + own.held >= cap * READER_SHARE)
         {
             bail!(Stop::ReaderDone);
         }
+        state.held += most;
+        state.readers.entry(reader.to_owned()).or_default().held += most;
         Ok(())
+    }
+
+    /// Sets money aside for a call, so that calls made at the same time cannot pass the limit together.
+    pub fn hold(self: &Arc<Self>, reader: &str, listening: bool, most: f64) -> Result<Hold> {
+        self.set_aside_on(today(), reader, listening, most)?;
+        Ok(Hold {
+            limits: self.clone(),
+            reader: reader.to_owned(),
+            most,
+        })
+    }
+
+    fn release(&self, reader: &str, most: f64) {
+        if self.cap.is_none() {
+            return;
+        }
+        let mut state = self.state.lock().unwrap();
+        state.held = (state.held - most).max(0.0);
+        if let Some(own) = state.readers.get_mut(reader) {
+            own.held = (own.held - most).max(0.0);
+        }
     }
 
     pub fn spend(&self, reader: &str, rupees: f64, listening: bool) {
@@ -220,6 +267,18 @@ mod tests {
         );
         assert!(limits.afford_on(5, "b", false).is_ok());
         assert!(limits.afford_on(6, "a", false).is_ok());
+    }
+
+    #[test]
+    fn calls_at_the_same_time_cannot_pass_the_limit_together() {
+        let (_dir, limits) = limits(Some(100.0));
+        let limits = Arc::new(limits);
+        let holds: Vec<_> = (0..50)
+            .filter_map(|n| limits.hold(&format!("r{n}"), false, 10.0).ok())
+            .collect();
+        assert_eq!(holds.len(), 10);
+        drop(holds);
+        assert!(limits.hold("r1", false, 10.0).is_ok());
     }
 
     #[test]

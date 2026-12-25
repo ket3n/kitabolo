@@ -39,6 +39,19 @@ export function sing(sound, run, onword = () => {}) {
   });
 }
 
+/// Two short notes, for when words cannot be spoken but the screen has something to say.
+export function chime() {
+  const sound = new AudioContext(), loud = new GainNode(sound, { gain: memory.volume * .15 });
+  loud.connect(sound.destination);
+  [523, 392].forEach((frequency, n) => {
+    const note = new OscillatorNode(sound, { frequency });
+    note.connect(loud);
+    note.start(n * .16);
+    note.stop(n * .16 + .14);
+    if (n) note.onended = () => sound.close();
+  });
+}
+
 export async function speak(text) {
   if (!text) return;
   halt();
@@ -48,6 +61,6 @@ export async function speak(text) {
     voice.saying = text;
     await sing(sound, run);
     if (run === voice.run) await nap(150);
-  } catch { /* the words are on the screen */ }
+  } catch { if (run === voice.run) chime(); }
   if (run === voice.run && document.body.dataset.mood === "speaking") mood("ready");
 }

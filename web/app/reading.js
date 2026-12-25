@@ -83,18 +83,21 @@ export function finish(loud = false) {
   if (loud) tell(t("goal"), [], 4000);
 }
 
-let asked = 0;
 export async function question(text, sentence) {
-  const turn = ++asked;
   halt();
+  const run = voice.run;
   mood("thinking");
   try {
     const got = await send("/api/answer", { page: state.page.id, text, sentence, language: memory.language });
-    if (turn !== asked) return;
+    if (run !== voice.run) return;
     mood("ready");
     tell(sentence ? `${text}: ${got.text}` : got.text);
     if (!sentence) await speak(got.text);
-  } catch (error) { mood("ready"); tell(error.message); }
+  } catch (error) {
+    if (run !== voice.run) return;
+    mood("ready");
+    tell(error.message);
+  }
 }
 
 export function speed(value) {

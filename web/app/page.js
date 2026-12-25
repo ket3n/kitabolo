@@ -6,7 +6,7 @@ import { quiet, tell, view } from "./screen.js";
 const leaf = { loading: false, visit: 0, at: 0, count: 1, anchor: null, ahead: 0, motion: null };
 const pane = $("pane"), text = $("text");
 
-export const shown = () => state.original ? state.page.language : memory.language;
+export const shown = () => state.original ? state.page.language : tabNow()?.language || memory.language;
 export const firstId = (page = state.page) => page.id - page.number + 1;
 
 export function openTab(tab) {
@@ -179,13 +179,13 @@ export function ahead() {
 export async function showPage(way) {
   halt(true);
   quiet();
-  const visit = ++leaf.visit, tab = tabNow();
+  const visit = ++leaf.visit, tab = tabNow(), from = state.view;
   leaf.loading = true;
   const left = () => visit !== leaf.visit || state.view !== "work";
   mood("ready");
   try {
     const page = await get(`/api/page/${tab.id}`);
-    if (visit !== leaf.visit) return;
+    if (visit !== leaf.visit || state.view !== from) return;
     const paras = page.parts.map(part => part.map(line => make("p", line, "waiting"))), flat = paras.flat();
     if (tab.scene != null) flat[tab.scene]?.classList.add("scene");
     view("work");
@@ -193,7 +193,9 @@ export async function showPage(way) {
       state.page = page;
       $("title").textContent = page.title;
       $("number").textContent = `${page.number} / ${page.of}`;
-      $("original").hidden = page.language === memory.language;
+      $("original").hidden = !state.original && page.language === shown();
+      $("source").hidden = !page.url;
+      if (page.url) Object.assign($("source"), { href: page.url, textContent: page.author });
       $("original").textContent = state.original ? t("translated") : t("original");
       text.lang = shown();
       text.replaceChildren(...flat);
@@ -213,6 +215,8 @@ export async function showPage(way) {
 }
 const retry = () => [[t("retry"), () => showPage(0)]];
 export const loading = () => leaf.loading;
+/// Stops a page that is still on its way from opening after the reader has left.
+export const leave = () => { leaf.visit++; leaf.loading = false; };
 
 async function translate(page, paras, left) {
   const stream = await call(`/api/page/${page.id}/translate?language=${shown()}`);

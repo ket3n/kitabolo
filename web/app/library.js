@@ -37,7 +37,7 @@ function cover(title, small, act, className = "") {
 
 function uploadTile() {
   const box = make("div", "", "own"), face = make("label", "", "face bring"), input = make("input");
-  Object.assign(input, { type: "file", accept: ".epub,.pdf,.txt", multiple: true });
+  Object.assign(input, { type: "file", accept: ".epub,.pdf,.txt,.jpg,.jpeg,.png", multiple: true });
   input.onchange = () => bring([...input.files]);
   face.append(make("b", "+"), make("span", t("upload")), make("small", t("kinds")), input);
   box.append(face);

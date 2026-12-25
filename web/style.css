@@ -25,6 +25,11 @@ p:empty { display: none; }
 
 .top { position: relative; z-index: 3; display: flex; align-items: center; gap: 1rem; padding: .75rem 1.25rem; }
 .brand { font-weight: 700; font-size: 1.25rem; }
+.top .ear { display: flex; align-items: center; gap: .5rem; min-height: 2.75rem; padding: 0 1rem; border: 2px solid var(--shelf); border-radius: 2rem; background: none; color: inherit; font-weight: 600; }
+.top .ear i { width: .7rem; height: .7rem; border-radius: 50%; border: 2px solid currentColor; }
+[data-ear=on] .top .ear i { background: var(--bahi); border-color: var(--bahi); }
+[data-ear=dozing] .top .ear i { background: linear-gradient(90deg, currentColor 50%, transparent 50%); }
+.pane .source { font-weight: 400; margin-right: auto; color: inherit; }
 .top .push { margin-left: auto; }
 .top select { border: 0; background: none; font-weight: 600; min-height: 2.75rem; }
 .top .plain { font-weight: 600; min-height: 2.75rem; text-decoration: underline; text-underline-offset: .25em; }

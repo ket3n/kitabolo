@@ -1,8 +1,8 @@
 import { $, call, level, memory, mood, remember, state, t } from "./base.js";
 import { notice } from "./screen.js";
-import { lower, playing, voice } from "./voice.js";
+import { chime, lower, playing, voice } from "./voice.js";
 
-const QUIET = 850, LONGEST = 24000, SHORTEST = 200, SHORT = 3000, FAINT = .3, RUMBLE = 110, JOIN = 2600, PATIENCE = 12, SAME = .4;
+const QUIET = 850, LONGEST = 24000, SHORTEST = 200, FAINT = .3, RUMBLE = 110, JOIN = 2600, CALL = 6000, PATIENCE = 12, SAME = .5, PASSAGE = 6, WHOLE = .75;
 const ear = { floor: .004, before: [], sound: [], loud: 0, voiced: 0, quiet: 0, talking: false, ignored: 0, ended: 0, waiting: [] };
 let onheard = () => {}, onchange = () => {};
 
@@ -16,11 +16,10 @@ const TAP = `registerProcessor("tap", class extends AudioWorkletProcessor {
 
 export function hears(heard, change) { onheard = heard; onchange = change; }
 
-/// asleep: not started, blocked: refused by the browser, off: muted, resting: nobody spoke to it, on
+/// asleep: not started, blocked: refused by the browser, off: muted, dozing: waits for its name, on
 export function earState() {
-  if (ear.stream) return ear.context.state === "running" ? "on" : "asleep";
+  if (ear.stream) return ear.context.state !== "running" ? "asleep" : ear.dozing ? "dozing" : "on";
   if (ear.refused) return "blocked";
-  if (ear.resting) return "resting";
   return memory.ear ? "asleep" : "off";
 }
 
@@ -40,7 +39,7 @@ export async function wake() {
   if (ear.stream) { await ear.context.resume(); return show(); }
   if (ear.starting || document.hidden) return;
   ear.starting = true;
-  Object.assign(ear, { refused: false, resting: false, ignored: 0 });
+  Object.assign(ear, { refused: false, dozing: false, ignored: 0 });
   try {
     ear.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     const context = ear.context = new AudioContext();
@@ -69,21 +68,28 @@ function close() {
 }
 
 export function mute() { memory.ear = false; remember(); close(); show(); }
-export function rest() { close(); ear.resting = true; show(); }
-export function toggle() { return earState() === "on" ? mute() : wake(); }
+/// Goes on hearing, but only its name wakes it. The server drops everything else it hears.
+export function doze() { ear.dozing = true; hush(false); show(); }
+export function toggle() {
+  const now = earState();
+  if (now === "on") return doze();
+  if (now !== "dozing") return wake();
+  Object.assign(ear, { dozing: false, ignored: 0 });
+  show();
+}
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) { if (ear.stream) { close(); show(); } }
-  else if (!ear.resting && memory.met && memory.ear) wake();
+  if (document.hidden) { if (ear.stream) { ear.slept = ear.dozing; close(); show(); } }
+  else if (memory.met && memory.ear) wake().then(() => { if (ear.slept) doze(); });
 });
 
-export function ignored() { if (++ear.ignored >= PATIENCE) rest(); }
+export function ignored() { if (++ear.ignored >= PATIENCE) doze(); }
 export function understood() { ear.ignored = 0; }
 
 const release = () => ear.waiting.splice(0).forEach(go => go());
 function hush(talking, more = false) {
   ear.talking = talking;
-  lower(talking);
-  if (talking) return mood("listening");
+  lower(talking && !ear.dozing);
+  if (talking) return ear.dozing || mood("listening");
   if (document.body.dataset.mood === "listening") mood(playing() ? "speaking" : "ready");
   if (!more) release();
   else ear.writing = true;
@@ -118,10 +124,10 @@ function hearing(chunk, time) {
 }
 
 async function understand(chunks, rate, joined, over) {
-  const told = write(chunks, rate);
+  const writing = write(chunks, rate);
   hush(false, joined);
-  const text = await told;
-  if (text && !echo(text, over)) onheard(text, joined);
+  const told = await writing;
+  if (told.text && !echo(told.text, over)) await onheard(told.text, joined, told.language, told.call);
   ear.writing = false;
   if (!ear.talking) release();
 }
@@ -129,15 +135,18 @@ async function understand(chunks, rate, joined, over) {
 async function write(chunks, rate) {
   const began = performance.now();
   try {
-    const short = chunks.length * 1024 / rate * 1000 - QUIET < SHORT;
-    const heard = await (await call(`/api/hear?language=${memory.spoken || memory.language}&short=${short}`, { method: "POST", headers: { "content-type": "audio/wav" }, body: wav(chunks, rate) })).json();
+    const long = Math.max(0, Math.round(chunks.length * 1024 / rate * 1000 - QUIET)), asleep = Boolean(ear.dozing);
+    if (asleep && long > CALL) return {};
+    const about = new URLSearchParams({ language: memory.spoken || memory.language, hint: ear.hint || "", long, asleep });
+    const heard = await (await call(`/api/hear?${about}`, { method: "POST", headers: { "content-type": "audio/wav" }, body: wav(chunks, rate) })).json();
     voice.heardIn = performance.now() - began;
-    if (!short && state.languages.some(([code]) => code === heard.language)) { memory.spoken = heard.language; remember(); }
-    return heard.text;
+    ear.hint = heard.hint;
+    if (asleep && heard.text && heard.call !== "sleep") { Object.assign(ear, { dozing: false, ignored: 0 }); show(); }
+    return heard;
   } catch (error) {
-    if (error.code === "quiet") rest();
-    if (!playing()) notice(error.message);
-    return "";
+    if (error.code === "quiet") mute();
+    if (!playing()) { notice(error.message); chime(); }
+    return {};
   }
 }
 
@@ -152,8 +161,9 @@ function repeats(said, source) {
 
 function echo(text, over) {
   const said = words(text);
-  if (over && said.length > 1 && repeats(said, voice.saying)) return true;
-  return document.body.dataset.view === "work" && said.length > 3 && repeats(said, $("text").textContent);
+  const enough = state.asking ? words(voice.saying).length * WHOLE : 2;
+  if (over && said.length > 1 && said.length >= enough && repeats(said, voice.saying)) return true;
+  return document.body.dataset.view === "work" && said.length >= PASSAGE && repeats(said, $("text").textContent);
 }
 
 const power = sound => sound.reduce((sum, v) => sum + v * v, 0);

@@ -1,6 +1,6 @@
 import { $, get, make, memory, state } from "./base.js";
 import { halt, loudness, voice } from "./voice.js";
-import { hears, listenIfAllowed, toggle } from "./ear.js";
+import { hears, listenIfAllowed, mute, toggle } from "./ear.js";
 import { onShut, pickTab, resettle, sentences, shutTab, turnBy, wordsOf } from "./page.js";
 import { finish, listen, question, speed } from "./reading.js";
 import { bring, openPast, showLibrary } from "./library.js";
@@ -12,7 +12,8 @@ const byHand = way => { cancel(); halt(); quiet(); turnBy(way); };
 
 hears(heard, showEar);
 onShut(n => shutTab(n, home));
-$("book").onclick = $("talk").onclick = $("wake").onclick = toggle;
+$("book").onclick = $("talk").onclick = $("wake").onclick = $("ear").onclick = toggle;
+$("micoff").onclick = mute;
 $("home").onclick = () => { cancel(); home(); };
 $("library").onclick = () => { cancel(); showLibrary(); };
 $("resume").onclick = () => { cancel(); memory.tabs.length ? pickTab(memory.on) : openPast(memory.past[0]); };
@@ -74,6 +75,7 @@ document.ondrop = e => {
 
 try {
   const info = await get("/api/info");
+  state.languages = info.languages;
   $("language").append(...info.languages.map(([code, name]) => Object.assign(make("option", new Intl.DisplayNames(code, { type: "language" }).of(code.slice(0, 2)) || name), { value: code })));
   const local = info.languages.find(([code]) => code.slice(0, 2) === navigator.language.slice(0, 2) && code !== "en-IN");
   look();

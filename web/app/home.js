@@ -1,12 +1,12 @@
 import { $, button, clearHistory, get, history, make, memory, mood, narrow, remember, state, t, tabNow } from "./base.js";
 import { halt } from "./voice.js";
 import { earState } from "./ear.js";
-import { openTab, settle, showPage } from "./page.js";
+import { leave, openTab, settle, showPage } from "./page.js";
 import { listen } from "./reading.js";
 import { notice, quiet, status, view } from "./screen.js";
 import { cancel, typed } from "./ask.js";
 
-const HELP = ["find", "mood", "page", "goto", "read", "pace", "mean", "language", "back", "undo"];
+const HELP = ["topic", "find", "mood", "page", "goto", "read", "pace", "mean", "language", "back", "undo"];
 const MOST_SHOWN = 12;
 let examples = [];
 
@@ -25,6 +25,7 @@ async function openExample(card) {
 }
 
 export function home() {
+  leave();
   halt();
   quiet();
   state.chat = [];
@@ -38,12 +39,15 @@ export function home() {
 }
 
 export function showEar(ear) {
-  $("book").setAttribute("aria-label", ear === "on" ? t("muted") : t("wake"));
+  const word = { on: "ear_on", dozing: "ear_dozing" }[ear] || "ear_off", act = ear === "on" ? "sleep" : "wake";
+  $("earword").textContent = t(word);
+  for (const id of ["book", "talk", "ear"]) { $(id).setAttribute("aria-label", `${t(word)}. ${t(act)}`); $(id).title = t(act); }
+  $("micoff").hidden = ear !== "dozing";
   $("wake").hidden = ear === "on";
   $("wake").textContent = t("wake");
   $("privacy").hidden = memory.met && ear !== "asleep" || ear === "on";
   if (ear === "blocked" && state.view !== "home") notice(t("blocked"));
-  if (state.view === "home") status({ on: t("hearing"), off: t("muted"), blocked: t("blocked"), resting: t("resting"), asleep: "" }[ear]);
+  if (state.view === "home") status({ on: t("hearing"), off: t("muted"), blocked: t("blocked"), dozing: t("dozing"), asleep: "" }[ear]);
 }
 
 export async function dress(code) {
@@ -64,7 +68,7 @@ export async function dress(code) {
   showEar(earState());
 }
 
-const ANYWHERE = ["find", "mood", "language", "back"];
+const ANYWHERE = ["topic", "find", "mood", "language", "back"];
 function showHistory() {
   const said = history.slice(-MOST_SHOWN).reverse().map(({ when, heard, said, book, page }) => {
     const row = make("li"), after = said || (book ? `${book}, ${page}` : "");

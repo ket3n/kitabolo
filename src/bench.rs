@@ -1,6 +1,12 @@
 use crate::library::Library;
 use anyhow::Result;
-use std::{fs::File, hint::black_box, os::{fd::AsRawFd, unix::fs::FileExt}, path::Path, time::{Duration, Instant}};
+use std::{
+    fs::File,
+    hint::black_box,
+    os::{fd::AsRawFd, unix::fs::FileExt},
+    path::Path,
+    time::{Duration, Instant},
+};
 
 const ASKS: &[&str] = &[
     "a girl follows a white rabbit down a deep hole rabbit hole fall girl run",
@@ -28,7 +34,12 @@ impl Dice {
 fn show(name: &str, mut times: Vec<Duration>) {
     times.sort_unstable();
     let at = |p: f64| times[((times.len() - 1) as f64 * p) as usize].as_nanos() as f64 / 1000.0;
-    println!("{name:<44} middle {:>9.2} us   99th {:>9.2} us   runs {}", at(0.5), at(0.99), times.len());
+    println!(
+        "{name:<44} middle {:>9.2} us   99th {:>9.2} us   runs {}",
+        at(0.5),
+        at(0.99),
+        times.len()
+    );
 }
 
 pub fn run(dir: &Path) -> Result<()> {
@@ -38,7 +49,12 @@ pub fn run(dir: &Path) -> Result<()> {
     let (terms, postings) = lib.stats();
     println!(
         "{} books, {} pages, {} MB, {} words, {} entries, opened in {:.1} ms",
-        lib.books.len(), lib.page_count(), lib.bytes() / 1_000_000, terms, postings, opened.as_secs_f64() * 1000.0
+        lib.books.len(),
+        lib.page_count(),
+        lib.bytes() / 1_000_000,
+        terms,
+        postings,
+        opened.as_secs_f64() * 1000.0
     );
     let mut dice = Dice(0x9E3779B97F4A7C15);
     let sum = |s: &str| s.bytes().fold(0u64, |a, b| a.wrapping_add(b as u64));
@@ -57,7 +73,9 @@ pub fn run(dir: &Path) -> Result<()> {
     }
     show("page, first read from disk", cold);
 
-    let ids: Vec<u32> = (0..100_000).map(|_| dice.below(lib.page_count()) as u32).collect();
+    let ids: Vec<u32> = (0..100_000)
+        .map(|_| dice.below(lib.page_count()) as u32)
+        .collect();
     for &id in &ids {
         black_box(sum(lib.page(id).unwrap().0));
     }
@@ -71,7 +89,8 @@ pub fn run(dir: &Path) -> Result<()> {
     let naive = ids.iter().take(500).map(|&id| {
         let (page, book) = lib.page(id).unwrap();
         let start = page.as_ptr() as usize - lib.page(0).unwrap().0.as_ptr() as usize;
-        let first = lib.page(book.first).unwrap().0.as_ptr() as usize - lib.page(0).unwrap().0.as_ptr() as usize;
+        let first = lib.page(book.first).unwrap().0.as_ptr() as usize
+            - lib.page(0).unwrap().0.as_ptr() as usize;
         let last = lib.page(book.first + book.pages - 1).unwrap().0;
         let end = last.as_ptr() as usize + last.len() - lib.page(0).unwrap().0.as_ptr() as usize;
         let t = Instant::now();

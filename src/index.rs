@@ -25,7 +25,8 @@ struct Term {
 }
 
 pub fn letter(c: char) -> bool {
-    c.is_alphabetic() || (('\u{900}'..='\u{D7F}').contains(&c) && !c.is_numeric() && !"।॥".contains(c))
+    c.is_alphabetic()
+        || (('\u{900}'..='\u{D7F}').contains(&c) && !c.is_numeric() && !"।॥".contains(c))
 }
 
 pub fn terms_of(text: &str, mut each: impl FnMut(&str)) {
@@ -40,7 +41,10 @@ pub fn terms_of(text: &str, mut each: impl FnMut(&str)) {
             continue;
         }
         if word.len() >= 3 && !STOP.contains(&word.as_str()) {
-            let stem = ["ing", "ed", "es", "s"].iter().find_map(|end| word.strip_suffix(end)).unwrap_or(&word);
+            let stem = ["ing", "ed", "es", "s"]
+                .iter()
+                .find_map(|end| word.strip_suffix(end))
+                .unwrap_or(&word);
             each(stem);
         }
         word.clear();
@@ -102,8 +106,12 @@ pub fn build(dir: &Path, name: &str, texts: &[&str]) -> Result<()> {
             File::create(dir.join(format!("{name}.{part}")))?,
         ))
     };
-    let (mut names, mut terms, mut docs, mut weights) =
-        (create("names")?, create("terms")?, create("docs")?, create("weights")?);
+    let (mut names, mut terms, mut docs, mut weights) = (
+        create("names")?,
+        create("terms")?,
+        create("docs")?,
+        create("weights")?,
+    );
     let (mut name_at, mut post_at) = (0u64, 0u64);
     for (term, list) in &sorted {
         terms.write_all(bytemuck::bytes_of(&Term {
@@ -170,7 +178,9 @@ impl Index {
     fn list(&self, word: &str, within: &Range<u32>) -> Option<List<'_>> {
         let table = self.table();
         let name = |t: &Term| &self.names[t.name_at as usize..][..t.name_len as usize];
-        let at = table.binary_search_by(|t| name(t).cmp(word.as_bytes())).ok()?;
+        let at = table
+            .binary_search_by(|t| name(t).cmp(word.as_bytes()))
+            .ok()?;
         let term = table[at];
         let start = term.post_at as usize;
         let all: &[u32] = bytemuck::cast_slice(&self.docs);
@@ -204,8 +214,11 @@ impl Index {
                     *score += w as f32 * list.scale;
                 }
             }
-            let mut hits: Vec<(u32, f32)> =
-                s.touched.drain(..).map(|d| (d, std::mem::take(&mut s.scores[d as usize]))).collect();
+            let mut hits: Vec<(u32, f32)> = s
+                .touched
+                .drain(..)
+                .map(|d| (d, std::mem::take(&mut s.scores[d as usize])))
+                .collect();
             let order = |a: &(u32, f32), b: &(u32, f32)| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0));
             if hits.len() > k {
                 hits.select_nth_unstable_by(k, order);
@@ -224,7 +237,10 @@ mod tests {
     #[test]
     fn keeps_indian_words_whole() {
         let mut words = Vec::new();
-        terms_of("हामिद ने चिमटा खरीदा। Seven boys", |w| words.push(w.to_owned()));
+        terms_of(
+            "हामिद ने चिमटा खरीदा। Seven boys",
+            |w| words.push(w.to_owned()),
+        );
         assert_eq!(words, ["हामिद", "ने", "चिमटा", "खरीदा", "seven", "boy"]);
     }
 }

@@ -41,7 +41,9 @@ impl Sarvam {
                 .pool_idle_timeout(Duration::from_secs(300))
                 .tcp_keepalive(Duration::from_secs(30))
                 .build()?,
-            key: std::env::var("SARVAM_API_KEY").ok().filter(|k| !k.trim().is_empty()),
+            key: std::env::var("SARVAM_API_KEY")
+                .ok()
+                .filter(|k| !k.trim().is_empty()),
             chat: Semaphore::new(10),
             decide: Semaphore::new(10),
             listen: Semaphore::new(10),
@@ -54,7 +56,10 @@ impl Sarvam {
     }
 
     async fn send(&self, slots: &Semaphore, make: impl Fn() -> RequestBuilder) -> Result<Value> {
-        let key = self.key.as_deref().context("SARVAM_API_KEY is not set, so only saved scenes work")?;
+        let key = self
+            .key
+            .as_deref()
+            .context("SARVAM_API_KEY is not set, so only saved scenes work")?;
         let started = Instant::now();
         for attempt in 0..5 {
             let slot = slots.acquire().await?;
@@ -63,9 +68,13 @@ impl Sarvam {
             if status.is_success() {
                 return Ok(reply.json().await?);
             }
-            if status != StatusCode::TOO_MANY_REQUESTS && status != StatusCode::SERVICE_UNAVAILABLE {
+            if status != StatusCode::TOO_MANY_REQUESTS && status != StatusCode::SERVICE_UNAVAILABLE
+            {
                 let text = reply.text().await?;
-                bail!("Sarvam {status}: {}", text.chars().take(200).collect::<String>());
+                bail!(
+                    "Sarvam {status}: {}",
+                    text.chars().take(200).collect::<String>()
+                );
             }
             let wait = reply
                 .headers()
@@ -93,19 +102,29 @@ impl Sarvam {
         let reply = self
             .send(&self.chat, || self.http.post(&url).json(&body))
             .await?;
-        let text = reply["choices"][0]["message"]["content"].as_str().context("empty reply")?;
+        let text = reply["choices"][0]["message"]["content"]
+            .as_str()
+            .context("empty reply")?;
         Ok(text.trim().to_owned())
     }
 
     pub async fn decide(&self, state: &Value, questions: &Value) -> Result<Value> {
         let body = json!({"model": "sarvam-prism", "state": state, "questions": questions});
         let url = format!("{BASE}/v2/systemone");
-        let mut reply = self.send(&self.decide, || self.http.post(&url).json(&body)).await?;
+        let mut reply = self
+            .send(&self.decide, || self.http.post(&url).json(&body))
+            .await?;
         Ok(reply["answers"].take())
     }
 
     pub async fn encyclopedia(&self, query: &str) -> Result<Vec<String>> {
-        let ask = [("action", "query"), ("list", "search"), ("format", "json"), ("srlimit", "5"), ("srsearch", query)];
+        let ask = [
+            ("action", "query"),
+            ("list", "search"),
+            ("format", "json"),
+            ("srlimit", "5"),
+            ("srsearch", query),
+        ];
         let reply: Value = self
             .http
             .get("https://en.wikipedia.org/w/api.php")
@@ -116,11 +135,18 @@ impl Sarvam {
             .await?
             .json()
             .await?;
-        let hits = reply["query"]["search"].as_array().map(Vec::as_slice).unwrap_or_default();
+        let hits = reply["query"]["search"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default();
         Ok(hits
             .iter()
             .map(|h| {
-                let about = h["snippet"].as_str().unwrap_or_default().replace("<span class=\"searchmatch\">", "").replace("</span>", "");
+                let about = h["snippet"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .replace("<span class=\"searchmatch\">", "")
+                    .replace("</span>", "");
                 format!("{}: {about}", h["title"].as_str().unwrap_or_default())
             })
             .collect())
@@ -132,12 +158,18 @@ impl Sarvam {
             "model": "bulbul:v4-flash", "speaker": speaker,
         });
         let url = format!("{BASE}/text-to-speech");
-        let reply = self.send(&self.speak, || self.http.post(&url).json(&body)).await?;
+        let reply = self
+            .send(&self.speak, || self.http.post(&url).json(&body))
+            .await?;
         Ok(BASE64_STANDARD.decode(reply["audios"][0].as_str().context("no audio")?)?)
     }
 
     pub async fn listen(&self, audio: Vec<u8>, mime: &str, language: &str) -> Result<Heard> {
-        let name = if mime.contains("wav") { "voice.wav" } else { "voice.webm" };
+        let name = if mime.contains("wav") {
+            "voice.wav"
+        } else {
+            "voice.webm"
+        };
         let url = format!("{BASE}/speech-to-text");
         let mime = mime.split(';').next().unwrap_or("audio/webm").to_owned();
         multipart::Part::bytes(Vec::new()).mime_str(&mime)?;
@@ -156,8 +188,15 @@ impl Sarvam {
             })
             .await?;
         Ok(Heard {
-            text: reply["transcript"].as_str().unwrap_or_default().trim().to_owned(),
-            language: reply["language_code"].as_str().unwrap_or_default().to_owned(),
+            text: reply["transcript"]
+                .as_str()
+                .unwrap_or_default()
+                .trim()
+                .to_owned(),
+            language: reply["language_code"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned(),
         })
     }
 }

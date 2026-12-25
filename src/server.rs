@@ -7,6 +7,7 @@ use crate::{
     intent::{Act, Intent, Screen, understand},
     limits::{Kind, Limits, Stop},
     sarvam::Busy,
+    shelf::Shelf,
 };
 use anyhow::{Context, Result, ensure};
 use axum::{
@@ -267,6 +268,7 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
         if ask.chat.len() < limit
             && let Some((question, answers)) = finder.guide(&request).await?
         {
+            desk.said(&question, None);
             return Ok(Json(json!({
                 "act": act, "intent": intent, "question": question, "answers": answers, "ms": {"understand": understood},
             })));
@@ -395,6 +397,7 @@ async fn answer(desk: Desk, Json(q): Json<Question>) -> Result<Json<Value>, Fail
                 .await?
         }
     };
+    desk.said(&reply, Shelf::own_book(page.id));
     Ok(Json(json!({"text": reply})))
 }
 
@@ -513,11 +516,19 @@ async fn speak(desk: Desk, Json(say): Json<Say>) -> Result<Json<Value>, Fail> {
         say.text.chars().count() <= LONGEST_SAID,
         "That line is too long to read at once",
     )?;
+    let not_ours = "Kitabolo reads aloud only its own pages and answers.";
     let audio = if let Some(id) = say.page {
         let page = desk.page(id)?;
+        require(
+            desk.may_read(&page, &say.text, &say.language).await?,
+            not_ours,
+        )?;
         desk.voice_of(&page, &say.text, &say.language).await?
     } else {
-        desk.voice_reply(&say.text, &say.language).await?
+        let about = desk.may_say(&say.text, &say.language);
+        require(about.is_some(), not_ours)?;
+        desk.voice_reply(about.flatten(), &say.text, &say.language)
+            .await?
     };
     Ok(Json(
         json!({"audio": format!("data:{};base64,{}", audio.mime, BASE64_STANDARD.encode(&audio.bytes)), "words": word_times(&say.text, &audio)}),

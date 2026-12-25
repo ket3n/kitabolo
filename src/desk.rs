@@ -10,7 +10,7 @@ use include_dir::{Dir, include_dir};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     path::{Path, PathBuf},
     sync::{Arc, LazyLock, Mutex},
 };
@@ -40,6 +40,8 @@ const EXAMPLES: &[(&str, u32, &str)] = &[
     ("third", 84, "dull yellow eye of the creature open"),
 ];
 
+const MOST_REPLIES: usize = 2000;
+
 type Shared<T> = Mutex<HashMap<PathBuf, Arc<OnceCell<T>>>>;
 
 pub struct App {
@@ -49,6 +51,7 @@ pub struct App {
     limits: Arc<Limits>,
     saved: PathBuf,
     texts: Shared<Vec<String>>,
+    replies: Mutex<VecDeque<(String, Option<u32>)>>,
 }
 
 /// One visitor's view of the app: their own books, their share of the limits.
@@ -83,6 +86,10 @@ pub struct Sound {
     pub bytes: Vec<u8>,
     pub mime: &'static str,
     voice: (f32, f32),
+}
+
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 pub fn language(code: &str) -> Result<&'static (&'static str, &'static str, &'static str)> {
@@ -122,6 +129,7 @@ impl App {
             limits: Arc::new(limits),
             saved,
             texts: Shared::default(),
+            replies: Mutex::default(),
         })
     }
 
@@ -145,6 +153,8 @@ impl App {
             .lock()
             .unwrap()
             .retain(|file, _| !file.starts_with(&folder));
+        let mut replies = self.replies.lock().unwrap();
+        replies.retain(|r| r.1 != Some(own_book));
         if folder.exists() {
             std::fs::remove_dir_all(folder)?;
         }
@@ -164,13 +174,46 @@ impl Desk {
             .context("No such page")
     }
 
+    pub fn said(&self, reply: &str, own_book: Option<u32>) {
+        let mut replies = self.app.replies.lock().unwrap();
+        if replies.len() >= MOST_REPLIES {
+            replies.pop_front();
+        }
+        replies.push_back((one_line(reply), own_book));
+    }
+
+    /// None if the app never said this. Some holds the reader's own book it was about, if any.
+    pub fn may_say(&self, text: &str, code: &str) -> Option<Option<u32>> {
+        let text = one_line(text);
+        let label = LABELS.get(code)?.values().any(|l| l == &text);
+        let replies = self.app.replies.lock().unwrap();
+        let reply = replies.iter().rev().find(|r| r.0 == text).map(|r| r.1);
+        reply.or(label.then_some(None))
+    }
+
+    pub async fn may_read(&self, page: &Page, text: &str, code: &str) -> Result<bool> {
+        let text = one_line(text);
+        for part in 0..groups(&page.text).len() {
+            let lines = self.translated(page, part, code).await?;
+            if one_line(&lines.join(" ")).contains(&text) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     pub async fn voice_of(&self, page: &Page, text: &str, code: &str) -> Result<Sound> {
         self.voice(&self.app.folder(Shelf::own_book(page.id)), text, code)
             .await
     }
 
-    pub async fn voice_reply(&self, text: &str, code: &str) -> Result<Sound> {
-        self.voice(&self.app.saved, text, code).await
+    pub async fn voice_reply(
+        &self,
+        own_book: Option<u32>,
+        text: &str,
+        code: &str,
+    ) -> Result<Sound> {
+        self.voice(&self.app.folder(own_book), text, code).await
     }
 
     async fn in_language(
@@ -423,8 +466,9 @@ mod tests {
             let own = labels(code).unwrap();
             assert!(own.keys().eq(english.keys()), "{code}");
             assert!(
-                own.values()
-                    .all(|l| l.as_str().is_some_and(|l| !l.is_empty())),
+                own.values().all(|l| l
+                    .as_str()
+                    .is_some_and(|l| !l.is_empty() && one_line(l) == l)),
                 "{code}"
             );
         }

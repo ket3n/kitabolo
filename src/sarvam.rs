@@ -1,9 +1,11 @@
-use crate::limits::Limits;
-use anyhow::{Context, Result, bail};
+use crate::{import::html_text, limits::Limits};
+use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, prelude::BASE64_STANDARD};
 use reqwest::{Client, RequestBuilder, StatusCode, multipart};
 use serde_json::{Value, json};
 use std::{
+    collections::HashSet,
+    fmt::Write,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -12,12 +14,15 @@ use tokio::{sync::Semaphore, time::sleep};
 const BASE: &str = "https://api.sarvam.ai";
 const PATIENCE: u64 = 12;
 const DECIDE_LIMIT: Duration = Duration::from_millis(2500);
+const LONGEST_LOOK: Duration = Duration::from_secs(150);
 const NO_ANSWER: &str = "The reading service did not answer. Try again in a moment.";
 
 /// Rupees per token, character and second, from the Sarvam price list of December 2026.
 mod price {
     pub const CHAT_IN: f64 = 10.0 / 1e6;
     pub const CHAT_OUT: f64 = 25.0 / 1e6;
+    pub const EMBED: f64 = 2.0 / 1e6;
+    pub const SEE: f64 = 0.5;
     pub const DECIDE_IN: f64 = 4.0 / 1e6;
     pub const SPEAK: f64 = 2.0 / 1e3;
     pub const LISTEN: f64 = 0.49 / 60.0;
@@ -45,6 +50,8 @@ struct Line {
     key: Option<String>,
     chat: Semaphore,
     decide: Semaphore,
+    embed: Semaphore,
+    see: Semaphore,
     listen: Semaphore,
     speak: Semaphore,
 }
@@ -52,6 +59,39 @@ struct Line {
 pub struct Heard {
     pub text: String,
     pub language: String,
+    pub sure: f64,
+}
+
+/// Joins the blocks of all pages, without page numbers and without a title repeated on each page.
+fn words_seen(seen: &Value) -> String {
+    let list = |v: &Value| v.as_array().cloned().unwrap_or_default();
+    let mut out: Vec<String> = Vec::new();
+    let mut headers = HashSet::new();
+    let mut goes_on = false;
+    for page in list(&seen["documents"])
+        .iter()
+        .flat_map(|d| list(&d["pages"]))
+    {
+        let mut blocks = list(&page["blocks"]);
+        blocks.sort_by_key(|b| b["reading_order"].as_u64());
+        for block in blocks {
+            let text = html_text(block["text"].as_str().unwrap_or_default());
+            let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+            let tag = block["layout_tag"].as_str().unwrap_or_default();
+            let extra = ["page-number", "folio", "footer", "image"].contains(&tag)
+                || tag == "header" && !headers.insert(text.clone());
+            if text.is_empty() || extra {
+                continue;
+            }
+            let plain = tag == "paragraph";
+            match out.last_mut().filter(|_| goes_on && plain) {
+                Some(last) => _ = write!(last, " {text}"),
+                None => out.push(text.clone()),
+            }
+            goes_on = plain && text.ends_with(|c: char| c.is_alphabetic() || c == ',' || c == '-');
+        }
+    }
+    out.join("\n\n")
 }
 
 fn seconds_of(audio: &[u8]) -> f64 {
@@ -75,6 +115,8 @@ impl Sarvam {
                 .filter(|k| !k.trim().is_empty()),
             chat: Semaphore::new(10),
             decide: Semaphore::new(10),
+            embed: Semaphore::new(4),
+            see: Semaphore::new(4),
             listen: Semaphore::new(10),
             speak: Semaphore::new(10),
         };
@@ -218,6 +260,77 @@ impl Sarvam {
         Ok(reply["answers"].take())
     }
 
+    /// Turns each text into numbers that stand for its meaning.
+    pub async fn embed(&self, texts: &[String]) -> Result<Vec<Vec<f32>>> {
+        let body = json!({"model": "embeddinggemma-2", "input": texts});
+        let url = format!("{BASE}/v2/embeddings");
+        let limit = Duration::from_secs(if texts.len() > 1 { 30 } else { 2 });
+        let reply = self
+            .send(
+                &self.line.embed,
+                |r| r["usage"]["total_tokens"].as_f64().unwrap_or_default() * price::EMBED,
+                || self.line.http.post(&url).json(&body).timeout(limit),
+            )
+            .await?;
+        let vectors: Vec<Vec<f32>> = reply["data"]
+            .as_array()
+            .context("no meaning came back")?
+            .iter()
+            .map(|d| serde_json::from_value(d["embedding"].clone()))
+            .collect::<Result<_, _>>()?;
+        ensure!(vectors.len() == texts.len(), "some meanings are missing");
+        Ok(vectors)
+    }
+
+    /// Reads the words in a photo or a scanned PDF of up to 20 pages.
+    pub async fn see(&self, name: &str, mime: &str, file: &[u8]) -> Result<String> {
+        let http = &self.line.http;
+        multipart::Part::bytes(Vec::new()).mime_str(mime)?;
+        let jobs = format!("{BASE}/doc-ai/v1/job");
+        let job = self
+            .send(
+                &self.line.see,
+                |_| 0.0,
+                || {
+                    let part = multipart::Part::bytes(file.to_vec())
+                        .file_name(name.to_owned())
+                        .mime_str(mime)
+                        .expect("checked above");
+                    let form = multipart::Form::new()
+                        .part("file", part)
+                        .text("model", "sarvam-vision-v1")
+                        .text("output_format", "md");
+                    http.post(format!("{jobs}/parse")).multipart(form)
+                },
+            )
+            .await?;
+        let id = job["job_id"].as_str().context("no job was made")?;
+        let started = Instant::now();
+        loop {
+            sleep(Duration::from_secs(1)).await;
+            let state = self
+                .send(
+                    &self.line.see,
+                    |_| 0.0,
+                    || http.get(format!("{jobs}/{id}/status")),
+                )
+                .await?;
+            match state["status"].as_str() {
+                Some("completed" | "partially_completed") => break,
+                Some("failed" | "rejected") => bail!("The words in this picture could not be read"),
+                _ => ensure!(started.elapsed() < LONGEST_LOOK, NO_ANSWER),
+            }
+        }
+        let seen = self
+            .send(
+                &self.line.see,
+                |r| r["usage"]["pages_succeeded"].as_f64().unwrap_or_default() * price::SEE,
+                || http.get(format!("{jobs}/{id}/results")),
+            )
+            .await?;
+        Ok(words_seen(&seen))
+    }
+
     pub async fn encyclopedia(&self, query: &str) -> Result<Vec<String>> {
         let ask = [
             ("action", "query"),
@@ -320,6 +433,7 @@ impl Sarvam {
                 .as_str()
                 .unwrap_or_default()
                 .to_owned(),
+            sure: reply["language_probability"].as_f64().unwrap_or(0.0),
         })
     }
 }
@@ -363,5 +477,19 @@ mod tests {
         assert!(seconds_of(&wav) > 0.3);
         assert_eq!(seconds_of(&[1; 8000]), 2.0);
         assert_eq!(seconds_of(&[]), 0.0);
+    }
+
+    #[test]
+    fn joins_what_was_seen_on_two_pages() {
+        let block = |order: u32, tag: &str, text: &str| json!({"reading_order": order, "layout_tag": tag, "text": text});
+        let seen = json!({"documents": [{"pages": [
+            {"blocks": [block(2, "paragraph", "वह नाव\nमें बैठा और"), block(1, "header", "नीली नाव"), block(3, "page-number", "4")]},
+            {"blocks": [block(1, "header", "नीली नाव"), block(2, "paragraph", "चला गया।"), block(3, "paragraph", "अगली सुबह हुई।")]},
+        ]}]});
+        assert_eq!(
+            words_seen(&seen),
+            "नीली नाव\n\nवह नाव में बैठा और चला गया।\n\nअगली सुबह हुई।"
+        );
+        assert_eq!(words_seen(&Value::Null), "");
     }
 }

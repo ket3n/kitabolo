@@ -1,7 +1,9 @@
 use crate::{
     catalogue::{Catalogue, spoken_name},
     library,
-    shelf::readable,
+    meaning::Meaning,
+    sarvam::Sarvam,
+    shelf::{Shelf, readable},
 };
 use anyhow::{Context, Result};
 use futures::{StreamExt, stream};
@@ -38,6 +40,26 @@ pub fn run(dir: &Path) -> Result<()> {
         .enable_all()
         .build()?
         .block_on(download(dir))
+}
+
+/// Gets the starter books ready to be found by meaning, which costs about 20 rupees once.
+pub fn prepare(dir: &Path) -> Result<()> {
+    let shelf = Shelf::open(dir)?;
+    let meaning = Meaning::open(dir.join("meaning"), &shelf)?;
+    let sarvam = Sarvam::new()?;
+    let books = shelf.library.books.iter();
+    let books: Vec<_> = books.filter(|b| STARTER.contains(&b.id)).collect();
+    let work = async {
+        for (n, book) in books.iter().enumerate() {
+            println!("{} of {}: {}", n + 1, books.len(), book.title);
+            meaning.prepare(&sarvam, &shelf, &book.range()).await?;
+        }
+        Ok(())
+    };
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?
+        .block_on(work)
 }
 
 async fn download(dir: &Path) -> Result<()> {

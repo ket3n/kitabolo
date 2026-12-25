@@ -12,6 +12,7 @@ pub mod library;
 pub mod limits;
 pub mod meaning;
 pub mod sarvam;
+pub mod scan;
 pub mod server;
 pub mod setup;
 pub mod shelf;

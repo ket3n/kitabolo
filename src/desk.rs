@@ -3,6 +3,7 @@ use crate::{
     limits::{Kind, Limits},
     meaning::Meaning,
     sarvam::Sarvam,
+    scan::Scans,
     shelf::{No, Page, Shelf},
     sources::Sources,
 };
@@ -49,6 +50,22 @@ const EXAMPLES: &[(&str, u32, &str)] = &[
 
 const MOST_REPLIES: usize = 2000;
 
+/// A page of a scan without words, and its state.
+#[derive(Debug)]
+pub struct Unread(pub &'static str);
+
+impl std::fmt::Display for Unread {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(match self.0 {
+            "blank" => "This page is empty.",
+            "failed" => "The words on this page could not be read.",
+            _ => "This page has not been read yet.",
+        })
+    }
+}
+
+impl std::error::Error for Unread {}
+
 type Shared<T> = Mutex<HashMap<PathBuf, Arc<OnceCell<T>>>>;
 
 pub struct App {
@@ -56,6 +73,7 @@ pub struct App {
     pub imports: Arc<Semaphore>,
     pub sources: Sources,
     pub meaning: Meaning,
+    pub scans: Scans,
     pub pages: Option<PathBuf>,
     sarvam: Sarvam,
     limits: Arc<Limits>,
@@ -70,6 +88,11 @@ pub struct Desk {
     pub app: Arc<App>,
     pub reader: String,
     pub sarvam: Sarvam,
+}
+
+/// A name for a file that is the same only for the same bytes.
+pub fn digest(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
 }
 
 fn key(parts: &[&str]) -> String {
@@ -148,6 +171,7 @@ impl App {
             meaning: Meaning::open(dir.join("meaning"), &shelf)?,
             shelf,
             imports: Arc::new(Semaphore::new(2)),
+            scans: Scans::default(),
             sources: Sources::new()?,
             sarvam: Sarvam::new()?,
             limits: Arc::new(limits),
@@ -175,7 +199,18 @@ impl App {
         })
     }
 
+    /// Saves something made from a book in one step, unless the reader has removed that book.
+    fn save(&self, own_book: Option<u32>, file: &Path, bytes: &[u8]) -> Result<()> {
+        self.shelf.while_kept(own_book, || {
+            std::fs::create_dir_all(self.folder(own_book))?;
+            let new = file.with_extension("new");
+            std::fs::write(&new, bytes)?;
+            Ok(std::fs::rename(new, file)?)
+        })
+    }
+
     pub fn forget(&self, own_book: u32) -> Result<()> {
+        self.scans.forget(own_book);
         self.meaning.forget(Shelf::first_of_own(own_book))?;
         let folder = self.folder(Some(own_book));
         self.texts
@@ -201,6 +236,13 @@ impl Desk {
             .shelf
             .page_for(&self.reader, id)
             .context(No::Missing)
+    }
+
+    /// A page whose words are here, which a page of a scan may not be yet.
+    pub fn read_page(&self, id: u32) -> Result<Page> {
+        let page = self.page(id)?;
+        ensure!(page.state == "ready", Unread(page.state));
+        Ok(page)
     }
 
     pub fn said(&self, reply: &str, own_book: Option<u32>) {
@@ -232,8 +274,7 @@ impl Desk {
     }
 
     pub async fn voice_of(&self, page: &Page, text: &str, code: &str) -> Result<Sound> {
-        self.voice(&self.app.folder(Shelf::own_book(page.id)), text, code)
-            .await
+        self.voice(Shelf::own_book(page.id), text, code).await
     }
 
     pub async fn voice_reply(
@@ -242,12 +283,12 @@ impl Desk {
         text: &str,
         code: &str,
     ) -> Result<Sound> {
-        self.voice(&self.app.folder(own_book), text, code).await
+        self.voice(own_book, text, code).await
     }
 
     async fn in_language(
         &self,
-        folder: &Path,
+        own_book: Option<u32>,
         paras: &[&str],
         about: &str,
         from: &str,
@@ -259,7 +300,10 @@ impl Desk {
         }
         let mut parts = vec!["text-2", about, code];
         parts.extend(paras);
-        let file = folder.join(format!("{}.json", key(&parts)));
+        let file = self
+            .app
+            .folder(own_book)
+            .join(format!("{}.json", key(&parts)));
         let cell = self
             .app
             .texts
@@ -291,8 +335,8 @@ impl Desk {
                         .await?
                     }
                 };
-                tokio::fs::create_dir_all(folder).await?;
-                tokio::fs::write(&file, serde_json::to_vec(&lines)?).await?;
+                self.app
+                    .save(own_book, &file, &serde_json::to_vec(&lines)?)?;
                 anyhow::Ok(lines)
             })
             .await?;
@@ -313,7 +357,7 @@ impl Desk {
         let groups = groups(&page.text);
         let paras = groups.get(part).context("No such part")?;
         self.in_language(
-            &self.app.folder(Shelf::own_book(page.id)),
+            Shelf::own_book(page.id),
             paras,
             &format!("this part of the book \"{}\"", page.title),
             &page.language,
@@ -322,7 +366,7 @@ impl Desk {
         .await
     }
 
-    async fn voice(&self, folder: &Path, text: &str, code: &str) -> Result<Sound> {
+    async fn voice(&self, own_book: Option<u32>, text: &str, code: &str) -> Result<Sound> {
         let (_, _, speaker) = *language(code)?;
         let name = key(&["voice-1", text, speaker]);
         if let Some(bytes) = shipped(&format!("{name}.mp3")) {
@@ -333,14 +377,13 @@ impl Desk {
                 voice: serde_json::from_slice(times)?,
             });
         }
-        let file = folder.join(format!("{name}.wav"));
+        let file = self.app.folder(own_book).join(format!("{name}.wav"));
         let bytes = if let Ok(raw) = tokio::fs::read(&file).await {
             raw
         } else {
             let audio = self.sarvam.speak(text, code, speaker).await?;
             ensure!(audio.len() > 44, "The voice did not arrive. Try again.");
-            tokio::fs::create_dir_all(folder).await?;
-            tokio::fs::write(&file, &audio).await?;
+            self.app.save(own_book, &file, &audio)?;
             audio
         };
         Ok(Sound {
@@ -513,7 +556,7 @@ pub fn word_times(text: &str, sound: &Sound) -> Vec<f32> {
 pub fn page_json(page: &Page) -> Value {
     json!({
         "id": page.id, "title": page.title, "author": page.author,
-        "number": page.id - page.first + 1, "of": page.of, "parts": groups(&page.text), "language": page.language, "url": page.url,
+        "number": page.id - page.first + 1, "of": page.of, "parts": groups(&page.text), "language": page.language, "url": page.url, "state": page.state, "scan": page.scan,
     })
 }
 

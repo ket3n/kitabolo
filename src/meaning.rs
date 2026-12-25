@@ -164,6 +164,7 @@ impl Meaning {
     pub async fn prepare(&self, sarvam: &Sarvam, shelf: &Shelf, book: &Range<u32>) -> Result<()> {
         let first = book.start;
         if book.len() > MOST_PAGES
+            || !shelf.whole(first)
             || self.ready.lock().unwrap().contains_key(&first)
             || !self.busy.lock().unwrap().insert(first)
         {
@@ -205,12 +206,14 @@ impl Meaning {
         }
         let still = Self::file(&self.folder, shelf, first);
         ensure!(still.as_ref() == Some(&path), "The book was removed");
-        let new = path.with_extension("new");
-        File::create(&new)?.write_all(bytemuck::cast_slice(&parts))?;
-        std::fs::rename(&new, &path)?;
-        let map = Self::map(&path)?;
-        self.ready.lock().unwrap().insert(first, Arc::new(map));
-        Ok(())
+        shelf.while_kept(Shelf::own_book(first), || {
+            let new = path.with_extension("new");
+            File::create(&new)?.write_all(bytemuck::cast_slice(&parts))?;
+            std::fs::rename(&new, &path)?;
+            let map = Self::map(&path)?;
+            self.ready.lock().unwrap().insert(first, Arc::new(map));
+            Ok(())
+        })
     }
 
     pub fn forget(&self, first: u32) -> Result<()> {

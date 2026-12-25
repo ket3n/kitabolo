@@ -20,7 +20,10 @@ fn main() -> Result<()> {
             Path::new(dir),
         ),
         ["read", name] => import::answer_apart(|bytes| import::read(name, bytes)),
-        ["cut", _] => import::answer_apart(import::cut),
+        ["sheet", number] => {
+            let number = number.parse()?;
+            import::answer_apart(|bytes| import::sheet(bytes, number))
+        }
         #[cfg(target_os = "linux")]
         ["bench", dir] => bench::run(Path::new(dir)),
         _ => bail!(

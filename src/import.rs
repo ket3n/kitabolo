@@ -6,10 +6,12 @@ use crate::{
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use axum::body::Bytes;
 use base64::{Engine, prelude::BASE64_STANDARD};
+use pdf_extract::{Dictionary, Document, Object, ObjectId, PlainTextOutput, output_doc_page};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
     collections::HashMap,
     io::{Cursor, Read, Write},
+    panic::{AssertUnwindSafe, catch_unwind},
     process::{Command, Stdio},
 };
 
@@ -17,11 +19,10 @@ const MOST_TEXT: u64 = 40 << 20;
 const MOST_REPLY: u64 = 160 << 20;
 const MEMORY: u64 = 1 << 30;
 const SECONDS: u64 = 20;
+/// Pages with more drawing than this may hold words drawn as lines.
+const DRAWN: usize = 400;
 const TOO_LARGE: &str = "This book is too large";
-/// Sarvam reads at most this many pages in one request.
-const SHEETS: usize = 20;
-const MOST_SCANNED: usize = 100;
-const PICTURES: &str = "The pages are pictures, so their words must be read by eye.";
+const MOST_SHEETS: usize = 1000;
 const UNREADABLE: &str = "This file could not be read. Try an EPUB or text file of the same book.";
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -173,7 +174,7 @@ fn epub(bytes: &[u8]) -> Result<Raw> {
     })
 }
 
-pub fn read(name: &str, bytes: &[u8]) -> Result<Imported> {
+pub fn read(name: &str, bytes: &[u8]) -> Result<Opened> {
     let (stem, kind) = name.rsplit_once('.').unwrap_or((name, ""));
     let mut book = match kind.to_lowercase().as_str() {
         "epub" => epub(bytes).map_err(|e| {
@@ -183,15 +184,14 @@ pub fn read(name: &str, bytes: &[u8]) -> Result<Imported> {
                 anyhow!("This EPUB file is damaged")
             }
         })?,
-        "pdf" => {
-            let text = pdf_extract::extract_text_from_mem(bytes).unwrap_or_default();
-            ensure!(legible(&text), PICTURES);
-            Raw {
+        "pdf" => match leaves(bytes)? {
+            Leaves::Words(text) => Raw {
                 title: String::new(),
                 author: String::new(),
                 text,
-            }
-        }
+            },
+            Leaves::Mixed(leaves) => return Ok(Opened::Scan(named_after(stem), leaves)),
+        },
         "txt" => Raw {
             title: String::new(),
             author: String::new(),
@@ -203,17 +203,161 @@ pub fn read(name: &str, bytes: &[u8]) -> Result<Imported> {
     if book.title.is_empty() {
         book.title = named_after(stem);
     }
-    bound(book)
+    Ok(Opened::Book(bound(book)?))
+}
+
+/// One page of a PDF before Sarvam has seen it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Leaf {
+    Words(String),
+    Picture,
+    Blank,
+}
+
+enum Leaves {
+    Words(String),
+    Mixed(Vec<Leaf>),
+}
+
+fn open_pdf(bytes: &[u8]) -> Result<Document> {
+    let mut pdf = Document::load_mem(bytes).context(UNREADABLE)?;
+    if pdf.is_encrypted() {
+        pdf.decrypt("").context(UNREADABLE)?;
+    }
+    ensure!(!pdf.get_pages().is_empty(), UNREADABLE);
+    Ok(pdf)
+}
+
+fn text_of(pdf: &Document, number: u32) -> String {
+    let mut text = String::new();
+    let read = AssertUnwindSafe(|| {
+        let mut out = PlainTextOutput::new(&mut text);
+        output_doc_page(pdf, &mut out, number).is_ok()
+    });
+    if catch_unwind(read).unwrap_or(false) {
+        text
+    } else {
+        String::new()
+    }
+}
+
+/// The value of a page, or of the group of pages it belongs to.
+fn inherited(pdf: &Document, page: ObjectId, key: &[u8]) -> Option<Object> {
+    let mut at = page;
+    for _ in 0..20 {
+        let node = pdf.get_dictionary(at).ok()?;
+        if let Ok(value) = node.get(key) {
+            return Some(pdf.dereference(value).ok()?.1.clone());
+        }
+        at = node.get(b"Parent").ok()?.as_reference().ok()?;
+    }
+    None
+}
+
+fn pictures(pdf: &Document, page: ObjectId) -> Option<Dictionary> {
+    let resources = inherited(pdf, page, b"Resources")?;
+    let named = resources.as_dict().ok()?.get(b"XObject").ok()?;
+    Some(pdf.dereference(named).ok()?.1.as_dict().ok()?.clone())
+}
+
+fn drawn(content: &[u8], name: &[u8]) -> bool {
+    let name = [b"/", name].concat();
+    content
+        .windows(name.len() + 1)
+        .any(|w| w.starts_with(&name) && w[name.len()].is_ascii_whitespace())
+}
+
+/// Looks at every page by itself, so a page that is only a picture is never lost among pages of text.
+fn leaves(bytes: &[u8]) -> Result<Leaves> {
+    let pdf = open_pdf(bytes)?;
+    let pages = pdf.get_pages();
+    let texts: Vec<String> = pages.keys().map(|&n| text_of(&pdf, n)).collect();
+    let clear = texts.iter().filter(|t| legible(t)).count();
+    let mostly_text = clear * 2 > texts.len();
+    let leaves: Vec<Leaf> = texts
+        .iter()
+        .zip(pages.values())
+        .map(|(text, &page)| {
+            let some = letters(text) > 20 && !broken(text);
+            if legible(text) || some && mostly_text {
+                return Leaf::Words(text.clone());
+            }
+            let content = pdf.get_page_content(page).unwrap_or_default();
+            let shows = pictures(&pdf, page)
+                .is_some_and(|all| all.iter().any(|(name, _)| drawn(&content, name)));
+            if !shows && letters(text) == 0 && content.len() < DRAWN {
+                Leaf::Blank
+            } else {
+                Leaf::Picture
+            }
+        })
+        .collect();
+    let whole = texts.join("\n\n");
+    if !leaves.contains(&Leaf::Picture) || leaves.len() > MOST_SHEETS && legible(&whole) {
+        return Ok(Leaves::Words(whole));
+    }
+    ensure!(leaves.len() <= MOST_SHEETS, TOO_LARGE);
+    Ok(Leaves::Mixed(leaves))
+}
+
+/// Makes a PDF of one page that holds nothing of the other pages.
+pub fn sheet(bytes: &[u8], number: u32) -> Result<String> {
+    let mut pdf = open_pdf(bytes)?;
+    let page = *pdf.get_pages().get(&number).context(UNREADABLE)?;
+    let content = pdf.get_page_content(page)?;
+    let mut alone = pdf.get_dictionary(page)?.clone();
+    for key in [&b"Resources"[..], b"MediaBox", b"CropBox", b"Rotate"] {
+        if let Some(value) = inherited(&pdf, page, key) {
+            alone.set(key, value);
+        }
+    }
+    if let Some(mut shown) = pictures(&pdf, page) {
+        let unused: Vec<Vec<u8>> = shown
+            .iter()
+            .filter(|(name, _)| !drawn(&content, name))
+            .map(|(name, _)| name.clone())
+            .collect();
+        for name in unused {
+            shown.remove(&name);
+        }
+        if let Ok(resources) = alone.get_mut(b"Resources").and_then(Object::as_dict_mut) {
+            resources.set("XObject", shown);
+        }
+    }
+    for key in [&b"Annots"[..], b"B", b"StructParents", b"Metadata"] {
+        alone.remove(key);
+    }
+    let root = pdf.new_object_id();
+    alone.set("Parent", root);
+    let page = pdf.add_object(alone);
+    let kids = vec![Object::Reference(page)];
+    let tree = Dictionary::from_iter([
+        ("Type", Object::from("Pages")),
+        ("Kids", kids.into()),
+        ("Count", 1.into()),
+    ]);
+    pdf.objects.insert(root, tree.into());
+    let catalog = pdf.add_object(Dictionary::from_iter([
+        ("Type", Object::from("Catalog")),
+        ("Pages", root.into()),
+    ]));
+    pdf.trailer = Dictionary::from_iter([("Root", catalog.into())]);
+    pdf.prune_objects();
+    let mut out = Vec::new();
+    pdf.save_to(&mut out)?;
+    Ok(BASE64_STANDARD.encode(out))
 }
 
 fn letters(text: &str) -> usize {
     text.chars().filter(|c| c.is_alphabetic()).count()
 }
 
+fn broken(text: &str) -> bool {
+    text.chars().filter(|&c| c == '\u{fffd}').count() * 20 >= letters(text)
+}
+
 fn legible(text: &str) -> bool {
-    let broken = text.chars().filter(|&c| c == '\u{fffd}').count();
-    let letters = letters(text);
-    letters > 200 && broken * 20 < letters
+    letters(text) > 200 && !broken(text)
 }
 
 fn named_after(stem: &str) -> String {
@@ -233,6 +377,12 @@ fn bound(book: Raw) -> Result<Imported> {
     })
 }
 
+/// The words of one sheet as one page, or none when there are none.
+pub fn one_page(text: &str) -> Option<String> {
+    let page = split_pages(text, usize::MAX).pop()?;
+    page.chars().any(index::letter).then_some(page)
+}
+
 /// What kind of picture this is, if it is one that Sarvam can read.
 pub fn photo(name: &str) -> Option<&'static str> {
     match name.rsplit_once('.')?.1.to_lowercase().as_str() {
@@ -242,37 +392,13 @@ pub fn photo(name: &str) -> Option<&'static str> {
     }
 }
 
-pub fn from_pictures(name: &str, text: String) -> Result<Imported> {
+pub fn from_picture(name: &str, text: String) -> Result<Imported> {
     ensure!(letters(&text) > 20, "No words were found in this picture.");
     bound(Raw {
         title: named_after(name.rsplit_once('.').map_or(name, |n| n.0)),
         author: String::new(),
         text,
     })
-}
-
-/// Cuts a scanned PDF into parts that are short enough to be read in one request each, and counts its pages.
-pub fn cut(bytes: &[u8]) -> Result<(usize, Vec<String>)> {
-    let whole = pdf_extract::Document::load_mem(bytes).context(UNREADABLE)?;
-    let count = whole.get_pages().len();
-    ensure!(count > 0, UNREADABLE);
-    ensure!(count <= MOST_SCANNED, TOO_LARGE);
-    let parts = (0..count)
-        .step_by(SHEETS)
-        .map(|from| {
-            let mut part = whole.clone();
-            let others: Vec<u32> = (0..count)
-                .filter(|n| !(from..from + SHEETS).contains(n))
-                .map(|n| n as u32 + 1)
-                .collect();
-            part.delete_pages(&others);
-            part.prune_objects();
-            let mut out = Vec::new();
-            part.save_to(&mut out)?;
-            Ok(BASE64_STANDARD.encode(out))
-        })
-        .collect::<Result<_>>()?;
-    Ok((count, parts))
 }
 
 #[cfg(unix)]
@@ -345,24 +471,19 @@ fn apart<T: DeserializeOwned>(
     })
 }
 
+#[derive(Debug, Serialize, Deserialize)]
 pub enum Opened {
     Book(Imported),
-    Pictures { sheets: usize, parts: Vec<Vec<u8>> },
+    Scan(String, Vec<Leaf>),
 }
 
 pub fn open_apart(name: &str, bytes: Bytes) -> Result<Opened> {
-    match apart("read", name, bytes.clone()) {
-        Ok(book) => Ok(Opened::Book(book)),
-        Err(error) if error.to_string() == PICTURES => {
-            let (sheets, parts): (usize, Vec<String>) = apart("cut", name, bytes)?;
-            let parts = parts.iter().map(|p| BASE64_STANDARD.decode(p));
-            Ok(Opened::Pictures {
-                sheets,
-                parts: parts.collect::<Result<_, _>>()?,
-            })
-        }
-        Err(error) => Err(error),
-    }
+    apart("read", name, bytes)
+}
+
+pub fn sheet_apart(number: u32, bytes: Vec<u8>) -> Result<Vec<u8>> {
+    let sheet: String = apart("sheet", &number.to_string(), bytes)?;
+    Ok(BASE64_STANDARD.decode(sheet)?)
 }
 
 pub fn answer_apart<T: Serialize>(job: impl Fn(&[u8]) -> Result<T>) -> Result<()> {
@@ -372,7 +493,7 @@ pub fn answer_apart<T: Serialize>(job: impl Fn(&[u8]) -> Result<T>) -> Result<()
     Ok(serde_json::to_writer(std::io::stdout().lock(), &reply)?)
 }
 
-fn language_of(text: &str) -> &'static str {
+pub fn language_of(text: &str) -> &'static str {
     let mut counts: HashMap<&'static str, usize> = HashMap::new();
     for c in text.chars().filter(|c| c.is_alphabetic()).take(200_000) {
         let code = match c as u32 {
@@ -408,6 +529,7 @@ fn language_of(text: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pdf_extract::Stream;
     use std::io::Write;
 
     #[test]
@@ -423,7 +545,10 @@ mod tests {
             zip.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
             zip.write_all(body.as_bytes()).unwrap();
         }
-        let book = read("x.epub", &zip.finish().unwrap().into_inner()).unwrap();
+        let opened = read("x.epub", &zip.finish().unwrap().into_inner());
+        let Ok(Opened::Book(book)) = opened else {
+            panic!("not a book")
+        };
         assert_eq!(
             (book.title.as_str(), book.author.as_str()),
             ("ईदगाह", "प्रेमचंद")
@@ -432,6 +557,106 @@ mod tests {
         assert!(text.find("first").unwrap() < text.find("second & last").unwrap());
         assert!(!text.contains("no"));
         assert_eq!(book.language, "hi-IN");
+    }
+
+    /// Makes a PDF where each page shows the words and the picture it is given.
+    fn pdf(pages: &[(&str, Option<u8>)]) -> Vec<u8> {
+        let mut pdf = Document::with_version("1.5");
+        let root = pdf.new_object_id();
+        let font = pdf.add_object(Dictionary::from_iter([
+            ("Type", Object::from("Font")),
+            ("Subtype", "Type1".into()),
+            ("BaseFont", "Courier".into()),
+            ("Encoding", "WinAnsiEncoding".into()),
+        ]));
+        let mut all = Dictionary::new();
+        for ink in pages.iter().filter_map(|p| p.1) {
+            let kind = Dictionary::from_iter([
+                ("Type", Object::from("XObject")),
+                ("Subtype", "Image".into()),
+                ("Width", 1.into()),
+                ("Height", 1.into()),
+                ("ColorSpace", "DeviceGray".into()),
+                ("BitsPerComponent", 8.into()),
+            ]);
+            let picture = pdf.add_object(Stream::new(kind, vec![ink; 1]));
+            all.set(format!("Im{ink}"), picture);
+        }
+        let fonts = Dictionary::from_iter([("F1", font.into())]);
+        let shared = pdf.add_object(Dictionary::from_iter([
+            ("Font", Object::from(fonts)),
+            ("XObject", all.into()),
+        ]));
+        let kids: Vec<Object> = pages
+            .iter()
+            .map(|(words, ink)| {
+                let shown = ink.map_or(String::new(), |ink| {
+                    format!("q 90 0 0 90 0 0 cm /Im{ink} Do Q ")
+                });
+                let content = format!("{shown}BT /F1 9 Tf 10 100 Td ({words}) Tj ET");
+                let content = pdf.add_object(Stream::new(Dictionary::new(), content.into_bytes()));
+                let page = Dictionary::from_iter([
+                    ("Type", Object::from("Page")),
+                    ("Parent", root.into()),
+                    ("Contents", content.into()),
+                ]);
+                pdf.add_object(page).into()
+            })
+            .collect();
+        let size: Vec<Object> = [0, 0, 200, 200].map(Object::from).to_vec();
+        let tree = Dictionary::from_iter([
+            ("Type", Object::from("Pages")),
+            ("Count", (kids.len() as i64).into()),
+            ("Kids", kids.into()),
+            ("MediaBox", size.into()),
+            ("Resources", shared.into()),
+        ]);
+        pdf.objects.insert(root, tree.into());
+        let catalog = pdf.add_object(Dictionary::from_iter([
+            ("Type", Object::from("Catalog")),
+            ("Pages", root.into()),
+        ]));
+        pdf.trailer.set("Root", catalog);
+        let mut out = Vec::new();
+        pdf.save_to(&mut out).unwrap();
+        out
+    }
+
+    #[test]
+    fn a_picture_among_pages_of_text_is_not_lost() {
+        let story = "The lamp was lit and the boat went on. ".repeat(8);
+        let mixed = pdf(&[("", Some(1)), (&story, None), ("", None), (&story, Some(2))]);
+        let Ok(Opened::Scan(title, leaves)) = read("my_book.pdf", &mixed) else {
+            panic!("not a scan")
+        };
+        assert_eq!(title, "my book");
+        assert!(matches!(
+            leaves.as_slice(),
+            [Leaf::Picture, Leaf::Words(_), Leaf::Blank, Leaf::Words(_)]
+        ));
+        assert!(matches!(
+            read("a.pdf", &pdf(&[(&story, None), (&story, None)])),
+            Ok(Opened::Book(_))
+        ));
+        assert!(read("a.pdf", b"%PDF-1.5 broken").is_err());
+    }
+
+    #[test]
+    fn one_sheet_holds_nothing_of_the_other_pages() {
+        let whole = pdf(&[("first", Some(1)), ("second", Some(2)), ("third", Some(3))]);
+        let alone = BASE64_STANDARD.decode(sheet(&whole, 2).unwrap()).unwrap();
+        let alone = Document::load_mem(&alone).unwrap();
+        assert_eq!(alone.get_pages().len(), 1);
+        assert!(text_of(&alone, 1).contains("second"));
+        let inks: Vec<&[u8]> = alone
+            .objects
+            .values()
+            .filter_map(|o| o.as_stream().ok())
+            .filter(|s| s.dict.has(b"Width"))
+            .map(|s| s.content.as_slice())
+            .collect();
+        assert_eq!(inks, [[2]]);
+        assert!(sheet(&whole, 4).is_err());
     }
 
     #[test]

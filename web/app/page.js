@@ -1,8 +1,9 @@
-import { $, MOST_PAST, MOST_TABS, STILL, button, call, get, make, memory, mood, narrow, remember, state, t, tabNow } from "./base.js";
+import { $, MOST_PAST, MOST_TABS, STILL, button, call, get, make, memory, mood, narrow, remember, send, state, t, tabNow } from "./base.js";
 import { halt, voice } from "./voice.js";
 import { finishedAlready } from "./library.js";
 import { quiet, tell, view } from "./screen.js";
 
+const STAYS = 4000;
 const leaf = { loading: false, visit: 0, at: 0, count: 1, anchor: null, ahead: 0, motion: null };
 const pane = $("pane"), text = $("text");
 
@@ -184,7 +185,8 @@ export async function showPage(way) {
   const left = () => visit !== leaf.visit || state.view !== "work";
   mood("ready");
   try {
-    const page = await get(`/api/page/${tab.id}`);
+    let page = await get(`/api/page/${tab.id}`);
+    if (["unread", "reading"].includes(page.state)) page = await send(`/api/page/${tab.id}/read`, {});
     if (visit !== leaf.visit || state.view !== from) return;
     const paras = page.parts.map(part => part.map(line => make("p", line, "waiting"))), flat = paras.flat();
     if (tab.scene != null) flat[tab.scene]?.classList.add("scene");
@@ -205,7 +207,10 @@ export async function showPage(way) {
       drawTabs();
     });
     notePlace();
-    await translate(page, paras, left);
+    if (page.scan) setTimeout(() => left() || send(`/api/page/${page.id}/read`, { ahead: 2 }).catch(() => {}), STAYS);
+    if (page.state === "blank") tell(t("blank"));
+    else if (page.state === "failed") tell(t("unclear"), [[t("retry"), () => send(`/api/page/${page.id}/read`, {}).then(() => showPage(0), error => tell(error.message))]]);
+    else await translate(page, paras, left);
     if (!left()) notePlace();
     return !left();
   } catch (error) {

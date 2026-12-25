@@ -241,7 +241,8 @@ const amount = (step, now) => step.to ?? now + step.by;
 async function walk(ways) {
   let place = null;
   for (const way of ways) {
-    place = await get(`/api/page/${place?.id ?? state.page.id}/go/${way}`);
+    const at = place ? place.scene : tabNow().place;
+    place = await get(`/api/page/${place?.id ?? state.page.id}/go/${way}${Number.isInteger(at) ? `?scene=${at}` : ""}`);
     if (!place) return sorry("no_chapter");
   }
   return place ? goPage(place.id - firstId() + 1, place.scene, undefined, place.scene) : false;

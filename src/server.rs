@@ -1,7 +1,8 @@
 use crate::{
     agent,
     desk::{
-        self, App, Desk, LANGUAGES, WEB, groups, language, language_name, page_json, word_times,
+        self, App, Desk, LANGUAGES, Unread, WEB, groups, language, language_name, page_json,
+        word_times,
     },
     feedback::feedback,
     finder::{Plan, books_for, english, recall},
@@ -35,9 +36,11 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
+use tokio::sync::OwnedSemaphorePermit;
 
 const BARE_NO: usize = 2;
 const LONGEST_SAID: usize = 600;
+const MOST_AHEAD: u32 = 2;
 const GUEST: &str = "guest";
 const LARGEST_UPLOAD: usize = 30 << 20;
 const LONGEST_UPLOAD: Duration = Duration::from_secs(90);
@@ -90,6 +93,13 @@ fn reason(error: &anyhow::Error) -> (StatusCode, &'static str) {
             No::Room => (StatusCode::SERVICE_UNAVAILABLE, "busy"),
             No::Missing => (StatusCode::NOT_FOUND, "trouble"),
         }
+    } else if let Some(page) = error.downcast_ref::<Unread>() {
+        let code = match page.0 {
+            "blank" => "blank",
+            "failed" => "unclear",
+            _ => "unscanned",
+        };
+        (StatusCode::CONFLICT, code)
     } else if error.is::<Refused>() {
         (StatusCode::BAD_REQUEST, "trouble")
     } else {
@@ -178,9 +188,18 @@ async fn examples(desk: Desk) -> Json<Value> {
     Json(desk.examples().into())
 }
 
-async fn go(desk: Desk, Param((id, to)): Param<(u32, String)>) -> Result<Json<Value>, Fail> {
+#[derive(Deserialize)]
+struct Place {
+    scene: Option<usize>,
+}
+
+async fn go(
+    desk: Desk,
+    Param((id, to)): Param<(u32, String)>,
+    Query(place): Query<Place>,
+) -> Result<Json<Value>, Fail> {
     let page = desk.page(id)?;
-    let found = desk.app.shelf.go(&page, &to);
+    let found = desk.app.shelf.go(&page, &to, place.scene);
     Ok(Json(json!(
         found.map(|(id, scene)| json!({"id": id, "scene": scene}))
     )))
@@ -556,6 +575,11 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
         (plan, answer)
     };
     let cards: Vec<Value> = answer.picks.iter().filter_map(|p| desk.card(p)).collect();
+    let unread: Vec<Value> = own
+        .iter()
+        .filter(|b| intent.kind == "scene" && !desk.app.shelf.whole(b.1.range.start))
+        .map(|b| json!({"book": b.0, "title": b.2.title, "scan": desk.progress(b.0)}))
+        .collect();
     let unseen = answer
         .missing
         .as_ref()
@@ -566,7 +590,7 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
         Vec::new()
     };
     Ok(Json(json!({
-        "act": act, "intent": intent, "cards": cards, "pieces": pieces, "missing": answer.missing, "exact": answer.exact,
+        "act": act, "intent": intent, "cards": cards, "pieces": pieces, "missing": answer.missing, "exact": answer.exact, "unread": unread,
         "plan": plan, "ms": {"understand": understood, "find": ms(looking)},
     })))
 }
@@ -661,7 +685,7 @@ struct Question {
 async fn answer(desk: Desk, Json(q): Json<Question>) -> Result<Json<Value>, Fail> {
     desk.pace(Kind::Ask)?;
     let (_, name, _) = *language(&q.language)?;
-    let page = desk.page(q.page)?;
+    let page = desk.read_page(q.page)?;
     let cut = |s: &str, n: usize| s.chars().take(n).collect::<String>();
     let reply = match &q.sentence {
         Some(sentence) => {
@@ -708,7 +732,7 @@ fn own_json(desk: &Desk, id: u32) -> Option<Value> {
     let (page, scene) = desk.app.shelf.start(&found);
     Some(json!({
         "book": id, "title": book.title, "author": book.author, "language": language_name(&book.language),
-        "pages": book.ends.len(), "first": found.range.start, "id": page, "scene": scene,
+        "pages": book.pages(), "first": found.range.start, "id": page, "scene": scene, "scan": desk.progress(id),
     }))
 }
 
@@ -742,38 +766,49 @@ async fn upload(desk: Desk, Query(file): Query<Upload>, body: Body) -> Result<Js
         .context(Refused(
             "The file did not arrive. It must be smaller than 30 MB.",
         ))?;
-    let photo = import::photo(&file.name);
-    let opened = match photo {
-        Some(_) => Opened::Pictures {
-            sheets: 1,
-            parts: vec![bytes.to_vec()],
-        },
+    let work = {
+        let desk = desk.clone();
+        async move { add(&desk, &file.name, bytes, slot).await }
+    };
+    let id = tokio::spawn(work).await??;
+    Ok(Json(own_json(&desk, id).context("The book was not kept")?))
+}
+
+async fn add(desk: &Desk, name: &str, bytes: Bytes, slot: OwnedSemaphorePermit) -> Result<u32> {
+    let App { shelf, scans, .. } = &*desk.app;
+    let file = desk::digest(&bytes);
+    let _turn = scans
+        .turns
+        .take(format!("add {} {file}", desk.reader))
+        .await;
+    if let Some(id) = shelf.known(&desk.reader, &file) {
+        return Ok(id);
+    }
+    shelf.admit(&desk.reader, 0)?;
+    let opened = match import::photo(name) {
+        Some(mime) => {
+            let words = desk.sarvam.see(name, mime, &bytes).await?;
+            Opened::Book(import::from_picture(name, words.unwrap_or_default())?)
+        }
         None => {
-            let name = file.name.clone();
+            let (name, bytes) = (name.to_owned(), bytes.clone());
             tokio::task::spawn_blocking(move || import::open_apart(&name, bytes)).await??
         }
     };
-    let book = match opened {
-        Opened::Book(book) => book,
-        Opened::Pictures { sheets, parts } => {
-            let mime = photo.unwrap_or("application/pdf");
-            let text = desk
-                .sarvam
-                .see_all(&file.name, mime, sheets, &parts)
-                .await?;
-            import::from_pictures(&file.name, text)?
-        }
-    };
     drop(slot);
-    let id = desk.app.shelf.keep(&desk.reader, book)?;
-    let own = desk.app.shelf.own_books(&desk.reader);
-    desk.prepare(
-        own.into_iter()
-            .filter(|b| b.0 == id)
-            .map(|b| b.1.range)
-            .collect(),
-    );
-    Ok(Json(own_json(&desk, id).context("The book was not kept")?))
+    match opened {
+        Opened::Book(book) => {
+            let id = shelf.keep(&desk.reader, &file, book)?;
+            let own = shelf.own_books(&desk.reader).into_iter();
+            desk.prepare(own.filter(|b| b.0 == id).map(|b| b.1.range).collect());
+            Ok(id)
+        }
+        Opened::Scan(title, leaves) => {
+            let id = shelf.keep_scan(&desk.reader, &file, title, leaves, &bytes)?;
+            desk.read_first(Shelf::first_of_own(id)).await;
+            Ok(id)
+        }
+    }
 }
 
 async fn remove(desk: Desk, Param(id): Param<u32>) -> Result<Json<Value>, Fail> {
@@ -789,13 +824,64 @@ async fn page(desk: Desk, Param(id): Param<u32>) -> Response {
     }
 }
 
+#[derive(Deserialize)]
+struct Reading {
+    #[serde(default)]
+    ahead: u32,
+}
+
+/// Reads the words of a scanned page now, and the pages after it in the background.
+async fn read(
+    desk: Desk,
+    Param(id): Param<u32>,
+    Json(reading): Json<Reading>,
+) -> Result<Json<Value>, Fail> {
+    desk.pace(Kind::Read)?;
+    let page = desk.page(id)?;
+    desk.open_at(id);
+    if !["ready", "blank"].contains(&page.state) {
+        desk.read_sheet(id, true).await?;
+    }
+    desk.read_ahead(id, reading.ahead.min(MOST_AHEAD));
+    Ok(Json(page_json(&desk.page(id)?)))
+}
+
+#[derive(Deserialize)]
+struct Agreed {
+    rupees: f64,
+}
+
+/// Reads the rest of a scan, if it costs no more than what the reader agreed to.
+async fn read_whole(
+    desk: Desk,
+    Param(book): Param<u32>,
+    Json(agreed): Json<Agreed>,
+) -> Result<Json<Value>, Fail> {
+    desk.pace(Kind::Upload)?;
+    desk.page(Shelf::first_of_own(book))?;
+    let progress = desk.progress(book);
+    let price = progress["rupees"].as_f64().context(No::Missing)?;
+    require(
+        agreed.rupees >= price,
+        "The price has changed. Ask the reader again.",
+    )?;
+    desk.read_whole(book);
+    Ok(Json(desk.progress(book)))
+}
+
+async fn stop_reading(desk: Desk, Param(book): Param<u32>) -> Result<Json<Value>, Fail> {
+    desk.page(Shelf::first_of_own(book))?;
+    desk.app.scans.stop(book);
+    Ok(Json(desk.progress(book)))
+}
+
 async fn part(
     desk: Desk,
     Param((id, part)): Param<(u32, usize)>,
     Query(q): Query<In>,
 ) -> Result<Json<Value>, Fail> {
     desk.pace(Kind::Read)?;
-    let page = desk.page(id)?;
+    let page = desk.read_page(id)?;
     Ok(Json(json!(
         desk.translated(&page, part, &q.language).await?
     )))
@@ -808,7 +894,7 @@ async fn translate(
 ) -> Result<Response, Fail> {
     desk.pace(Kind::Read)?;
     language(&q.language)?;
-    let page = Arc::new(desk.page(id)?);
+    let page = Arc::new(desk.read_page(id)?);
     let clock = Instant::now();
     let work: FuturesUnordered<_> = (0..groups(&page.text).len())
         .map(|part| {
@@ -844,7 +930,7 @@ async fn speak(desk: Desk, Json(say): Json<Say>) -> Result<Json<Value>, Fail> {
     )?;
     let not_ours = "Kitabolo reads aloud only its own pages and answers.";
     let audio = if let Some(id) = say.page {
-        let page = desk.page(id)?;
+        let page = desk.read_page(id)?;
         require(
             desk.may_read(&page, &say.text, &say.language).await?,
             not_ours,
@@ -890,6 +976,11 @@ async fn serve(dir: &Path) -> Result<()> {
         .route("/api/article", post(article))
         .route("/api/answer", post(answer))
         .route("/api/page/{id}", get(page))
+        .route("/api/page/{id}/read", post(read))
+        .route(
+            "/api/library/{id}/scan",
+            post(read_whole).delete(stop_reading),
+        )
         .route("/api/page/{id}/part/{part}", get(part))
         .route("/api/page/{id}/translate", get(translate))
         .route("/api/speak", post(speak))

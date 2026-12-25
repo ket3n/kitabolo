@@ -1,6 +1,6 @@
 use crate::{
     catalogue::{Catalogue, Entry, likeness, title_words, unnamed_translator},
-    import::Imported,
+    import::{Imported, Leaf, language_of, one_page},
     index,
     library::{Library, front_matter, is_heading, opening, split_pages},
     setup::MIRROR,
@@ -60,19 +60,85 @@ struct Added {
     pages: Vec<String>,
 }
 
-/// A reader's own book without its text, which stays on disk. Page n ends at byte `ends[n]`.
-#[derive(Serialize, Deserialize)]
+/// One page of a scanned PDF. `Sent` holds the job at Sarvam, which is already paid for.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Sheet {
+    Unread,
+    Sent(String),
+    Ready { text: String, language: String },
+    Blank,
+    Failed,
+}
+
+impl Sheet {
+    pub fn with(words: &str) -> Self {
+        one_page(words).map_or(Self::Blank, |text| Self::Ready {
+            language: language_of(&text).to_owned(),
+            text,
+        })
+    }
+
+    fn text(&self) -> &str {
+        match self {
+            Self::Ready { text, .. } => text,
+            _ => "",
+        }
+    }
+
+    fn state(&self) -> &'static str {
+        match self {
+            Self::Unread => "unread",
+            Self::Sent(_) => "reading",
+            Self::Ready { .. } => "ready",
+            Self::Blank => "blank",
+            Self::Failed => "failed",
+        }
+    }
+}
+
+/// A reader's own book. The text stays on disk and page n ends at byte `ends[n]`, except in a scan,
+/// which has `sheets` instead and keeps its PDF.
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Mine {
     pub owner: String,
     pub title: String,
     pub author: String,
     pub language: String,
     pub ends: Vec<u64>,
+    #[serde(default)]
+    pub file: String,
+    #[serde(default)]
+    pdf: u64,
+    #[serde(default)]
+    pub sheets: Vec<Sheet>,
 }
 
 impl Mine {
     fn size(&self) -> u64 {
-        self.ends.last().copied().unwrap_or(0)
+        let words: usize = self.sheets.iter().map(|s| s.text().len()).sum();
+        self.ends.last().copied().unwrap_or(0) + self.pdf + words as u64
+    }
+
+    pub fn pages(&self) -> usize {
+        self.ends.len().max(self.sheets.len())
+    }
+
+    pub fn is_scan(&self) -> bool {
+        !self.sheets.is_empty()
+    }
+
+    pub fn count(&self, wanted: impl Fn(&Sheet) -> bool) -> usize {
+        self.sheets.iter().filter(|s| wanted(s)).count()
+    }
+
+    fn main_language(&self) -> Option<String> {
+        let mut sizes: HashMap<&str, usize> = HashMap::new();
+        for sheet in &self.sheets {
+            if let Sheet::Ready { text, language } = sheet {
+                *sizes.entry(language).or_default() += text.chars().count();
+            }
+        }
+        Some(sizes.into_iter().max_by_key(|s| s.1)?.0.to_owned())
     }
 
     fn span(&self, n: usize) -> Option<Range<u64>> {
@@ -101,6 +167,8 @@ pub struct Page {
     pub of: u32,
     pub language: String,
     pub url: Option<String>,
+    pub state: &'static str,
+    pub scan: bool,
 }
 
 #[derive(Clone)]
@@ -243,20 +311,33 @@ impl Shelf {
                 of: book.pages,
                 language: "en-IN".to_owned(),
                 url: None,
+                state: "ready",
+                scan: false,
             });
         }
         if id >= MINE {
             let (book, n) = ((id - MINE) / ROOM, (id - MINE) % ROOM);
             let own = self.mine.lock().unwrap().get(&book)?.clone();
+            let sheet = own.sheets.get(n as usize);
+            let (text, language) = match sheet {
+                Some(Sheet::Ready { text, language }) => (text.clone(), language),
+                Some(_) => (String::new(), &own.language),
+                None => (
+                    self.own_text(book, own.span(n as usize)?).ok()?,
+                    &own.language,
+                ),
+            };
             return Some(Page {
                 id,
-                text: self.own_text(book, own.span(n as usize)?).ok()?,
+                text,
                 title: own.title.clone(),
                 author: own.author.clone(),
                 first: MINE + book * ROOM,
-                of: own.ends.len() as u32,
-                language: own.language.clone(),
+                of: own.pages() as u32,
+                language: language.clone(),
                 url: None,
+                state: sheet.map_or("ready", Sheet::state),
+                scan: sheet.is_some(),
             });
         }
         let (book, n) = ((id - ADDED) / ROOM, (id - ADDED) % ROOM);
@@ -270,6 +351,8 @@ impl Shelf {
             of: added.pages.len() as u32,
             language: added.language.clone(),
             url: added.url.clone(),
+            state: "ready",
+            scan: false,
         })
     }
 
@@ -328,7 +411,7 @@ impl Shelf {
                 id,
                 Found {
                     title: m.title.clone(),
-                    range: first..first + m.ends.len() as u32,
+                    range: first..first + m.pages() as u32,
                 },
                 m.clone(),
             )
@@ -342,7 +425,60 @@ impl Shelf {
             .collect()
     }
 
-    pub fn keep(&self, reader: &str, book: Imported) -> Result<u32> {
+    /// The book made from the same file before, if the reader still has it.
+    pub fn known(&self, reader: &str, file: &str) -> Option<u32> {
+        let all = self.mine.lock().unwrap();
+        let mut books = all.iter();
+        let same = books.find(|(_, m)| m.owner == reader && m.file == file)?;
+        Some(*same.0)
+    }
+
+    /// Refuses a new book of this many bytes when the reader or the server has no room for it.
+    pub fn admit(&self, reader: &str, bytes: u64) -> Result<()> {
+        Self::room_for(&self.mine.lock().unwrap(), reader, bytes)
+    }
+
+    fn room_for(all: &BTreeMap<u32, Arc<Mine>>, reader: &str, bytes: u64) -> Result<()> {
+        let theirs = || all.values().filter(|m| m.owner == reader);
+        ensure!(
+            theirs().count() < MOST_OWN
+                && theirs().map(|m| m.size()).sum::<u64>() + bytes <= MOST_OWN_BYTES,
+            No::Full
+        );
+        ensure!(
+            all.values().map(|m| m.size()).sum::<u64>() + bytes <= MOST_BYTES,
+            No::Room
+        );
+        Ok(())
+    }
+
+    pub fn keep_scan(
+        &self,
+        reader: &str,
+        file: &str,
+        title: String,
+        leaves: Vec<Leaf>,
+        pdf: &[u8],
+    ) -> Result<u32> {
+        let sheets = leaves.into_iter().map(|leaf| match leaf {
+            Leaf::Words(words) => Sheet::with(&words),
+            Leaf::Picture => Sheet::Unread,
+            Leaf::Blank => Sheet::Blank,
+        });
+        let mut own = Mine {
+            owner: reader.to_owned(),
+            title,
+            language: "en-IN".to_owned(),
+            file: file.to_owned(),
+            pdf: pdf.len() as u64,
+            sheets: sheets.collect(),
+            ..Mine::default()
+        };
+        own.language = own.main_language().unwrap_or(own.language);
+        self.store(own, pdf)
+    }
+
+    pub fn keep(&self, reader: &str, file: &str, book: Imported) -> Result<u32> {
         ensure!(!book.pages.is_empty(), "No readable text was found");
         let own = Mine {
             owner: reader.to_owned(),
@@ -357,38 +493,87 @@ impl Shelf {
                     Some(*end)
                 })
                 .collect(),
+            file: file.to_owned(),
+            ..Mine::default()
         };
-        let text = book.pages.concat();
+        self.store(own, book.pages.concat().as_bytes())
+    }
+
+    /// Keeps a book with its text, or with its PDF if it is a scan.
+    fn store(&self, own: Mine, content: &[u8]) -> Result<u32> {
         let mut all = self.mine.lock().unwrap();
-        let same = |id: u32| std::fs::read(self.own_file(id)).is_ok_and(|t| t == text.as_bytes());
-        let theirs = || all.iter().filter(|(_, m)| m.owner == own.owner);
-        if let Some((&id, _)) =
-            theirs().find(|(id, m)| m.title == own.title && m.ends == own.ends && same(**id))
-        {
+        let same = |id: u32| std::fs::read(self.own_file(id)).is_ok_and(|t| t == content);
+        let mut theirs = all.iter().filter(|(_, m)| m.owner == own.owner);
+        if let Some((&id, _)) = theirs.find(|(id, m)| {
+            m.title == own.title && m.ends == own.ends && m.is_scan() == own.is_scan() && same(**id)
+        }) {
             return Ok(id);
         }
-        ensure!(
-            theirs().count() < MOST_OWN
-                && theirs().map(|(_, m)| m.size()).sum::<u64>() + own.size() <= MOST_OWN_BYTES,
-            No::Full
-        );
-        ensure!(
-            all.values().map(|m| m.size()).sum::<u64>() + own.size() <= MOST_BYTES,
-            No::Room
-        );
+        Self::room_for(&all, &own.owner, own.size())?;
         // A number is never used twice, so nothing kept about a removed book can reach a new one.
         let counter = self.own.join("last");
         let last = std::fs::read_to_string(&counter).ok();
         let last = last.and_then(|n| n.trim().parse().ok()).unwrap_or(0);
         let id = all.keys().next_back().map_or(0, |&id| id).max(last) + 1;
         std::fs::write(&counter, id.to_string())?;
-        std::fs::write(self.own_file(id), text)?;
-        std::fs::write(
-            self.own.join(format!("{id}.json")),
-            serde_json::to_vec(&own)?,
-        )?;
+        std::fs::write(self.own_file(id), content)?;
+        self.note(id, &own)?;
         all.insert(id, Arc::new(own));
         Ok(id)
+    }
+
+    fn note(&self, id: u32, own: &Mine) -> Result<()> {
+        let file = self.own.join(format!("{id}.json"));
+        let new = file.with_extension("new");
+        std::fs::write(&new, serde_json::to_vec(own)?)?;
+        Ok(std::fs::rename(new, file)?)
+    }
+
+    pub fn own(&self, book: u32) -> Option<Arc<Mine>> {
+        self.mine.lock().unwrap().get(&book).cloned()
+    }
+
+    /// The sheet behind a page, or none if the page is not part of a scan.
+    pub fn sheet(&self, id: u32) -> Option<Sheet> {
+        let own = self.own(Self::own_book(id)?)?;
+        own.sheets.get(((id - MINE) % ROOM) as usize).cloned()
+    }
+
+    /// Notes what became of a sheet. Fails if the book was removed meanwhile.
+    pub fn set_sheet(&self, id: u32, sheet: Sheet) -> Result<()> {
+        let book = Self::own_book(id).context(No::Missing)?;
+        let mut all = self.mine.lock().unwrap();
+        let mut own = (**all.get(&book).context(No::Missing)?).clone();
+        let place = own.sheets.get_mut(((id - MINE) % ROOM) as usize);
+        *place.context(No::Missing)? = sheet;
+        own.language = own.main_language().unwrap_or(own.language);
+        self.note(book, &own)?;
+        all.insert(book, Arc::new(own));
+        Ok(())
+    }
+
+    pub fn pdf(&self, book: u32) -> Result<Vec<u8>> {
+        Ok(std::fs::read(self.own_file(book))?)
+    }
+
+    /// Whether every page that can be read has been read.
+    pub fn whole(&self, first: u32) -> bool {
+        let own = Self::own_book(first).and_then(|book| self.own(book));
+        own.is_none_or(|m| m.count(|s| !matches!(s, Sheet::Ready { .. } | Sheet::Blank)) == 0)
+    }
+
+    /// Writes something made from a book, unless the reader has removed that book.
+    pub fn while_kept<T>(
+        &self,
+        own_book: Option<u32>,
+        write: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        let all = self.mine.lock().unwrap();
+        ensure!(
+            own_book.is_none_or(|book| all.contains_key(&book)),
+            No::Missing
+        );
+        write()
     }
 
     pub fn remove(&self, reader: &str, id: u32) -> Result<()> {
@@ -505,11 +690,16 @@ impl Shelf {
             let Some(book) = self.mine.lock().unwrap().get(&id).cloned() else {
                 return Vec::new();
             };
-            let text = self.own_text(id, 0..book.size()).unwrap_or_default();
-            let pages: Vec<&str> = (0..book.ends.len())
-                .filter_map(|n| book.span(n))
-                .filter_map(|s| text.get(s.start as usize..s.end as usize))
-                .collect();
+            let end = book.ends.last().copied().unwrap_or(0);
+            let text = self.own_text(id, 0..end).unwrap_or_default();
+            let pages: Vec<&str> = if book.is_scan() {
+                book.sheets.iter().map(Sheet::text).collect()
+            } else {
+                (0..book.ends.len())
+                    .filter_map(|n| book.span(n))
+                    .filter_map(|s| text.get(s.start as usize..s.end as usize))
+                    .collect()
+            };
             rank(&pages, query, k + 4)
                 .into_iter()
                 .map(|n| within.start + n as u32)
@@ -529,25 +719,43 @@ impl Shelf {
             .collect()
     }
 
-    pub fn go(&self, page: &Page, to: &str) -> Option<(u32, usize)> {
+    /// The start of a chapter. None also when a page on the way has not been read yet.
+    pub fn go(&self, page: &Page, to: &str, scene: Option<usize>) -> Option<(u32, usize)> {
         let all = page.first..page.first + page.of;
-        let heading = |id: u32| {
-            let text = self.page(id)?.text;
-            let line = text.lines().position(is_heading)?;
-            (!front_matter(&text)).then_some((id, line + 1))
+        let heading = |text: &str, from: usize| {
+            let mut lines = text.lines().enumerate().skip(from);
+            let (line, _) = lines.find(|(_, l)| is_heading(l))?;
+            (!front_matter(text)).then_some(line + 1)
+        };
+        let first_in = |mut pages: Box<dyn Iterator<Item = u32>>| {
+            pages.find_map(|id| {
+                let page = self.page(id)?;
+                match page.state {
+                    "ready" | "blank" => heading(&page.text, 0).map(|line| Some((id, line))),
+                    _ => Some(None),
+                }
+            })?
         };
         match to {
             "start" => Some(self.start(&Found {
                 title: page.title.clone(),
                 range: all,
             })),
-            "next" => (page.id + 1..all.end).find_map(heading),
-            "back" => (all.start..page.id).rev().find_map(heading),
+            "next" => scene
+                .and_then(|at| heading(&page.text, at + 1))
+                .map(|line| (page.id, line))
+                .or_else(|| first_in(Box::new(page.id + 1..all.end))),
+            "back" => first_in(Box::new((all.start..page.id).rev())),
             _ => None,
         }
     }
 
     pub fn start(&self, book: &Found) -> (u32, usize) {
+        let own = Self::own_book(book.range.start).and_then(|id| self.own(id));
+        if let Some(scan) = own.filter(|m| m.is_scan()) {
+            let first = scan.sheets.iter().position(|s| *s != Sheet::Blank);
+            return (book.range.start + first.unwrap_or(0) as u32, 0);
+        }
         let texts: Vec<String> = book
             .range
             .clone()
@@ -582,7 +790,7 @@ mod tests {
             language: "en-IN".into(),
             pages: vec!["The blue lamp was lit. ".repeat(40), "दीया बुझ गया।".into()],
         };
-        let id = shelf.keep("asha", diary()).unwrap();
+        let id = shelf.keep("asha", "", diary()).unwrap();
         let page = shelf.own_books("asha")[0].1.range.start;
         assert_eq!(Shelf::own_book(page), Some(id));
         assert!(shelf.page_for("asha", page).is_some() && shelf.page_for("ravi", page).is_none());
@@ -595,15 +803,68 @@ mod tests {
         assert_eq!(shelf.page(page + 1).unwrap().text, "दीया बुझ गया।");
         let range = shelf.own_books("asha")[0].1.range.clone();
         assert_eq!(shelf.search("बुझ", 1, range), [page + 1]);
-        assert_eq!(shelf.keep("asha", diary()).unwrap(), id);
+        assert_eq!(shelf.keep("asha", "", diary()).unwrap(), id);
         assert!(shelf.remove("ravi", id).is_err());
-        assert_ne!(shelf.keep("ravi", diary()).unwrap(), id);
+        assert_ne!(shelf.keep("ravi", "", diary()).unwrap(), id);
         shelf.remove("asha", id).unwrap();
         assert!(shelf.page_for("asha", page).is_none());
         assert_eq!(empty_shelf(dir.path()).own_books("ravi").len(), 1);
         let theirs = shelf.own_books("ravi")[0].0;
         shelf.remove("ravi", theirs).unwrap();
-        assert!(empty_shelf(dir.path()).keep("ravi", diary()).unwrap() > theirs);
+        assert!(empty_shelf(dir.path()).keep("ravi", "", diary()).unwrap() > theirs);
+    }
+
+    #[test]
+    fn a_scan_keeps_the_numbers_of_its_pages() {
+        let dir = tempfile::tempdir().unwrap();
+        let shelf = empty_shelf(dir.path());
+        let leaves = vec![
+            Leaf::Blank,
+            Leaf::Picture,
+            Leaf::Words("Chapter 1\n\nThe lamp was lit.".into()),
+            Leaf::Picture,
+            Leaf::Words("Chapter 2\n\nThe boat went on.\n\nChapter 3\n\nIt rained.".into()),
+        ];
+        let add = |reader| shelf.keep_scan(reader, "f1", "Lamp".into(), leaves.clone(), b"pdf");
+        let id = add("asha").unwrap();
+        assert_eq!(add("asha").unwrap(), id);
+        assert_eq!(shelf.known("asha", "f1"), Some(id));
+        assert_eq!(shelf.known("ravi", "f1"), None);
+
+        let first = Shelf::first_of_own(id);
+        let found = shelf.own_books("asha")[0].1.clone();
+        assert_eq!(found.range, first..first + 5);
+        assert_eq!(shelf.start(&found), (first + 1, 0));
+        assert_eq!(shelf.search("boat", 3, found.range.clone()), [first + 4]);
+        assert!(!shelf.whole(first));
+
+        let page = |n| shelf.page(first + n).unwrap();
+        assert_eq!((page(1).state, page(0).state), ("unread", "blank"));
+        assert_eq!(shelf.go(&page(2), "next", None), None);
+        let words = Sheet::with("यह दीये की लंबी कहानी है और वह बहुत दूर तक जाती है जहाँ नदी बहती है।");
+        shelf.set_sheet(first + 1, Sheet::Failed).unwrap();
+        shelf.set_sheet(first + 3, words.clone()).unwrap();
+        assert_eq!(page(3).language, "hi-IN");
+        assert_eq!(shelf.go(&page(2), "next", None), Some((first + 4, 1)));
+        assert_eq!(shelf.go(&page(4), "next", Some(1)), Some((first + 4, 3)));
+        assert_eq!(shelf.go(&page(4), "next", Some(3)), None);
+        assert!(!shelf.whole(first));
+        shelf
+            .set_sheet(first + 1, Sheet::Sent("job".into()))
+            .unwrap();
+
+        let again = empty_shelf(dir.path());
+        assert_eq!(again.sheet(first + 1), Some(Sheet::Sent("job".into())));
+        assert_eq!(again.sheet(first + 3), Some(words));
+        assert!(shelf.set_sheet(first + 9, Sheet::Blank).is_err());
+        shelf.set_sheet(first + 1, Sheet::Blank).unwrap();
+        assert!(shelf.whole(first));
+
+        shelf.remove("asha", id).unwrap();
+        assert!(shelf.set_sheet(first, Sheet::Blank).is_err());
+        assert!(shelf.while_kept(Some(id), || Ok(())).is_err());
+        assert!(shelf.while_kept(None, || Ok(())).is_ok());
+        assert!(shelf.pdf(id).is_err());
     }
 
     #[test]
@@ -616,9 +877,9 @@ mod tests {
             language: "en-IN".into(),
             pages: vec!["a".repeat(MOST_OWN_BYTES as usize / 2 + 1)],
         };
-        shelf.keep("asha", large("one")).unwrap();
-        assert!(shelf.keep("asha", large("two")).is_err());
-        assert!(shelf.keep("ravi", large("two")).is_ok());
+        shelf.keep("asha", "", large("one")).unwrap();
+        assert!(shelf.keep("asha", "", large("two")).is_err());
+        assert!(shelf.keep("ravi", "", large("two")).is_ok());
     }
 
     #[test]

@@ -4,7 +4,6 @@ use crate::{
 };
 use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, prelude::BASE64_STANDARD};
-use futures::future::try_join_all;
 use reqwest::{Client, RequestBuilder, StatusCode, multipart};
 use serde_json::{Value, json};
 use std::{
@@ -19,14 +18,17 @@ const BASE: &str = "https://api.sarvam.ai";
 const PATIENCE: u64 = 12;
 const DECIDE_LIMIT: Duration = Duration::from_millis(2500);
 const LONGEST_LOOK: Duration = Duration::from_secs(150);
+const LOOK_AGAIN: Duration = Duration::from_millis(400);
 const NO_ANSWER: &str = "The reading service did not answer. Try again in a moment.";
+
+/// Rupees for reading one page or photo.
+pub const SEE_PRICE: f64 = 0.5;
 
 /// Rupees per token, character and second, from the Sarvam price list of December 2026.
 mod price {
     pub const CHAT_IN: f64 = 10.0 / 1e6;
     pub const CHAT_OUT: f64 = 25.0 / 1e6;
     pub const EMBED: f64 = 2.0 / 1e6;
-    pub const SEE: f64 = 0.5;
     pub const DECIDE_IN: f64 = 4.0 / 1e6;
     pub const SPEAK: f64 = 2.0 / 1e3;
     pub const LISTEN: f64 = 0.49 / 60.0;
@@ -42,6 +44,18 @@ impl std::fmt::Display for Busy {
 }
 
 impl std::error::Error for Busy {}
+
+/// Sarvam may have taken a page and lost the answer, so sending it again could cost twice.
+#[derive(Debug)]
+pub struct Unsure;
+
+impl std::fmt::Display for Unsure {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("This page could not be read. Try it again.")
+    }
+}
+
+impl std::error::Error for Unsure {}
 
 #[derive(Clone)]
 pub struct Sarvam {
@@ -64,16 +78,19 @@ struct Line {
 /// How many calls of one kind may run at once.
 struct Room {
     name: &'static str,
-    /// The most rupees one call is expected to cost, or none when the money was set aside before.
-    dearest: Option<f64>,
+    /// The most rupees one call is expected to cost.
+    dearest: f64,
+    /// Whether every call that arrives is paid for, so it must not be repeated blindly.
+    once: bool,
     slots: Semaphore,
 }
 
 impl Room {
-    fn new(name: &'static str, most: usize, dearest: impl Into<Option<f64>>) -> Self {
+    fn new(name: &'static str, most: usize, dearest: f64) -> Self {
         Self {
             name,
-            dearest: dearest.into(),
+            dearest,
+            once: false,
             slots: Semaphore::new(most),
         }
     }
@@ -139,8 +156,11 @@ impl Sarvam {
             chat: Room::new("chat", 10, 0.1),
             decide: Room::new("decide", 10, 0.02),
             embed: Room::new("embed", 4, 0.05),
-            hand_in: Room::new("hand in pages", 4, None),
-            see: Room::new("see", 4, None),
+            hand_in: Room {
+                once: true,
+                ..Room::new("hand in pages", 4, SEE_PRICE)
+            },
+            see: Room::new("see", 8, 0.0),
             listen: Room::new("listen", 10, 0.5),
             speak: Room::new("speak", 10, 1.2),
         };
@@ -176,9 +196,17 @@ impl Sarvam {
             .key
             .as_deref()
             .context("SARVAM_API_KEY is not set, so only saved scenes work")?;
-        let _hold = match room.dearest {
-            Some(rupees) => self.set_aside(rupees, listening)?,
-            None => None,
+        let _hold = if room.dearest > 0.0 {
+            self.set_aside(room.dearest, listening)?
+        } else {
+            None
+        };
+        let lost = || {
+            if room.once
+                && let Some((limits, reader)) = &self.payer
+            {
+                limits.spend(reader, room.dearest, listening);
+            }
         };
         let started = Instant::now();
         let mut stalled = false;
@@ -186,6 +214,11 @@ impl Sarvam {
             let slot = room.slots.acquire().await?;
             let sent = make().header("api-subscription-key", key).send().await;
             let reply = match sent {
+                Err(error) if room.once && !error.is_connect() => {
+                    lost();
+                    self.failed(room, started);
+                    return Err(anyhow::Error::new(error.without_url()).context(Unsure));
+                }
                 Err(error) if !stalled => {
                     stalled = true;
                     let took = started.elapsed().as_millis();
@@ -201,7 +234,13 @@ impl Sarvam {
             };
             let status = reply.status();
             if status.is_success() {
-                let reply = reply.json().await?;
+                let reply = match reply.json().await {
+                    Err(error) if room.once => {
+                        lost();
+                        return Err(anyhow::Error::new(error.without_url()).context(Unsure));
+                    }
+                    reply => reply?,
+                };
                 if let Some((limits, reader)) = &self.payer {
                     let rupees = cost(&reply);
                     limits.spend(reader, rupees, listening);
@@ -328,27 +367,19 @@ impl Sarvam {
         Ok(vectors)
     }
 
-    /// Reads the words in photos or in parts of a scanned PDF, in order.
-    pub async fn see_all(
-        &self,
-        name: &str,
-        mime: &str,
-        sheets: usize,
-        parts: &[Vec<u8>],
-    ) -> Result<String> {
-        let _hold = self.set_aside(sheets as f64 * price::SEE, false)?;
-        let read = parts.iter().map(|part| self.see(name, mime, part));
-        Ok(try_join_all(read).await?.join("\n\n"))
+    /// Reads the words in a photo.
+    pub async fn see(&self, name: &str, mime: &str, file: &[u8]) -> Result<Option<String>> {
+        let job = self.hand_in(name, mime, file).await?;
+        self.collect(&job).await
     }
 
-    async fn see(&self, name: &str, mime: &str, file: &[u8]) -> Result<String> {
-        let http = &self.line.http;
+    /// Sends one page to be read and returns the number of the job. The page is paid for here.
+    pub async fn hand_in(&self, name: &str, mime: &str, file: &[u8]) -> Result<String> {
         multipart::Part::bytes(Vec::new()).mime_str(mime)?;
-        let jobs = format!("{BASE}/doc-ai/v1/job");
         let job = self
             .send(
                 &self.line.hand_in,
-                |_| 0.0,
+                |_| SEE_PRICE,
                 || {
                     let part = multipart::Part::bytes(file.to_vec())
                         .file_name(name.to_owned())
@@ -358,14 +389,21 @@ impl Sarvam {
                         .part("file", part)
                         .text("model", "sarvam-vision-v1")
                         .text("output_format", "md");
-                    http.post(format!("{jobs}/parse")).multipart(form)
+                    let url = format!("{BASE}/doc-ai/v1/job/parse");
+                    self.line.http.post(url).multipart(form)
                 },
             )
             .await?;
-        let id = job["job_id"].as_str().context("no job was made")?;
+        Ok(job["job_id"].as_str().context(Unsure)?.to_owned())
+    }
+
+    /// Waits for a page that was sent before. None if Sarvam could not read it.
+    pub async fn collect(&self, id: &str) -> Result<Option<String>> {
+        let http = &self.line.http;
+        let jobs = format!("{BASE}/doc-ai/v1/job");
         let started = Instant::now();
         loop {
-            sleep(Duration::from_secs(1)).await;
+            sleep(LOOK_AGAIN).await;
             let state = self
                 .send(
                     &self.line.see,
@@ -375,18 +413,19 @@ impl Sarvam {
                 .await?;
             match state["status"].as_str() {
                 Some("completed" | "partially_completed") => break,
-                Some("failed" | "rejected") => bail!("The words in this picture could not be read"),
+                Some("failed" | "rejected") => return Ok(None),
                 _ => ensure!(started.elapsed() < LONGEST_LOOK, NO_ANSWER),
             }
         }
         let seen = self
             .send(
                 &self.line.see,
-                |r| r["usage"]["pages_succeeded"].as_f64().unwrap_or_default() * price::SEE,
+                |_| 0.0,
                 || http.get(format!("{jobs}/{id}/results")),
             )
             .await?;
-        Ok(words_seen(&seen))
+        let read = seen["usage"]["pages_succeeded"].as_u64() != Some(0);
+        Ok(read.then(|| words_seen(&seen)))
     }
 
     pub async fn encyclopedia(&self, query: &str) -> Result<Vec<String>> {

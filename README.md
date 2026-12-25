@@ -39,7 +39,20 @@ Open http://localhost:4100, tap the red book and allow the microphone. The three
 
 ## Your voice and your searches
 
-While the microphone is on, Kitabolo hears everyone nearby. Your computer sends that speech to Sarvam to turn it into text, and does not keep the sound. What you ask for also goes to Sarvam, together with up to four of your requests from the last ten minutes, so that "a little more" makes sense. When a scene is hard to place, a plain English version of it is searched on Wikipedia.
+While the microphone is on, Kitabolo hears everyone nearby. Your computer sends that speech to Sarvam to turn it into text, and does not keep the sound. Kitabolo decides whether words were meant for it only after they reach Sarvam, so talk it ignores is sent too.
+
+Each request also carries what is needed to understand it:
+
+- the open book, page and settings, and any pages just found
+- up to four requests from the last ten minutes, so that "a little more" makes sense
+- the titles of up to ten books you read before, with the words you used to find them
+- the titles and authors of books you added yourself
+
+The history of requests stays in your browser until you clear it. Translated pages and everything Kitabolo says aloud, including its replies to you, are saved on the computer that runs it, so the same words are not paid for twice.
+
+Books you add are stored on that computer too. Parts of their text go to Sarvam when Kitabolo searches, translates, explains or reads them aloud.
+
+When a scene is hard to place, a plain English version of it is searched on Wikipedia.
 
 ## How a scene becomes a page
 

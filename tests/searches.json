@@ -1,0 +1,357 @@
+{
+ "screens": {
+  "first": {}
+ },
+ "phrases": [
+  {
+   "say": "ek kaidi kabar ki bori mein chhup kar qile se samundar mein phenka jaata hai",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "ladka apne doston se deewar par safedi karwata hai aur badle mein cheezein leta hai",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "एक काउंट दीवार पर छिपकली की तरह उतरता है",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "jab lakdi ka putla jhooth bolta hai to uski naak lambi ho jaati hai",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "ஒரு தீவில் மணலில் ஒரு மனிதனின் கால்தடம் பார்த்து பயப்படுகிறான்",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "chhote chhote log ek bade aadmi ko rassi se baandh dete hain",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "budha kanjoos aadmi apne mare hue partner ka bhoot dekhta hai zanjeeron ke saath",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "ek aadmi pawan chakki ko rakshas samajh kar hamla karta hai",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "anaath ladka aur khaana maangta hai",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "bachche ko bhediye paalte hain aur sher usse maangta hai",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "ladki galti se apne dost ko sharaab pila deti hai, sharbat samajh kar",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "aadmi ki tasveer boodhi hoti hai, wo khud jawan rehta hai, aakhir mein tasveer ko chaaku maarta hai",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "शादी के दिन पता चलता है कि दूल्हे की पहले से एक पागल पत्नी है",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "band pada hua baag, ladki ko zameen mein chaabi milti hai",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "seb ke barrel mein chhupa ladka samudri daakuon ki saazish sunta hai",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "doctor dawa peekar ek bure aadmi mein badal jaata hai",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "khargosh aur kachhue ki daud",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "ek jahaaz ka kaptaan safed whale ko maarne ke liye sone ka sikka mast par thok deta hai",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "ek ladki khargosh ke peeche bhaagti hai aur gehre gaddhe mein gir jaati hai",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "ek billi jo gayab ho jaati hai aur sirf uski muskaan reh jaati hai",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "जासूस वेश बदलून अफूच्या अड्ड्यात सापडतो",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "ஒரு பெண் தன் நீண்ட முடியை விற்று பணம் கொண்டு வருகிறாள்",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "lambe baalon waali ladki tower mein band hai",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "ek machhuaara bandh botal kholta hai aur usme se jinn nikalta hai",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "ghoda batata hai ki wo taxi kheenchta tha",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "टिन का आदमी दिल माँगता है",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "ek aadmi 80 din mein duniya ghoomne ki shart lagata hai",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "மேஜை மேல் சின்ன எந்திரம் மறைந்து காலத்தில் போகிறது",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "mangal grah se aaye log heat ray se logon ko jala dete hain",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "mendhak gaadi chura kar tez chalata hai",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "chudail par paani daalne se wo pighal jaati hai",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "एक ऐसी जगह की कविता जहाँ मन में कोई डर न हो",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "ek ladka jo kabhi bada nahi hona chahta, uski parchhai kho jaati hai",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "सम्राट को लगता है उसने कपड़े पहने हैं पर वह नंगा होता है",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "ek budhiya jungle mein mithai ke ghar mein bachchon ko pakad leti hai",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "ek vaigyanik murda jism ke tukdon se insaan banata hai aur wo zinda ho jaata hai",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "மூன்று சூனியக்காரிகள் ஒரு வீரனுக்கு அவன் அரசனாவான் என்று சொல்கிறார்கள்",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "ek adrishya aadmi apni patti kholta hai aur neeche kuch nahi hota",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "राजकुमार और गरीब लड़का अपने कपड़े बदल लेते हैं",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "do sheher ki kahani mein ek aadmi doosre ki jagah guillotine par jaata hai",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "ek kutta barf mein sled kheenchta hai aur bhediyon ki awaaz sunta hai",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "प्रेमी बालकनीखाली उभा राहून मुलीशी बोलतो",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "ek ladki paagal chai party mein topi wale aadmi se milti hai",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "jasoos ek bhootiya kutte ke pairon ke nishaan dekhta hai",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "kanjoos aadmi ka sona chori ho jaata hai aur use ek bachchi milti hai",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "जहाज़ डूबने के बाद एक परिवार पेड़ पर घर बनाता है",
+   "screen": "first",
+   "want": "scene"
+  },
+  {
+   "say": "चाँद के बारे में कुछ पढ़ना है",
+   "screen": "first",
+   "want": "material"
+  },
+  {
+   "say": "climate change ke baare mein article dikhao",
+   "screen": "first",
+   "want": "material"
+  },
+  {
+   "say": "taj mahal kisne banwaya tha",
+   "screen": "first",
+   "want": "material"
+  },
+  {
+   "say": "மகாத்மா காந்தி பற்றி படிக்க வேண்டும்",
+   "screen": "first",
+   "want": "material"
+  },
+  {
+   "say": "cricket ka itihaas",
+   "screen": "first",
+   "want": "material"
+  },
+  {
+   "say": "मधमाश्या मध कसा बनवतात",
+   "screen": "first",
+   "want": "material"
+  },
+  {
+   "say": "black hole kya hota hai",
+   "screen": "first",
+   "want": "material"
+  },
+  {
+   "say": "aaj ki khabar padhni hai",
+   "screen": "first",
+   "want": "material"
+  },
+  {
+   "say": "చంద్రయాన్ గురించి చెప్పు",
+   "screen": "first",
+   "want": "material"
+  },
+  {
+   "say": "diabetes mein kya khana chahiye",
+   "screen": "first",
+   "want": "material"
+  },
+  {
+   "say": "શિવાજી મહારાજ વિશે લેખ",
+   "screen": "first",
+   "want": "material"
+  },
+  {
+   "say": "how do planes fly",
+   "screen": "first",
+   "want": "material"
+  },
+  {
+   "say": "kabir ke dohe",
+   "screen": "first",
+   "want": "material book"
+  },
+  {
+   "say": "an article about yoga for beginners",
+   "screen": "first",
+   "want": "material"
+  },
+  {
+   "say": "ਭਗਤ ਸਿੰਘ ਬਾਰੇ ਪੜ੍ਹਨਾ ਹੈ",
+   "screen": "first",
+   "want": "material"
+  },
+  {
+   "say": "kerala ghoomne ki jagah",
+   "screen": "first",
+   "want": "material"
+  },
+  {
+   "say": "শীতকালে পাখিরা কোথায় যায়",
+   "screen": "first",
+   "want": "material"
+  },
+  {
+   "say": "ghar par sabzi kaise ugayein",
+   "screen": "first",
+   "want": "material"
+  },
+  {
+   "say": "bharat ka samvidhan kisne likha",
+   "screen": "first",
+   "want": "material"
+  },
+  {
+   "say": "ಕರ್ನಾಟಕದ ಇತಿಹಾಸ",
+   "screen": "first",
+   "want": "material"
+  },
+  {
+   "say": "rani lakshmibai ki jeevani",
+   "screen": "first",
+   "want": "material book"
+  },
+  {
+   "say": "ईदगाह कहानी",
+   "screen": "first",
+   "want": "material book"
+  },
+  {
+   "say": "panchatantra ki kahaniyan",
+   "screen": "first",
+   "want": "material book"
+  },
+  {
+   "say": "Tagore ki kavita",
+   "screen": "first",
+   "want": "material book"
+  }
+ ]
+}

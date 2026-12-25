@@ -75,6 +75,12 @@ async fn understands_phrases_nobody_tuned_for() {
     score("tests/fresh_phrases.json", 0.9).await;
 }
 
+#[tokio::test]
+#[ignore = "calls Sarvam"]
+async fn tells_a_scene_from_a_topic() {
+    score("tests/searches.json", 0.95).await;
+}
+
 async fn carries_out(set: &str, needed: f32) {
     let data: Value =
         serde_json::from_str(&std::fs::read_to_string("tests/requests.json").unwrap()).unwrap();

@@ -271,8 +271,8 @@
    "screen": "quiet",
    "say": "आखिरी से दो पन्ने पहले",
    "want": [
-    "page =last-2",
-    "page =last-2; read",
+    "page =last; page -2",
+    "page =last; page -2; read",
     "page =53",
     "page =53; read"
    ]

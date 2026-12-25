@@ -12,12 +12,12 @@ const PLAIN_ENOUGH: f32 = 0.85;
 const SURE_MEANT: f32 = 0.8;
 const LEAVING: [&str; 3] = ["close", "home", "done"];
 const VAGUE_WORDS: usize = 5;
-const PLAIN: [&str; 12] = [
+const PLAIN: [&str; 13] = [
     "original", "read", "again", "stop", "library", "finished", "home", "help", "close", "done",
-    "mute", "undo",
+    "mute", "sleep", "undo",
 ];
 const PLACEHOLDERS: [&str; 3] = ["TITLE", "WORDS", "QUESTION"];
-const SHOTS: [(&str, &str); 8] = [
+const SHOTS: [(&str, &str); 9] = [
     (
         "The book \"Emma\" is being read aloud, at page 30 of 120, shown in Hindi. Its pace is 1.1, loudness 50, letter size 1, side lights lit, day colours. Earlier books: none.\nAlready done: Reader: अक्षर बड़े करो. Steps: letters +1. Reader: तेज़ पढ़ो. Steps: speed +0.1. Reader: यह कौन है. Steps: explain यह कौन है.\nReader: दो पन्ने आगे",
         "page +2",
@@ -50,11 +50,34 @@ const SHOTS: [(&str, &str); 8] = [
         "The book \"Kim\" is open, silent, at page 9 of 200, shown in Hindi. Its pace is 1, loudness 75, letter size 0, side lights lit, day colours. Earlier books: none.\nAlready done: Reader: किताब. Kitabolo: क्या मैं लाइब्रेरी खोलूँ?\nReader: हाँ",
         "library",
     ),
+    (
+        "The book \"Emma\" is open, silent, at page 32 of 120, shown in Hindi. Its pace is 1, loudness 75, letter size 0, side lights lit, day colours. Earlier books: none.\nAlready done: Reader: दो पन्ने आगे. Steps: page +2.\nReader: नहीं, मेरा मतलब पाँच था",
+        "undo\npage +5",
+    ),
 ];
 
 impl Plan {
     fn only(&self, name: &str) -> bool {
         self.steps.len() == 1 && self.steps[0]["do"] == name
+    }
+
+    fn takes_back(&self) -> bool {
+        self.steps.len() > 1 && self.steps[0]["do"] == "undo"
+    }
+
+    /// A search already answers in the language that was spoken, so changing to it is not a wish of its own.
+    pub fn without_language(&mut self, spoken: &str) {
+        self.steps
+            .retain(|s| s["do"] != "language" || s["to"] != spoken);
+    }
+
+    /// Opens the earlier book that was meant, because the model may name one from its examples.
+    pub fn open_instead(&mut self, title: &str) {
+        for step in &mut self.steps {
+            if step["do"] == "open" {
+                step["text"] = title.into();
+            }
+        }
     }
 
     /// The first step that needs a yes, because the reader was not clearly heard to ask for it.
@@ -65,7 +88,11 @@ impl Plan {
             .filter_map(|s| s["do"].as_str())
             .find(|&step| match step {
                 "mute" => heard != "mute",
-                "language" => heard != "language" && intent.meant < SURE_MEANT,
+                "sleep" => !["sleep", "stop", "mute"].contains(&heard),
+                "language" => {
+                    let command = !["none", "chat", "no"].contains(&heard);
+                    heard != "language" && intent.meant < if command { 0.5 } else { SURE_MEANT }
+                }
                 step => LEAVING.contains(&step) && !LEAVING.contains(&heard),
             })
     }
@@ -107,10 +134,7 @@ fn step(line: &str) -> Option<Value> {
         })
     };
     match name.as_str() {
-        "page" if rest.starts_with("=last") => {
-            let before = rest["=last".len()..].trim_start_matches('-').trim();
-            Some(json!({"do": "page", "last": before.parse::<u32>().unwrap_or(0)}))
-        }
+        "page" if rest == "=last" => Some(json!({"do": "page", "last": 0})),
         "pick" => amount(&format!("={rest}")),
         "page" | "chapter" | "speed" | "volume" | "letters" => amount(rest),
         "language" => LANGUAGES
@@ -150,9 +174,13 @@ fn read(reply: &str, screen: &Screen) -> Plan {
     let mut done: Vec<(Value, &str)> = Vec::new();
     let mut say = None;
     for line in reply.lines() {
-        let Some(step) = step(line).filter(|s| changes(s, screen)) else {
+        let Some(mut step) = step(line).filter(|s| changes(s, screen)) else {
             continue;
         };
+        // With no book open there is nothing to explain, so a question is a wish to read about it.
+        if step["do"] == "explain" && screen.open.is_none() {
+            step["do"] = "find".into();
+        }
         if step["do"] == "say" {
             say = step["text"].as_str().map(str::to_owned);
         } else if done.len() < MOST_STEPS && !done.iter().any(|d| d.0 == step) {
@@ -163,7 +191,7 @@ fn read(reply: &str, screen: &Screen) -> Plan {
     done.drain(..repeats);
     // A search replaces the screen, so opening a book is pointless and the rest has to come before it.
     if done.iter().any(|d| d.0["do"] == "find") {
-        done.retain(|d| d.0["do"] != "open");
+        done.retain(|d| d.0["do"] != "open" && d.0["do"] != "pick");
     }
     done.sort_by_key(|d| d.0["do"] == "find");
     let (steps, wrote): (Vec<_>, Vec<_>) = done.into_iter().unzip();
@@ -193,8 +221,9 @@ fn at_once(intent: &Intent, said: &str, screen: &Screen) -> Option<Plan> {
     let words = said.split_whitespace().count();
     let (most, sure) = match intent.kind.as_str() {
         "stop" => (3, 0.6),
+        "sleep" => (4, 0.6),
         "help" => (8, 0.7),
-        "undo" => (8, 0.85),
+        "undo" => (3, 0.85),
         _ => (2, 0.8),
     };
     let several = ["next", "back"].contains(&intent.kind.as_str()) && intent.count > 1;
@@ -302,6 +331,19 @@ pub async fn respond(
         Ok(plan) if !screen.aloud && plan.only("speed") && screen.open.is_some() => {
             Ok(read(&format!("{}\nread", plan.wrote), screen))
         }
+        // The reader asked for something new, so what was done before stays.
+        Ok(plan) if plan.takes_back() && intent.controls() && intent.sure >= SURE_MEANT => {
+            let rest = plan.wrote.split_once("; ").map_or("", |(_, rest)| rest);
+            Ok(read(&rest.replace("; ", "\n"), screen))
+        }
+        // Told to show the last page, the model at times goes back to where the reader was.
+        Ok(plan)
+            if intent.kind == "end"
+                && intent.sure >= SURE_MEANT
+                && plan.steps.iter().all(|s| s["do"] == "page") =>
+        {
+            Ok(read("page =last", screen))
+        }
         // Talking instead of doing is wrong when the wish was plain, such as "read" while reading.
         Ok(plan) if plan.say.is_some() && plainly(intent) => {
             Ok(simple(&intent.kind, screen).unwrap_or(plan))
@@ -354,14 +396,14 @@ mod tests {
     #[test]
     fn reads_steps_with_any_number() {
         let plan = read(
-            "page -5\nspeed =1.2\nchapter =3\npage =50%\npage =last-2\nlanguage ta-IN",
+            "page -5\nspeed =1.2\nchapter =3\npage =50%\npage =last\nlanguage ta-IN",
             &screen(),
         );
         assert_eq!(
             Value::from(plan.steps),
             json!([
                 {"do": "page", "by": -5.0}, {"do": "speed", "to": 1.2}, {"do": "chapter", "to": 3.0},
-                {"do": "page", "part": 50.0}, {"do": "page", "last": 2}, {"do": "language", "to": "ta-IN"}
+                {"do": "page", "part": 50.0}, {"do": "page", "last": 0}, {"do": "language", "to": "ta-IN"}
             ])
         );
     }
@@ -480,6 +522,7 @@ mod tests {
             asks("language ta-IN", "none", 0.7).as_deref(),
             Some("language")
         );
+        assert_eq!(asks("pick 2\nlanguage mr-IN", "pick", 0.79), None);
         assert_eq!(asks("mute", "mute", 0.7), None);
         assert_eq!(asks("close\nhome", "home", 0.7), None);
         assert_eq!(asks("page +1\nlanguage ta-IN", "next", 0.9), None);

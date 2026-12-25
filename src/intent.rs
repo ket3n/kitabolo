@@ -2,6 +2,7 @@ use crate::{desk::LANGUAGES, sarvam::Sarvam};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+use std::sync::LazyLock;
 
 const ASK: &str = "A reader talks to a voice reading app in any Indian language or English. The microphone is always on, so some speech is not meant for the app. What does the reader want?";
 
@@ -15,12 +16,16 @@ const ALWAYS: &[(&str, &str)] = &[
         "asks for a book only by its title, its writer or its type, such as a detective story, without telling any event from it",
     ),
     (
+        "material",
+        "names something to read about: a topic, a person, a place, news, or how something works or is done, or asks for an article, an essay, a poem, facts or information, not one scene of a story",
+    ),
+    (
         "mood",
         "only shares their own feeling, such as lonely, sad or bored",
     ),
     (
         "unsure",
-        "wants a new book or any story without saying which, or does not know what to read",
+        "wants to read something, anything, or any story, without naming a topic, or does not know what to read",
     ),
     ("home", "go to the first screen"),
     (
@@ -32,7 +37,18 @@ const ALWAYS: &[(&str, &str)] = &[
         "language",
         "change the language the app and the book are shown or read in, such as: Tamil mein padho, Hindi mein karo",
     ),
-    ("mute", "turn the microphone off or stop listening"),
+    (
+        "sleep",
+        "tells the app itself to go to sleep, be off or stop listening for now, usually by name, such as: Kitabolo stop, Kitabolo bandh ho jao, so jao, go to sleep",
+    ),
+    (
+        "mute",
+        "turn the microphone itself off, with a word such as mic or microphone",
+    ),
+    (
+        "awake",
+        "only calls the app or asks it to listen, such as: Kitabolo, Kitabolo suno, wake up, utho",
+    ),
     ("help", "asks what the app can do or how to use it"),
     (
         "chat",
@@ -141,8 +157,10 @@ const NAMES: [&str; 9] = [
     "કિતાબોલો",
     "ਕਿਤਾਬੋਲੋ",
 ];
+const NAME: &str = "ktbl";
 const COUNTS: [u32; 17] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 30, 50, 100];
 const MEANT: &str = "Could these words be meant for the reading app? Answer no when they are said to a person in the room, such as a child or a family member, or are about the home, food, sleep, a television, a fan, a light, a door or a phone. Answer yes for a command about the book, the page, the reading voice or the app, even a very short one, for a question about the story, when they ask for a story, a scene or a book to be found, opened or shown, and when they name the app's own side lights, its microphone or its first screen.";
+const STORY: &str = "Do the words describe an event, a character or an image from a story, a fable, a novel or a poem that the reader half remembers? Answer yes when a person, an animal or a thing does something or something happens to them, even in a few words. Answer no when they name a topic, a real person or a place to learn about, ask for facts, advice or news, or only give a title, a writer or a type of book.";
 const MISTAKE: &str = "Does the reader say that the app did the wrong thing, or ask to undo or take back what it just did?";
 
 #[derive(Default, Clone, Deserialize)]
@@ -201,7 +219,7 @@ impl Intent {
     }
 
     pub fn searches(&self) -> bool {
-        ["scene", "book", "mood", "unsure"].contains(&self.kind.as_str())
+        ["scene", "book", "material", "mood", "unsure"].contains(&self.kind.as_str())
     }
 
     /// What to do when no command is clear: answer if the words were for the app, else stay silent.
@@ -219,7 +237,7 @@ impl Intent {
             "none" | "chat" => return self.unclear(aloud),
             _ if self.searches() && reading => (0.75, 0.4),
             _ if self.searches() => (0.35, 0.0),
-            "close" | "mute" | "home" | "language" | "done" => (0.65, 0.4),
+            "close" | "mute" | "sleep" | "home" | "language" | "done" => (0.65, 0.4),
             _ => (0.4, 0.4),
         };
         let about_the_room = match self.kind.as_str() {
@@ -349,6 +367,10 @@ fn questions(screen: &Screen) -> Value {
         );
     }
     out.insert(
+        "story".to_owned(),
+        json!({"type": "noul", "instructions": STORY}),
+    );
+    out.insert(
         "meant".to_owned(),
         json!({"type": "noul", "instructions": MEANT}),
     );
@@ -373,6 +395,73 @@ fn calls_the_app(said: &str) -> bool {
             said.strip_prefix(n)
                 .is_some_and(|rest| rest.trim().len() > 3)
         })
+}
+
+/// The consonants of the words in any Indian script or Latin letters, so that "किताब बोलो" and "Kita bolo" agree.
+fn sounds(said: &str) -> String {
+    let mut out = String::new();
+    for c in said.to_lowercase().chars() {
+        // Indian scripts keep the same letters at the same places of their own block of 128.
+        let sound = match c as u32 {
+            code @ 0x900..=0xD7F => match code % 0x80 {
+                0x15 | 0x16 => 'k',
+                0x1F | 0x20 | 0x24 | 0x25 => 't',
+                0x2A..=0x2D => 'b',
+                0x32..=0x34 => 'l',
+                0x15..=0x39 => '?',
+                _ => continue,
+            },
+            _ if "aeiouy".contains(c) => continue,
+            _ => match c {
+                'k' | 'q' | 'c' => 'k',
+                't' => 't',
+                'b' | 'p' => 'b',
+                'l' => 'l',
+                _ if c.is_alphabetic() => '?',
+                _ => continue,
+            },
+        };
+        if !out.ends_with(sound) {
+            out.push(sound);
+        }
+    }
+    out
+}
+
+#[derive(Deserialize)]
+struct Calls {
+    sleep: Vec<String>,
+    wake: Vec<String>,
+    filler: Vec<String>,
+}
+
+static CALLS: LazyLock<Calls> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("calls.json")).expect("calls.json is valid")
+});
+
+/// "sleep" or "wake" when the words are only the app's name and such a call. Anything more is a request.
+pub fn call(said: &str) -> Option<&'static str> {
+    let said = said.to_lowercase();
+    let words: Vec<&str> = said
+        .split(|c: char| c.is_whitespace() || c.is_ascii_punctuation() || c == '।')
+        .filter(|w| !w.is_empty())
+        .collect();
+    let name = (1..=words.len().min(3)).find(|&n| sounds(&words[..n].concat()) == NAME)?;
+    let rest = &words[name..];
+    let has = |list: &[String], word: &str| list.iter().any(|w| w == word);
+    let known = |w: &&str| has(&CALLS.sleep, w) || has(&CALLS.wake, w) || has(&CALLS.filler, w);
+    if !rest.iter().all(known) {
+        return None;
+    }
+    if rest.iter().any(|w| has(&CALLS.sleep, w)) {
+        return Some("sleep");
+    }
+    (rest.is_empty() || rest.iter().any(|w| has(&CALLS.wake, w))).then_some("wake")
+}
+
+/// Whether a sleeping app was called. A wrong wake-up does less harm than not hearing its name.
+pub fn wakes(said: &str) -> bool {
+    calls_the_app(said) || sounds(said).contains(NAME)
 }
 
 fn count_in(said: &str, chosen: &str) -> u32 {
@@ -412,6 +501,16 @@ pub async fn understand(sarvam: &Sarvam, said: &str, screen: &Screen) -> Result<
     if kind == "book" && sureness("want", "scene") > 0.15 {
         kind = "scene".to_owned();
         sure += sureness("want", "scene");
+    }
+    let story = reply["story"]["noul"].as_f64().unwrap_or(0.0) as f32;
+    let (search, vague) = (
+        ["material", "unsure", "mood"].contains(&kind.as_str()),
+        ["none", "chat", "language"].contains(&kind.as_str()) && sure < 0.7,
+    );
+    if search && story > 0.25 || vague && story > 0.4 && screen.open.is_none() {
+        (kind, sure) = ("scene".to_owned(), sure.max(story));
+    } else if kind == "scene" && story < 0.1 {
+        kind = "material".to_owned();
     }
     if answer == "yes" || answer == "no" {
         sure = sureness("answer", &answer);
@@ -507,6 +606,59 @@ mod tests {
     fn knows_its_own_name() {
         assert!(calls_the_app("किताब बोलो, क्या तुम सुन रहे हो") && calls_the_app("Kitabolo stop"));
         assert!(!calls_the_app("किताब बोलो") && !calls_the_app("यह किताब बंद करो"));
+    }
+
+    #[test]
+    fn hears_its_name_in_any_spelling() {
+        for called in [
+            "किताबोलो, सुनो",
+            "किताब बोलो उठो",
+            "ਕਿਤਾਬਾਂ ਲੋ ਉੱਠੋ",
+            "ಕಿತಾಪೋಲು ಕೇಳು",
+            "কিতা বলো, শোনো",
+            "किता बोलो विनु",
+            "Kitabo lo stop.",
+            "கிதாபோலோ",
+        ] {
+            assert!(wakes(called), "{called}");
+        }
+        for other in [
+            "खाना खा लो",
+            "कितने बजे हैं",
+            "what about tomorrow",
+            "अगला पन्ना",
+        ] {
+            assert!(!wakes(other), "{other}");
+        }
+    }
+
+    #[test]
+    fn matches_calls_without_a_model() {
+        for said in [
+            "किताबोलो, बंद हो जाओ।",
+            "Kitabo lo stop.",
+            "Kita bolo, go to sleep.",
+            "किताब बोलो सो जाओ",
+        ] {
+            assert_eq!(call(said), Some("sleep"), "{said}");
+        }
+        for said in [
+            "किताब बोलो, सुनो।",
+            "KitaboLo, wake up.",
+            "किताबोलो",
+            "কিতা বলো, শোনো।",
+            "ಕಿತಾಪೋಲು ಕೇಳು.",
+        ] {
+            assert_eq!(call(said), Some("wake"), "{said}");
+        }
+        for said in [
+            "किताबोलो, पढ़ना बंद करो",
+            "किताब बंद करो",
+            "बंद करो",
+            "किताबोलो उठो, अगला पन्ना दिखाओ",
+        ] {
+            assert_eq!(call(said), None, "{said}");
+        }
     }
 
     #[test]

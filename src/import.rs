@@ -19,7 +19,7 @@ const MEMORY: u64 = 1 << 30;
 const SECONDS: u64 = 20;
 const TOO_LARGE: &str = "This book is too large";
 /// Sarvam reads at most this many pages in one request.
-const SHEETS: usize = 20;
+pub const SHEETS: usize = 20;
 const MOST_SCANNED: usize = 100;
 const PICTURES: &str = "The pages are pictures, so their words must be read by eye.";
 const UNREADABLE: &str = "This file could not be read. Try an EPUB or text file of the same book.";

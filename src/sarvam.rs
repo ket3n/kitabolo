@@ -1,6 +1,10 @@
-use crate::{import::html_text, limits::Limits};
+use crate::{
+    import::{SHEETS, html_text},
+    limits::{Hold, Limits},
+};
 use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, prelude::BASE64_STANDARD};
+use futures::future::try_join_all;
 use reqwest::{Client, RequestBuilder, StatusCode, multipart};
 use serde_json::{Value, json};
 use std::{
@@ -60,16 +64,16 @@ struct Line {
 /// How many calls of one kind may run at once.
 struct Room {
     name: &'static str,
-    /// The most rupees one call is expected to cost.
-    dearest: f64,
+    /// The most rupees one call is expected to cost, or none when the money was set aside before.
+    dearest: Option<f64>,
     slots: Semaphore,
 }
 
 impl Room {
-    fn new(name: &'static str, most: usize, dearest: f64) -> Self {
+    fn new(name: &'static str, most: usize, dearest: impl Into<Option<f64>>) -> Self {
         Self {
             name,
-            dearest,
+            dearest: dearest.into(),
             slots: Semaphore::new(most),
         }
     }
@@ -135,8 +139,8 @@ impl Sarvam {
             chat: Room::new("chat", 10, 0.1),
             decide: Room::new("decide", 10, 0.02),
             embed: Room::new("embed", 4, 0.05),
-            hand_in: Room::new("hand in pages", 4, 10.0),
-            see: Room::new("see", 4, 0.0),
+            hand_in: Room::new("hand in pages", 4, None),
+            see: Room::new("see", 4, None),
             listen: Room::new("listen", 10, 0.5),
             speak: Room::new("speak", 10, 1.2),
         };
@@ -153,6 +157,13 @@ impl Sarvam {
         }
     }
 
+    fn set_aside(&self, rupees: f64, listening: bool) -> Result<Option<Hold>> {
+        let payer = self.payer.as_ref();
+        payer
+            .map(|(limits, reader)| limits.hold(reader, listening, rupees))
+            .transpose()
+    }
+
     async fn send(
         &self,
         room: &Room,
@@ -165,10 +176,10 @@ impl Sarvam {
             .key
             .as_deref()
             .context("SARVAM_API_KEY is not set, so only saved scenes work")?;
-        let payer = self.payer.as_ref();
-        let _hold = payer
-            .map(|(limits, reader)| limits.hold(reader, listening, room.dearest))
-            .transpose()?;
+        let _hold = match room.dearest {
+            Some(rupees) => self.set_aside(rupees, listening)?,
+            None => None,
+        };
         let started = Instant::now();
         let mut stalled = false;
         for attempt in 0..5 {
@@ -317,8 +328,15 @@ impl Sarvam {
         Ok(vectors)
     }
 
-    /// Reads the words in a photo or a scanned PDF of up to 20 pages.
-    pub async fn see(&self, name: &str, mime: &str, file: &[u8]) -> Result<String> {
+    /// Reads the words in photos or in parts of a scanned PDF, in order.
+    pub async fn see_all(&self, name: &str, mime: &str, parts: &[Vec<u8>]) -> Result<String> {
+        let sheets = if mime == "application/pdf" { SHEETS } else { 1 };
+        let _hold = self.set_aside((parts.len() * sheets) as f64 * price::SEE, false)?;
+        let read = parts.iter().map(|part| self.see(name, mime, part));
+        Ok(try_join_all(read).await?.join("\n\n"))
+    }
+
+    async fn see(&self, name: &str, mime: &str, file: &[u8]) -> Result<String> {
         let http = &self.line.http;
         multipart::Part::bytes(Vec::new()).mime_str(mime)?;
         let jobs = format!("{BASE}/doc-ai/v1/job");

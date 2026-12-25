@@ -60,6 +60,7 @@ impl Reader {
 struct State {
     day: Day,
     held: f64,
+    held_listening: f64,
     readers: HashMap<String, Reader>,
 }
 
@@ -74,12 +75,13 @@ pub struct Limits {
 pub struct Hold {
     limits: Arc<Limits>,
     reader: String,
+    listening: bool,
     most: f64,
 }
 
 impl Drop for Hold {
     fn drop(&mut self) {
-        self.limits.release(&self.reader, self.most);
+        self.limits.release(&self.reader, self.listening, self.most);
     }
 }
 
@@ -134,6 +136,7 @@ impl Limits {
             state: Mutex::new(State {
                 day,
                 held: 0.0,
+                held_listening: 0.0,
                 readers: HashMap::new(),
             }),
         }
@@ -185,6 +188,7 @@ impl Limits {
                     ..Day::default()
                 },
                 held: state.held,
+                held_listening: state.held_listening,
                 readers: HashMap::new(),
             };
         }
@@ -192,7 +196,7 @@ impl Limits {
         if state.day.spent + state.held >= cap {
             bail!(Stop::DayDone);
         }
-        if listening && state.day.listening >= cap * LISTENING_SHARE {
+        if listening && state.day.listening + state.held_listening >= cap * LISTENING_SHARE {
             bail!(Stop::ListeningDone);
         }
         if state
@@ -203,6 +207,9 @@ impl Limits {
             bail!(Stop::ReaderDone);
         }
         state.held += most;
+        if listening {
+            state.held_listening += most;
+        }
         state.readers.entry(reader.to_owned()).or_default().held += most;
         Ok(())
     }
@@ -213,16 +220,20 @@ impl Limits {
         Ok(Hold {
             limits: self.clone(),
             reader: reader.to_owned(),
+            listening,
             most,
         })
     }
 
-    fn release(&self, reader: &str, most: f64) {
+    fn release(&self, reader: &str, listening: bool, most: f64) {
         if self.cap.is_none() {
             return;
         }
         let mut state = self.state.lock().unwrap();
         state.held = (state.held - most).max(0.0);
+        if listening {
+            state.held_listening = (state.held_listening - most).max(0.0);
+        }
         if let Some(own) = state.readers.get_mut(reader) {
             own.held = (own.held - most).max(0.0);
         }
@@ -278,6 +289,12 @@ mod tests {
             .collect();
         assert_eq!(holds.len(), 10);
         drop(holds);
+        let listening: Vec<_> = (0..50)
+            .filter_map(|n| limits.hold(&format!("r{n}"), true, 10.0).ok())
+            .collect();
+        assert_eq!(listening.len(), 4);
+        assert!(limits.hold("r60", false, 10.0).is_ok());
+        drop(listening);
         assert!(limits.hold("r1", false, 10.0).is_ok());
     }
 

@@ -25,7 +25,7 @@ use axum::{
     routing::{delete, get, post},
 };
 use base64::{Engine, prelude::BASE64_STANDARD};
-use futures::{StreamExt, future::try_join_all, stream::FuturesUnordered};
+use futures::{StreamExt, stream::FuturesUnordered};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -741,8 +741,8 @@ async fn upload(desk: Desk, Query(file): Query<Upload>, body: Body) -> Result<Js
         Opened::Book(book) => book,
         Opened::Pictures(parts) => {
             let mime = photo.unwrap_or("application/pdf");
-            let read = parts.iter().map(|p| desk.sarvam.see(&file.name, mime, p));
-            import::from_pictures(&file.name, try_join_all(read).await?.join("\n\n"))?
+            let text = desk.sarvam.see_all(&file.name, mime, &parts).await?;
+            import::from_pictures(&file.name, text)?
         }
     };
     drop(slot);

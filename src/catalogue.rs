@@ -11,6 +11,8 @@ pub struct Entry {
     pub title: String,
     pub author: String,
     pub free: bool,
+    #[serde(skip)]
+    pub people: String,
 }
 
 pub struct Catalogue(Vec<(Vec<String>, Entry)>);
@@ -97,7 +99,7 @@ impl Catalogue {
             let title = row[3].replace('\n', ": ");
             out.push((
                 title_words(&title),
-                Entry { id: row[0].parse()?, title, author: people.first().map(|p| spoken_name(p)).unwrap_or_default(), free },
+                Entry { id: row[0].parse()?, title, author: people.first().map(|p| spoken_name(p)).unwrap_or_default(), free, people: row[5].to_owned() },
             ));
         }
         Ok(Self(out))

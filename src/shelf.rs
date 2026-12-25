@@ -1,5 +1,5 @@
 use crate::{
-    catalogue::{Catalogue, Entry, likeness, title_words},
+    catalogue::{Catalogue, Entry, likeness, title_words, unnamed_translator},
     import::Imported,
     index,
     library::{Library, front_matter, opening, split_pages},
@@ -217,6 +217,7 @@ impl Shelf {
             let url = format!("{MIRROR}/{id}/pg{id}.txt");
             let text = self.http.get(url).send().await?.error_for_status()?.text().await?;
             ensure!(!notice(&text), "This edition is copyrighted, so it cannot be added");
+            ensure!(!unnamed_translator(&entry.people, readable(&text)), "This book has a translator whose rights are unclear, so it cannot be added");
             ensure!(readable(&text).len() > 2000, "The book arrived without its text");
             tokio::fs::write(self.folder.join(format!("{id}.txt")), text).await?;
         }

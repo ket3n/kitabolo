@@ -188,6 +188,8 @@ const FAINTLY_MEANT: f32 = 0.15;
 const ASKS_FOR_ARTICLE: f32 = 1.2;
 const SURELY_ONE: f32 = 0.9;
 const SURELY_TASTE: f32 = 0.6;
+/// In tests a book about a language or from its writers had up to 0.28, and a wish to hear or see a language 0.92 or more.
+const SURELY_TONGUE: f32 = 0.6;
 /// How surely the words must change the last search, for each thing they were heard as. In tests whole
 /// new wishes scored up to 0.23 and most changes 0.43 or more. Words that are vague by themselves, such as
 /// "something shorter", scored 0.24 or more, and "I want something to read" 0.16.
@@ -205,6 +207,7 @@ const CHOOSE: &str = "Do the reader's last words leave the choice to the librari
 pub const CHANGES: &str = "\nThe reader then changed that wish. Each change counts more than the wish, the newest first: ";
 const TASTE: &str = "Does the reader say something lasting about themselves as a reader: what they always, usually or never like to read, a favourite kind of book or writer, or who they read with? Answer no for a wish for one book or story now, for a feeling, and for a command.";
 const ONLY_CHANGES: &str = "Do these words only change or narrow that same wish, and make no full wish by themselves, such as shorter, funnier, easier, for children, by an Indian writer, not so sad, older, or only about one place, time or part of it? Answer no when they choose a result, ask for more of the same, refuse everything, give a command, or name a new subject, title, story or event.";
+const TONGUE: &str = "Does the reader ask the app itself to speak, answer, read aloud or show its words in a language they name? Answer yes also when they want a story or a book told, read or shown in that language. Answer no when the language is only what a book teaches, is about, comes from or belongs to, such as Tamil poems, Punjabi folk tales or a book for learning Hindi, and when no language is named.";
 const MISTAKE: &str = "Does the reader say that the app did the wrong thing, or ask to undo or take back what it just did?";
 
 #[derive(Default, Clone, Deserialize)]
@@ -269,6 +272,9 @@ pub struct Intent {
     pub item: usize,
     pub count: u32,
     pub language: Option<String>,
+    /// The app itself should use another language, which is more than naming one for a book.
+    #[serde(skip)]
+    pub changes_tongue: bool,
     pub meant: f32,
     /// Whether the reader told something about their taste that is worth remembering.
     pub taste: bool,
@@ -513,6 +519,10 @@ fn questions(screen: &Screen) -> Value {
         );
     }
     out.insert(
+        "tongue".to_owned(),
+        json!({"type": "noul", "instructions": TONGUE}),
+    );
+    out.insert(
         "taste".to_owned(),
         json!({"type": "noul", "instructions": TASTE}),
     );
@@ -747,6 +757,7 @@ pub async fn understand(sarvam: &Sarvam, said: &str, screen: &Screen) -> Result<
     }
     Ok(Intent {
         taste: noul("taste") >= SURELY_TASTE,
+        changes_tongue: noul("tongue") >= SURELY_TONGUE,
         changes: noul("changes"),
         occasion: choice("talk"),
         leaves_choice: noul("choose") >= 0.6,

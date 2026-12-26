@@ -673,7 +673,7 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
                 .ok()
                 .map(|mut p| {
                     if intent.searches() {
-                        p.without_language(&ask.language);
+                        p.without_language(&ask.language, intent.changes_tongue);
                         aloud = p.only_searches() && p.has("read");
                     }
                     p

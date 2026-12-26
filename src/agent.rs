@@ -73,10 +73,11 @@ impl Plan {
         self.steps.len() > 1 && self.steps[0]["do"] == "undo"
     }
 
-    /// A search already answers in the language that was spoken, so changing to it is not a wish of its own.
-    pub fn without_language(&mut self, spoken: &str) {
+    /// A search already answers in the language that was spoken, and a language that only names a book is
+    /// no wish to change to it.
+    pub fn without_language(&mut self, spoken: &str, changes: bool) {
         self.steps
-            .retain(|s| s["do"] != "language" || s["to"] != spoken);
+            .retain(|s| s["do"] != "language" || changes && s["to"] != spoken);
     }
 
     /// Opens the earlier book that was meant, because the model may name one from its examples.
@@ -406,6 +407,20 @@ pub async fn respond(
     let planned = planned.await.map(|plan| {
         if agreed {
             return plan;
+        }
+        // A language that was clearly heard is changed even if the planner only answers in it.
+        let wished = intent
+            .language
+            .as_deref()
+            .filter(|_| intent.sure >= SURE_MEANT);
+        if let Some(code) = wished.filter(|_| !plan.has("language")) {
+            let changed = read(
+                &format!("{}\nlanguage {code}", plan.wrote.replace("; ", "\n")),
+                screen,
+            );
+            if changed.has("language") {
+                return changed;
+            }
         }
         // One screen is easily planned instead of another, so a screen that was clearly heard wins.
         let elsewhere = plan.steps.len() == 1
@@ -740,5 +755,39 @@ mod tests {
         assert_eq!(both.unwrap().wrote, "close; night on");
         let unclear = respond(&agreed, true, said, &screen(), plans("say what?")).await;
         assert_eq!(unclear.unwrap().wrote, "close");
+    }
+
+    #[test]
+    fn a_book_about_a_language_changes_nothing() {
+        let left = |spoken: &str, changes| {
+            let mut plan = read("language ta-IN\nfind poems", &screen());
+            plan.without_language(spoken, changes);
+            plan.has("language")
+        };
+        assert!(left("en-IN", true));
+        assert!(!left("ta-IN", true));
+        assert!(!left("en-IN", false));
+    }
+
+    #[tokio::test]
+    async fn changes_to_a_language_that_was_clearly_heard() {
+        let wish = |sure| Intent {
+            kind: "language".into(),
+            language: Some("ta-IN".into()),
+            sure,
+            meant: 1.0,
+            ..Intent::default()
+        };
+        let said = "talk to me in Tamil";
+        for (sure, planned, does) in [
+            (0.95, "say நான் தமிழில் பேசுகிறேன்.", "language ta-IN"),
+            (0.95, "page +1", "page +1; language ta-IN"),
+            (0.95, "language ta-IN", "language ta-IN"),
+            (0.5, "page +1", "page +1"),
+        ] {
+            let plan = async { Ok(read(planned, &screen())) };
+            let plan = respond(&wish(sure), false, said, &screen(), plan).await;
+            assert_eq!(plan.unwrap().wrote, does);
+        }
     }
 }

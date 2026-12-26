@@ -11,6 +11,8 @@ The server does the hearing, thinking, finding, translating and speaking. A page
 export default { server: { proxy: { "/api": { target: "http://localhost:4100", changeOrigin: false } } } };
 ```
 
+Kitabolo answers only to `localhost` and `127.0.0.1`. To run it under another name, list that name in `KITABOLO_HOSTS`, separated by commas. The browser may load scripts, sounds and pictures only from Kitabolo itself.
+
 Send the header `x-reader` with every request: 16 to 64 letters and digits, made once in the browser and kept. It is the reader's key to their own books, so keep it private.
 
 ## Reading aloud, step by step
@@ -25,7 +27,7 @@ Send the header `x-reader` with every request: 16 to 64 letters and digits, made
 
 ### `POST /api/hear?language=hi-IN&hint=&long=1800&asleep=false`
 
-The body is a WAV or WebM clip, with its type in `content-type`. `long` is its length in milliseconds, `language` is the language the reader last spoke, and `hint` is the `hint` from the reply before.
+The body is a WAV or WebM clip of at most 30 seconds, with its type in `content-type`. `long` is its length in milliseconds, `language` is the language the reader last spoke, and `hint` is the `hint` from the reply before.
 
 ```json
 {"text": "पाँच पन्ने पीछे जाओ", "language": "hi-IN", "hint": "hi-IN", "call": null, "ms": 160}
@@ -76,13 +78,14 @@ The reply always has `act` and `intent`:
 - `question` and `answers`: ask the reader this and offer the answers.
 - `cards`: pages of books. `scene` is the paragraph to open at, and `why` is a reason when there is one.
 - `pieces`: articles and links. One with a `site` opens with `/api/article`. Any other opens its `url` on its own website.
+- `silent`: true when the sites for articles did not answer, so an empty list does not mean that there is nothing.
 - `missing`: a book that is not here. If `add` is a number, `/api/bring` can fetch it.
 - `exact`: false when only the book was found, not the page.
 - none of these: `intent.kind` is the answer, such as `yes`, `no`, `pick` with `intent.item`, or `question`.
 
 #### Steps
 
-`page`, `chapter`, `speed`, `volume` and `letters` carry `to` or `by`. `page` can also carry `part`, a percentage, or `last`, the pages before the last one. `language`, `lights`, `night` and `pick` carry `to`. `find`, `open` and `explain` carry `text`. The rest are plain: `read`, `again`, `stop`, `original`, `library`, `finished`, `home`, `help`, `close`, `done`, `sleep`, `mute`, `undo`.
+`page`, `chapter`, `speed`, `volume` and `letters` carry `to` or `by`. Speed is 0.7 to 1.3, volume 10 to 100 and letters -3 to 6, and the server keeps values inside that. `page` can also carry `part`, a percentage, or `last`, the pages before the last one. `language`, `lights`, `night` and `pick` carry `to`. `find`, `open` and `explain` carry `text`. The rest are plain: `read`, `again`, `stop`, `original`, `library`, `finished`, `home`, `help`, `close`, `done`, `sleep`, `mute`, `undo`.
 
 #### Feedback
 
@@ -126,11 +129,11 @@ A scanned PDF opens after its first page is read. The other pages are read when 
 | `unread` | Not read yet. `parts` is empty. |
 | `reading` | It was sent to Sarvam. |
 | `blank` | There are no words on this page. |
-| `failed` | The words could not be read. Asking again costs another ₹0.50. |
+| `failed` | The words could not be read. Only a request with `again` tries it once more, for another ₹0.50. |
 
 | Request | Reply |
 | --- | --- |
-| `POST /api/page/{id}/read` with `ahead` | Reads this page if needed, in about 2 seconds, and replies like `GET /api/page/{id}`. `ahead` is 0, 1 or 2 more pages to read in the background. They stop when the reader opens another page. |
+| `POST /api/page/{id}/read` with `ahead`, `again` | Reads this page if needed, in about 2 seconds, and replies like `GET /api/page/{id}`. `ahead` is 0, 1 or 2 more pages to read in the background. They stop when the reader opens another page. Set `again` to true only when the reader asks to try a failed page once more. |
 | `POST /api/library/{book}/scan` with `rupees` | Reads all the pages that are left. Send the price the reader said yes to. |
 | `DELETE /api/library/{book}/scan` | Stops that. Pages already read are kept. |
 

@@ -96,7 +96,9 @@ See how long each step took and what it cost with `cargo run --release -- usage`
 
 Reading a scanned page costs ₹0.50, once. Adding a scan reads only its first page, or up to three if it starts with blank ones. Pages of typed text cost nothing. A page with a large picture counts as scanned unless it has a full page of text with it. In a typed PDF of more than 1,000 pages, pages that are pictures are left out.
 
-Set `KITABOLO_DAILY_RUPEES` to stop calling Sarvam once that much is spent in a day. One visitor can use a quarter of it, and listening can use at most 40%. Use at least ₹5, because reading aloud sets ₹1.20 aside for each sentence and must fit in one visitor's quarter. Examples and pages that were already opened keep working. Without it there is no spending limit, only a limit on requests per minute.
+Set `KITABOLO_DAILY_RUPEES` to stop calling Sarvam once that much is spent in a day. One visitor can use a quarter of it, and listening can use at most 40%. Use at least ₹5, because reading aloud sets ₹1.20 aside for each sentence and must fit in one visitor's quarter. Examples and pages that were already opened keep working. Without it there is no spending limit, only a limit on requests per minute. If the record of what was spent (`data/spent.json`) is damaged or cannot be written, Kitabolo stops spending instead of starting from zero.
+
+Kitabolo answers only at `localhost` and `127.0.0.1`. Set `KITABOLO_HOSTS=books.example.org` to run it under another name.
 
 ## Sarvam models
 
@@ -120,7 +122,7 @@ cargo test
 cargo test --test understanding -- --ignored --nocapture
 ```
 
-The second command calls Sarvam, which costs credit, and checks what the app understands from spoken-style phrases in Hindi, Hinglish, Marathi, Tamil, Bengali, Telugu and Gujarati. The room talk test currently gets 121 of 131 right, just under its target of 93%, so it fails.
+The second command calls Sarvam, which costs credit, and checks what the app understands from spoken-style phrases in all nine languages and Hinglish. The room talk test gets about 122 of 131 right, close to its target of 93%, so it can fail. Most of the misses are words like "be quiet" that were said to someone in the room.
 
 ## More books
 

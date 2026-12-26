@@ -221,7 +221,7 @@ impl Sarvam {
             .line
             .key
             .as_deref()
-            .context("SARVAM_API_KEY is not set, so only saved scenes work")?;
+            .context("SARVAM_API_KEY is not set, so nothing that needs a model works")?;
         let _hold = if room.dearest > 0.0 {
             self.set_aside(room.dearest, listening)?
         } else {

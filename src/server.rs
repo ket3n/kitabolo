@@ -160,7 +160,7 @@ impl Hosts {
     }
 }
 
-const POLICY: &str = "default-src 'self'; script-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+const POLICY: &str = "default-src 'self'; script-src 'self' blob:; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 /// Tells the browser what a page may load, and to keep replies about the reader out of its cache.
 fn guarded(mut reply: Response, api: bool) -> Response {
@@ -228,10 +228,6 @@ struct In {
 
 async fn labels(Query(q): Query<In>) -> Result<Json<Value>, Fail> {
     Ok(Json(desk::labels(&q.language)?.clone().into()))
-}
-
-async fn examples(desk: Desk) -> Json<Value> {
-    Json(desk.examples().into())
 }
 
 #[derive(Deserialize)]
@@ -1151,7 +1147,6 @@ async fn serve(dir: &Path) -> Result<()> {
         .route("/api/library/{id}", delete(remove))
         .route("/{*path}", get(file))
         .route("/api/info", get(info))
-        .route("/api/examples", get(examples))
         .route("/api/page/{id}/go/{to}", get(go))
         .route("/api/page/{id}/chapter", get(chapter))
         .route("/api/labels", get(labels))

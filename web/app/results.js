@@ -1,0 +1,230 @@
+import { $, Trouble, button, fly, forgetOld, get, make, memory, minutes, nap, progress, remember, send, still, t } from "./base.js";
+import { small } from "./covers.js";
+import { busy, hush, setMood, tell, trouble } from "./mood.js";
+import { all } from "./shelf.js";
+import { answer, settleDown } from "./stage.js";
+import { enter, showsAs } from "./trail.js";
+import { clear, view } from "./view.js";
+import { halt } from "./voice.js";
+
+const MOST_FOUND = 100, TASTE = 120, UNDO_TIME = 7000;
+let opened = () => {};
+export function onOpen(open) { opened = open; }
+export let current = null;
+export const onScreen = () => document.body.dataset.view === "home" && $("cards").querySelector(".found") ? current.found : [];
+
+export function itemsOf(found) {
+  const items = [], { missing } = found;
+  for (const card of found.cards ?? []) items.push({ kind: "book", title: card.title, by: card.author, first: card.id - card.number + 1, id: card.id, i: card.scene, at: card.number, of: card.of, part: card.part, why: card.why || "", scan: card.scan });
+  for (const lost of [missing].flat().filter(Boolean)) {
+    const away = lost.add ? "bring" : "link", about = encodeURIComponent(`${lost.title} ${lost.author}`);
+    const item = { kind: "book", title: lost.title, by: lost.author, away, add: lost.add, why: t(lost.add ? "can_bring" : "not_free"), url: lost.add ? null : `https://openlibrary.org/search?q=${about}` };
+    items.push(item);
+  }
+  for (const piece of found.pieces ?? []) items.push({ kind: "article", title: piece.name, name: piece.title, by: piece.from, site: piece.site, language: piece.language, minutes: piece.minutes, why: piece.about, away: piece.site ? null : "link", url: piece.url });
+  return items;
+}
+const sameItem = (one, other) => one.first !== undefined ? one.id === other.id : one.url && one.url === other.url || one.title === other.title && one.by === other.by && one.kind === other.kind;
+
+function rowOf(item, i, from) {
+  const li = make("li", "", i < from ? "found settled" : "found"), away = item.away === "link";
+  const open = away ? Object.assign(make("a"), { href: item.url, target: "_blank", rel: "noreferrer" }) : button("", () => opened(item, li)), words = make("span", "", "about");
+  li.style.setProperty("--i", i - from);
+  const owned = item.first !== undefined && all().some(one => one.first === item.first);
+  const place = item.away ? "" : item.kind === "article" ? item.minutes ? t("time_read", { time: minutes(item.minutes) }) : "" : item.at > 1 ? t("page_n", { page: item.at }) : t("pages", { n: item.of });
+  const why = make("small", item.why, "why");
+  words.append(make("b", item.title), make("small", [item.by, place, owned && t("on_shelf")].filter(Boolean).join(", ")), why);
+  open.append(make("span", String(i + 1), "n"), small(item), words);
+  if (item.away) { li.classList.add("away"); open.append(make("span", t(away ? "visit" : "bring_it"), "bring act lined")); }
+  li.append(open);
+  if (!item.why && item.id !== undefined) taste(item, why);
+  return li;
+}
+// Without a reason to show, the first words of the page itself say why it was found.
+async function taste(item, line) {
+  try {
+    const page = await get(`/api/page/${item.id}`), before = page.parts.slice(0, item.part ?? 0).flat().length;
+    const lines = page.language === memory.language ? page.parts[item.part ?? 0] : await get(`/api/page/${item.id}/part/${item.part ?? 0}?language=${memory.language}`);
+    const words = lines[item.i - before] ?? lines[0] ?? "";
+    item.why = words.length > TASTE ? `${words.slice(0, words.lastIndexOf(" ", TASTE))}…` : words;
+    line.textContent = item.why;
+    remember();
+  } catch { /* the title is enough */ }
+}
+function rows(search, from = 0) {
+  $("cards").replaceChildren(...search.found.map((item, i) => rowOf(item, i, from)), moreRow(search, from));
+}
+function moreRow(search, from) {
+  const li = make("li", "", "more");
+  li.style.setProperty("--i", search.found.length - from);
+  li.append(search.ended ? make("p", t("that_is_all")) : button(t("explore_more"), () => explore().catch(trouble), "act lined"));
+  return li;
+}
+// Adds further results below the ones already there, so that their numbers stay the same.
+export async function explore() {
+  const search = current, last = $("cards").lastElementChild, had = search.found.length;
+  if (search.ended) { last.scrollIntoView({ block: "nearest", behavior: "smooth" }); return answer(t("that_is_all"), document.body.dataset.ear === "on"); }
+  const line = progress(0);
+  last.replaceChildren(make("p", t("looking_for_more")), line);
+  setMood("thinking");
+  requestAnimationFrame(() => line.style.setProperty("--read", .92));
+  let more;
+  try {
+    more = await send("/api/more", {
+      text: search.request, language: memory.language, kind: search.kind, plan: search.plan ?? null,
+      seen: { pages: search.found.map(item => item.id).filter(Number.isInteger), titles: search.found.map(item => item.name ?? item.title), urls: search.found.map(item => item.url).filter(Boolean) },
+    });
+  } catch (error) { if (last.isConnected) last.replaceWith(moreRow(search, had)); throw error; }
+  const fresh = itemsOf(more).filter(item => !search.found.some(one => sameItem(one, item)));
+  search.found.push(...fresh);
+  search.ended = !fresh.length || search.found.length >= MOST_FOUND;
+  remember();
+  if (search !== current || !last.isConnected) return;
+  const list = $("cards"), was = list.scrollTop;
+  rows(search, had);
+  list.scrollTop = was;
+  const first = list.children[had];
+  list.scrollTo({ top: first.offsetTop - list.offsetTop - list.clientHeight * .3, behavior: still.matches ? "instant" : "smooth" });
+  setMood("done");
+  await nap(900);
+  setMood("ready");
+}
+
+// Shows new results and says so. A search is kept with its answers, so choosing it later shows them at once.
+export function results(words, request, found, spoken) {
+  const old = memory.searches.findIndex(one => one.words.toLowerCase() === words.toLowerCase());
+  if (old >= 0) memory.searches.splice(old, 1);
+  const items = itemsOf(found);
+  current = { words, request, code: memory.language, when: Date.now(), kind: found.intent.kind, plan: found.plan ?? null, found: items, ended: false };
+  memory.searches.unshift(current);
+  remember();
+  drawSearches();
+  settleDown();
+  if (document.body.dataset.view !== "home") view("home");
+  $("cards").replaceChildren();
+  Object.assign($("said"), { className: "", textContent: words });
+  enter("results", current);
+  rows(current);
+  const partly = found.unread?.length ? t("searched_part", { title: found.unread[0].title }) : "";
+  if (partly) tell(partly, [], 8000);
+  else if (found.silent) tell(t("sites_silent"), [], 8000);
+  return answer(t(items.length === 1 && items[0].id !== undefined ? "one" : found.exact === false ? "near" : "found"), spoken);
+}
+export function showResults(search, from) {
+  halt();
+  hush();
+  settleDown();
+  view("home");
+  clear();
+  current = search;
+  enter("results", search);
+  Object.assign($("said"), { lang: search.code, textContent: search.words });
+  Object.assign($("main"), { className: "small", lang: memory.language, textContent: t("found") });
+  rows(search);
+  if (from) fly($("said"), from);
+  setMood("ready");
+}
+showsAs("results", showResults);
+export function backToRow(item, from) {
+  const at = current.found.findIndex(one => one.first !== undefined ? one.first === item.first : one.url && one.url === item.url), name = $("cards").children[at]?.querySelector("b");
+  name?.closest("li").scrollIntoView({ block: "nearest" });
+  if (name) fly(name, from);
+}
+export const passOthers = row => { for (const li of $("cards").children) if (li !== row) li.classList.add("passed"); };
+
+export async function bring(item, row) {
+  const line = progress(0), about = row.querySelector(".why"), was = about.textContent, search = current;
+  row.firstElementChild.append(line);
+  about.textContent = t("bringing");
+  busy("bringing");
+  setMood("thinking");
+  requestAnimationFrame(() => line.style.setProperty("--read", .92));
+  let got;
+  try { got = await send("/api/bring", { id: item.add, text: search.request, language: memory.language, plan: search.plan ?? { scene: search.request, books: [[item.title, item.by]], words: "" }, wanted: search.kind }); }
+  catch (error) { line.remove(); about.textContent = was; throw error; }
+  finally { busy(); }
+  const card = got.cards[0];
+  if (!card) { line.remove(); about.textContent = was; throw new Trouble("unread"); }
+  line.style.setProperty("--read", 1);
+  Object.assign(item, itemsOf({ cards: [card] })[0], { away: null, add: null, why: card.why || t("brought") });
+  remember();
+  setMood("done");
+  await nap(700);
+  if (row.isConnected) { const next = rowOf(item, search.found.indexOf(item), search.found.length); next.classList.add("settled"); row.replaceWith(next); }
+  setMood("ready");
+  return item;
+}
+export async function fetchArticle(item) {
+  busy("think");
+  setMood("thinking");
+  try {
+    const page = await send("/api/article", { site: item.site, language: item.language, title: item.name });
+    return Object.assign(item, { first: page.id, id: page.id, i: 0, of: page.of, minutes: page.minutes, heads: page.contents, url: page.url });
+  } finally { busy(); setMood("ready"); }
+}
+
+export function drawSearches() {
+  const { searches } = memory;
+  const show = (search, words) => showResults(search, words.getBoundingClientRect()), count = search => make("small", t("n_found", { n: search.found.length }));
+  $("asked").hidden = !searches.length;
+  $("asked").querySelector("ol").replaceChildren(...searches.slice(0, 3).map(search => {
+    const li = make("li"), words = make("b", search.words), open = button("", () => show(search, words));
+    words.lang = search.code;
+    open.append(words, count(search));
+    li.append(open);
+    return li;
+  }));
+}
+const midnight = when => new Date(when).setHours(0, 0, 0, 0);
+function dayOf(when) {
+  const gap = Math.round((midnight(Date.now()) - midnight(when)) / 864e5);
+  return [t("today"), t("yesterday")][gap] ?? new Date(when).toLocaleDateString(memory.language, { weekday: "long", day: "numeric", month: "long" });
+}
+function drawHistory() {
+  const { searches } = memory, days = [];
+  for (const search of searches) {
+    const name = dayOf(search.when);
+    if (days.at(-1)?.name !== name) days.push({ name, list: [] });
+    days.at(-1).list.push(search);
+  }
+  $("forgetall").hidden = !searches.length;
+  $("past").replaceChildren(...days.length ? days.flatMap(({ name, list }) => {
+    const ol = make("ol");
+    ol.append(...list.map(search => {
+      const li = make("li"), words = make("b", search.words), open = button("", () => showResults(search, words.getBoundingClientRect()), "open"), remove = button(t("remove"), () => forget([search], t("search_removed")), "remove");
+      words.lang = search.code;
+      open.append(words, make("small", t("n_found", { n: search.found.length })), make("time", new Date(search.when).toLocaleTimeString(memory.language, { hour: "numeric", minute: "2-digit" })));
+      remove.setAttribute("aria-label", t("remove_this", { title: search.words }));
+      li.append(open, remove);
+      return li;
+    }));
+    return [make("h3", name), ol];
+  }) : [make("p", t("no_searches"))]);
+}
+export function forget(gone, words) {
+  const about = entry => gone.some(({ words, request }) => [words, request].includes(entry.heard)), redraw = () => { remember(); drawSearches(); drawHistory(); };
+  const whole = gone.length === memory.searches.length, heard = memory.history.filter(entry => whole || about(entry));
+  memory.searches = memory.searches.filter(one => !gone.includes(one));
+  memory.history = memory.history.filter(entry => !heard.includes(entry));
+  if (whole) forgetOld();
+  redraw();
+  tell(words, [[t("undo"), () => {
+    const back = gone.filter(one => !memory.searches.some(({ words }) => words.toLowerCase() === one.words.toLowerCase()));
+    memory.searches = [...memory.searches, ...back].sort((one, other) => other.when - one.when);
+    memory.history = [...memory.history, ...heard].sort((one, other) => one.when - other.when);
+    redraw();
+    tell(t("undone"), [], 1600);
+  }]], UNDO_TIME);
+}
+export function showHistory() {
+  halt();
+  settleDown();
+  view("history");
+  clear();
+  enter("history");
+  drawHistory();
+  setMood("ready");
+  $("history").scrollTop = 0;
+  if (!still.matches) $("past").querySelectorAll("li").forEach((el, i) => el.animate([{ opacity: 0, translate: "0 10px" }, { opacity: 1, translate: "0 0" }], { duration: 380, delay: Math.min(i, 10) * 30, easing: "cubic-bezier(.2,.8,.2,1)", fill: "backwards" }));
+}
+showsAs("history", showHistory);

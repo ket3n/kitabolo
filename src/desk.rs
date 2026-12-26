@@ -42,13 +42,6 @@ static LABELS: LazyLock<HashMap<String, Map<String, Value>>> = LazyLock::new(|| 
     serde_json::from_str(include_str!("../web/labels.json")).expect("web/labels.json is valid")
 });
 
-/// Scenes that open without Sarvam: the name of the label, the book and words from the page.
-const EXAMPLES: &[(&str, u32, &str)] = &[
-    ("first", 11, "vanished quite slowly"),
-    ("second", 236, "How little! How naked, and"),
-    ("third", 84, "dull yellow eye of the creature open"),
-];
-
 const MOST_REPLIES: usize = 2000;
 const LONGEST_TITLE: usize = 80;
 const WORDS_A_MINUTE: u64 = 200;
@@ -112,10 +105,6 @@ fn key(parts: &[&str]) -> String {
 
 pub fn labels(code: &str) -> Result<&'static Map<String, Value>> {
     LABELS.get(code).context("Unknown language")
-}
-
-fn shipped(name: &str) -> Option<&'static [u8]> {
-    Some(WEB.get_file(format!("saved/{name}"))?.contents())
 }
 
 pub struct Sound {
@@ -384,14 +373,6 @@ impl Desk {
     async fn voice(&self, own_book: Option<u32>, text: &str, code: &str) -> Result<Sound> {
         let (_, _, speaker) = *language(code)?;
         let name = key(&["voice-1", text, speaker]);
-        if let Some(bytes) = shipped(&format!("{name}.mp3")) {
-            let times = shipped(&format!("{name}.json")).context("The sound has no times")?;
-            return Ok(Sound {
-                bytes: bytes.to_vec(),
-                mime: "audio/mpeg",
-                voice: serde_json::from_slice(times)?,
-            });
-        }
         let file = self.app.folder(own_book).join(format!("{name}.wav"));
         let bytes = if let Ok(raw) = tokio::fs::read(&file).await {
             raw
@@ -406,27 +387,6 @@ impl Desk {
             bytes,
             mime: "audio/wav",
         })
-    }
-
-    pub fn examples(&self) -> Vec<Value> {
-        let library = &self.app.shelf.library;
-        EXAMPLES
-            .iter()
-            .filter_map(|(label, id, words)| {
-                let book = library.books.iter().find(|b| b.id == *id)?;
-                let (page, scene) = book.range().find_map(|page| {
-                    let text = library.page(page)?.0;
-                    Some((page, text.lines().position(|l| l.contains(words))?))
-                })?;
-                let mut card = self.card(&Pick {
-                    id: page,
-                    scene,
-                    why: String::new(),
-                })?;
-                card["label"] = (*label).into();
-                Some(card)
-            })
-            .collect()
     }
 
     /// A page, and with the first page of an article also its length and its headings.
@@ -507,10 +467,7 @@ impl Desk {
 }
 
 async fn saved_lines(file: &Path, paras: &[&str]) -> Option<Vec<String>> {
-    let raw = match shipped(file.file_name()?.to_str()?) {
-        Some(raw) => raw.to_vec(),
-        None => tokio::fs::read(file).await.ok()?,
-    };
+    let raw = tokio::fs::read(file).await.ok()?;
     let lines: Vec<String> = serde_json::from_slice(&raw).ok()?;
     faithful(paras, &lines).then_some(lines)
 }

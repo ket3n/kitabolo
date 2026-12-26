@@ -1,10 +1,11 @@
-import { $, call, level, memory, mood, remember, state, t } from "./base.js";
-import { notice } from "./screen.js";
+import { call, memory, remember, state } from "./base.js";
+import { Light } from "./light.js";
+import { aloud, label, moodNow, setMood, trouble } from "./mood.js";
 import { chime, lower, playing, voice } from "./voice.js";
 
 const QUIET = 850, LONGEST = 24000, SHORTEST = 200, FAINT = .3, RUMBLE = 110, JOIN = 2600, CALL = 6000, PATIENCE = 12, SAME = .5, PASSAGE = 6, WHOLE = .75;
 const ear = { floor: .004, before: [], sound: [], loud: 0, voiced: 0, quiet: 0, talking: false, ignored: 0, ended: 0, waiting: [] };
-let onheard = () => {}, onchange = () => {};
+let onheard = () => {}, onchange = () => {}, passage = () => "";
 
 const TAP = `registerProcessor("tap", class extends AudioWorkletProcessor {
   constructor() { super(); this.box = new Float32Array(1024); this.at = 0; }
@@ -14,9 +15,10 @@ const TAP = `registerProcessor("tap", class extends AudioWorkletProcessor {
   }
 })`;
 
-export function hears(heard, change) { onheard = heard; onchange = change; }
+// `change` is told whenever the ear opens or closes, and `text` gives the words on the page, which a voice may be reading.
+export function hears(heard, change, text) { onheard = heard; onchange = change; passage = text; }
 
-/// asleep: not started, blocked: refused by the browser, off: muted, dozing: waits for its name, on
+// asleep: not started, blocked: refused by the browser, off: muted, dozing: waits for its name, on
 export function earState() {
   if (ear.stream) return ear.context.state !== "running" ? "asleep" : ear.dozing ? "dozing" : "on";
   if (ear.refused) return "blocked";
@@ -25,8 +27,9 @@ export function earState() {
 
 function show() {
   document.body.dataset.ear = earState();
-  for (const id of ["book", "talk"]) $(id).setAttribute("aria-pressed", earState() === "on");
   onchange(earState());
+  if (["ready", "still", "asleep"].includes(moodNow())) setMood(earState() === "dozing" ? "asleep" : "ready");
+  else label();
 }
 
 export async function listenIfAllowed() {
@@ -68,12 +71,12 @@ function close() {
 }
 
 export function mute() { memory.ear = false; remember(); close(); show(); }
-/// Goes on hearing, but only its name wakes it. The server drops everything else it hears.
+// Goes on hearing, but only its name wakes it. The server drops everything else it hears.
 export function doze() { ear.dozing = true; hush(false); show(); }
 export function toggle() {
   const now = earState();
   if (now === "on") return doze();
-  if (now !== "dozing") return wake();
+  if (now !== "dozing") { memory.ear = true; return wake(); }
   Object.assign(ear, { dozing: false, ignored: 0 });
   show();
 }
@@ -89,12 +92,13 @@ const release = () => ear.waiting.splice(0).forEach(go => go());
 function hush(talking, more = false) {
   ear.talking = talking;
   lower(talking && !ear.dozing);
-  if (talking) return ear.dozing || mood("listening");
-  if (document.body.dataset.mood === "listening") mood(playing() ? "speaking" : "ready");
+  if (talking) return ear.dozing || setMood("listening");
+  Light.level(0);
+  if (moodNow() === "listening") setMood(playing() && !aloud.on ? "speaking" : "ready");
   if (!more) release();
   else ear.writing = true;
 }
-/// Resolves once nobody is in the middle of a sentence, so a result never appears over the reader's words.
+// Resolves once nobody is in the middle of a sentence, so a result never appears over the reader's words.
 export const silence = () => ear.talking || ear.writing ? new Promise(go => ear.waiting.push(go)) : Promise.resolve();
 
 function hearing(chunk, time) {
@@ -113,7 +117,7 @@ function hearing(chunk, time) {
     return hush(true);
   }
   ear.sound.push(chunk);
-  level(Math.min(1, loud * 7));
+  if (!ear.dozing) Light.level(Math.min(1, loud * 8));
   if (loud > bar * .6) { ear.voiced += time; ear.quiet = 0; } else ear.quiet += time;
   if (ear.quiet < QUIET && ear.sound.length * time < LONGEST) return;
   const { sound, voiced, joined, ours: over } = ear, rate = ear.context.sampleRate;
@@ -145,7 +149,7 @@ async function write(chunks, rate) {
     return heard;
   } catch (error) {
     if (error.code === "quiet") mute();
-    if (!playing()) { notice(error.message); chime(); }
+    if (!playing()) { trouble(error); chime(); }
     return {};
   }
 }
@@ -153,7 +157,7 @@ async function write(chunks, rate) {
 const words = text => text.toLowerCase().match(/[\p{L}\p{M}]+/gu) || [];
 const pairs = said => said.slice(1).map((word, i) => `${said[i]} ${word}`);
 
-/// Compares neighbouring words, because common words alone also make up requests such as "no, not this one".
+// Compares neighbouring words, because common words alone also make up requests such as "no, not this one".
 function repeats(said, source) {
   const known = new Set(pairs(words(source))), all = pairs(said);
   return all.filter(pair => known.has(pair)).length >= all.length * SAME;
@@ -163,12 +167,12 @@ function echo(text, over) {
   const said = words(text);
   const enough = state.asking ? words(voice.saying).length * WHOLE : 2;
   if (over && said.length > 1 && said.length >= enough && repeats(said, voice.saying)) return true;
-  return document.body.dataset.view === "work" && said.length >= PASSAGE && repeats(said, $("text").textContent);
+  return said.length >= PASSAGE && repeats(said, passage());
 }
 
 const power = sound => sound.reduce((sum, v) => sum + v * v, 0);
 
-/// Takes out a low rumble, such as a fan, and lifts a faint voice. Clear sound is left as it is.
+// Takes out a low rumble, such as a fan, and lifts a faint voice. Clear sound is left as it is.
 function tidy(sound, rate) {
   const turn = 2 * Math.PI * RUMBLE / rate, slope = Math.sin(turn) / Math.SQRT2, cos = Math.cos(turn), all = 1 + slope;
   const high = new Float32Array(sound.length);

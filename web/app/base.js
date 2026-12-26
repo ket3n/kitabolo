@@ -1,50 +1,88 @@
 export const $ = id => document.getElementById(id);
 export const make = (tag, text = "", className = "") => Object.assign(document.createElement(tag), { textContent: text, className });
 export const button = (text, act, className = "") => Object.assign(make("button", text, className), { type: "button", onclick: act });
-const load = (name, other) => { try { return JSON.parse(localStorage.getItem(name)) ?? other; } catch { return other; } };
-const keep = (name, value) => { try { localStorage.setItem(name, JSON.stringify(value)); } catch { /* private window: nothing is kept */ } };
-
-export const MOST_TABS = 5;
-export const MOST_PAST = 24;
-const MOST_HISTORY = 200;
-export const STILL = matchMedia("(prefers-reduced-motion: reduce)");
-export const narrow = () => innerWidth < 704;
-
-const fresh = {
-  key: [...crypto.getRandomValues(new Uint8Array(16))].map(n => n.toString(16).padStart(2, "0")).join(""),
-  tabs: [], on: 0, past: [], places: {}, language: "", spoken: "", size: 0, speed: 1, volume: 1, lights: true, night: false, ear: true, met: false,
-};
-export const memory = { ...fresh, ...load("kitabolo", {}) };
-export const mine = load("kitabolo-mine", []);
-export const history = load("kitabolo-history", []);
-export const saveHistory = () => keep("kitabolo-history", history);
-export const log = entry => { history.push(entry); history.splice(0, history.length - MOST_HISTORY); saveHistory(); };
-export const clearHistory = () => { history.length = 0; saveHistory(); };
-export const state = { view: "home", labels: {}, languages: [], cards: [], chat: [], request: "", page: null, original: false, asking: null, done: null };
-export const remember = () => { keep("kitabolo", memory); keep("kitabolo-mine", mine); };
-remember();
-
-export const t = name => state.labels[name] || "";
-export const mood = name => { document.body.dataset.mood = name; if (name !== "listening") level(0); };
-export const level = value => document.body.style.setProperty("--level", value.toFixed(2));
-export const tabNow = () => memory.tabs[memory.on];
 export const nap = time => new Promise(done => setTimeout(done, time));
+export const still = matchMedia("(prefers-reduced-motion: reduce)");
+export const between = (low, value, high) => Math.min(high, Math.max(low, value));
+export const plainly = text => ` ${(text.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? []).join(" ")} `;
+
+const load = (name, other) => { try { return JSON.parse(localStorage.getItem(name)) ?? other; } catch { return other; } };
+let full = () => {};
+export const onFull = act => { full = act; };
+const STORE = "kitabolo", MOST = { shelf: 120, searches: 60, lines: 2000, marks: 500, history: 100 };
+
+// What this browser remembers. `key` is the reader's key to their own books.
+export const memory = {
+  key: [...crypto.getRandomValues(new Uint8Array(16))].map(n => n.toString(16).padStart(2, "0")).join(""),
+  language: "", spoken: "", speed: 1, volume: 1, letters: 0, lights: true, paper: "white", follow: "both", rustle: true, opens: "", ear: true, met: false,
+  shelf: [], searches: [], lines: [], marks: [], history: [],
+};
+const kept = load(STORE, {});
+for (const name of Object.keys(memory)) if (name in kept) memory[name] = kept[name];
+export function remember() {
+  for (const name of ["shelf", "searches"]) memory[name].splice(MOST[name]);
+  for (const name of ["lines", "marks", "history"]) memory[name].splice(0, memory[name].length - MOST[name]);
+  try { localStorage.setItem(STORE, JSON.stringify(memory)); } catch { const act = full; full = () => {}; act(); }
+}
+// An earlier version of the page kept these.
+export function forgetOld() { try { for (const old of ["kitabolo-history", "kitabolo-mine"]) localStorage.removeItem(old); } catch { /* storage is not allowed here */ } }
+
+// Another tab writes the same store. What is open here keeps its own object, because its place is written into it.
+addEventListener("storage", e => {
+  if (e.key !== STORE || !e.newValue) return;
+  const told = JSON.parse(e.newValue), join = (list, same, newer) => list.map(item => {
+    const mine = memory[list === told.shelf ? "shelf" : "searches"].find(one => same(one, item));
+    return !mine ? item : newer(item, mine) ? Object.assign(mine, item) : mine;
+  });
+  memory.shelf = join(told.shelf, (one, other) => one.first === other.first, (item, mine) => item.when > mine.when);
+  memory.searches = join(told.searches, (one, other) => one.when === other.when, (item, mine) => item.found.length > mine.found.length);
+  for (const name of ["lines", "marks", "history"]) memory[name] = told[name];
+});
+
+const body = document.body;
+export const state = { labels: {}, languages: [], asking: null };
+export const reading = () => body.dataset.view === "read";
+export const isArticle = () => body.dataset.kind === "article";
+export const own = () => body.dataset.mode === "own";
+export const held = () => own() && !isArticle();
+
+export const t = (name, values = {}) => (state.labels[name] ?? "").replace(/\{(\w+)\}/g, (_, key) => values[key] ?? "");
+const unit = (n, name) => new Intl.NumberFormat(memory.language || "en-IN", { style: "unit", unit: name, unitDisplay: "long" }).format(n);
+export const minutes = n => unit(Math.max(1, Math.round(n)), "minute");
 
 export class Trouble extends Error {
-  constructor(code, text) { super(t(code) || text); this.code = code; }
+  constructor(code, text) { super(t(code) || text || t("trouble")); this.code = code; }
 }
-
 export async function call(url, options = {}) {
   let reply;
-  try {
-    reply = await fetch(url, { ...options, headers: { ...options.headers, "x-reader": memory.key } });
-  } catch (error) {
+  try { reply = await fetch(url, { ...options, headers: { ...options.headers, "x-reader": memory.key } }); }
+  catch (error) {
     if (error.name === "AbortError") throw error;
     throw new Trouble("offline", "The server cannot be reached.");
   }
   if (reply.ok) return reply;
-  const body = await reply.json().catch(() => ({}));
-  throw new Trouble(body.code || "trouble", body.error);
+  const told = await reply.json().catch(() => ({}));
+  throw new Trouble(told.code || "trouble", told.error);
 }
 export const get = async url => (await call(url)).json();
-export const send = async (url, body) => (await call(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).json();
+export const send = async (url, data) => (await call(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data) })).json();
+
+const GLIDE = "cubic-bezier(.3,.75,.2,1)";
+export function fly(el, from, time = 620) {
+  const to = el.getBoundingClientRect();
+  if (still.matches || !from?.width || !to.width) return;
+  el.animate([{ transformOrigin: "0 0", transform: `translate(${from.left - to.left}px,${from.top - to.top}px) scale(${from.height / to.height})` }, { transformOrigin: "0 0", transform: "none" }], { duration: time, easing: GLIDE });
+}
+export function grow(change) {
+  const dock = $("dock"), before = dock.offsetWidth;
+  change();
+  const after = dock.offsetWidth;
+  if (!still.matches && before && before !== after) dock.animate([{ width: `${before}px` }, { width: `${after}px` }], { duration: 480, easing: GLIDE });
+}
+export function progress(part) {
+  const line = make("span", "", "progress");
+  line.append(make("i"));
+  line.style.setProperty("--read", part);
+  line.setAttribute("aria-hidden", "true");
+  return line;
+}

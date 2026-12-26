@@ -110,9 +110,9 @@ impl std::fmt::Display for Stop {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         f.write_str(match self {
             Stop::TooFast => "That was a lot at once. Wait a minute and try again.",
-            Stop::ReaderDone => "You have used today's share of live reading. The examples and pages you already opened still work.",
-            Stop::DayDone => "Today's live reading is used up. The examples and saved pages still work.",
-            Stop::ListeningDone => "Listening is resting for today. You can still type and use the buttons.",
+            Stop::ReaderDone => "You have used today's share of live reading. The pages you already opened still work.",
+            Stop::DayDone => "Today's live reading is used up. The pages you already opened still work.",
+            Stop::ListeningDone => "Listening is resting for today. You can still type.",
         })
     }
 }

@@ -4,92 +4,87 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kitabolo</title>
-<meta name="description" content="Say what you want to read in your language: a story, a scene, an article or any topic. Kitabolo finds it and reads it with you.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M6 2h16a5 5 0 0 1 5 5v18a5 5 0 0 1-5 5H6z' fill='%23a81f2d'/%3E%3Cpath d='M11 5v22' stroke='%23f6e7c8' stroke-width='2' stroke-dasharray='3 2'/%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Bangla:wght@400;600&family=Anek+Devanagari:wght@400;600;700&family=Anek+Gujarati:wght@400;600&family=Anek+Gurmukhi:wght@400;600&family=Anek+Kannada:wght@400;600&family=Anek+Latin:wght@400;600;700&family=Anek+Tamil:wght@400;600&family=Anek+Telugu:wght@400;600&family=Noto+Serif+Gujarati&family=Tiro+Bangla&family=Tiro+Devanagari+Hindi&family=Tiro+Devanagari+Marathi&family=Tiro+Gurmukhi&family=Tiro+Kannada&family=Tiro+Tamil&family=Tiro+Telugu&display=swap">
-<link rel="stylesheet" href="/style.css">
+<meta name="description" content="A librarian you talk to. Ask for a story, a book, an article or a scene you remember, and read it or hear it in nine languages.">
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/css/fonts.css">
+<link rel="stylesheet" href="/css/base.css">
+<link rel="stylesheet" href="/css/stage.css">
+<link rel="stylesheet" href="/css/shelf.css">
+<link rel="stylesheet" href="/css/read.css">
+<link rel="modulepreload" href="/app/base.js">
+<link rel="modulepreload" href="/app/ask.js">
+<link rel="modulepreload" href="/app/book.js">
 <script type="module" src="/app/main.js"></script>
 </head>
-<body data-view="home" data-mood="ready" data-ear="asleep">
-<div class="light left" aria-hidden="true"></div>
-<div class="light right" aria-hidden="true"></div>
-
-<nav class="top">
-  <button class="brand" id="home" type="button">Kitabolo</button>
-  <button class="ear push" id="ear" type="button"><i aria-hidden="true"></i><span id="earword"></span></button>
-  <button class="plain quiet" id="micoff" type="button" data-t="mic_off" hidden></button>
-  <button class="plain" id="library" type="button" data-t="library"></button>
-  <select id="language" aria-label="Language"></select>
-</nav>
-
-<main>
-  <section class="meet" id="meet">
-    <div class="cradle"><button class="kitab" id="book" type="button" aria-label="Microphone">
-      <i class="under"></i><i class="leaf" style="--n:1"></i><i class="leaf" style="--n:2"></i><i class="leaf" style="--n:3"></i><i class="leaf" style="--n:4"></i><i class="leaf" style="--n:5"></i><i class="leaf" style="--n:6"></i>
-      <i class="cover"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="micpath" d="M12 15a4 4 0 0 0 4-4V6a4 4 0 0 0-8 0v5a4 4 0 0 0 4 4Zm7-4a1 1 0 1 0-2 0 5 5 0 0 1-10 0 1 1 0 1 0-2 0 7 7 0 0 0 6 6.9V21a1 1 0 1 0 2 0v-3.1A7 7 0 0 0 19 11Z"/></svg></i>
-    </button></div>
-    <h1 id="greet"></h1>
-    <p class="status" id="status" role="status"></p>
-    <button class="wake" id="wake" type="button" hidden></button>
-    <p class="privacy" id="privacy" data-t="privacy" hidden></p>
-    <form class="field" id="form">
-      <input id="wish" autocomplete="off" maxlength="600">
-      <button aria-label="Find"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11h11.2l-4.6-4.6L12 5l7 7-7 7-1.4-1.4 4.6-4.6H4z"/></svg></button>
-    </form>
+<body data-view="home" data-mood="ready" data-mode="own" data-kind="book">
+<div id="app">
+  <canvas id="light" aria-hidden="true"></canvas>
+  <header>
     <div id="start">
-      <p class="examples" id="examples" data-t="examples" hidden></p>
-      <ul class="offers" id="offers"></ul>
-      <div class="links">
-        <button id="resume" type="button" data-t="more" hidden></button>
-        <button id="ask2" type="button" data-t="help"></button>
-      </div>
+      <button type="button" id="home" class="act">Kitabolo</button>
+      <button type="button" id="goback" class="act quiet" hidden><svg viewBox="0 0 24 24"><path d="M14.5 5.5 8 12l6.5 6.5"/></svg><span></span></button>
     </div>
-  </section>
-  <section class="finds" id="finds" hidden></section>
-  <section class="library" id="own" hidden>
-    <h1></h1><p id="note" role="status"></p>
-    <div id="shelves"></div>
-  </section>
-  <section class="work" id="work" hidden>
-    <div class="tabs" id="tabs"></div>
-    <div class="spread" id="spread">
-      <div class="board"></div>
-      <article class="pane" id="pane">
-        <div class="top-line"><h2 id="title"></h2><a class="source" id="source" target="_blank" rel="noreferrer" hidden></a><span id="number"></span></div>
-        <div class="text" id="text"></div>
-      </article>
-    </div>
-    <div class="foot">
-      <button class="flip" id="back" type="button" data-name="back"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="arrow" d="M4 11h11.2l-4.6-4.6L12 5l7 7-7 7-1.4-1.4 4.6-4.6H4z"/></svg></button>
-      <button class="done" id="done" type="button"></button>
-      <button class="flip" id="next" type="button" data-name="next"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#arrow"/></svg></button>
-    </div>
-  </section>
-</main>
+    <div id="named"><h1 id="title"></h1><p id="where"></p></div>
+    <nav><button type="button" id="library" class="act" data-t="shelf"></button><select id="language" data-name="choose_language"></select></nav>
+  </header>
 
-<div class="tell" id="tell" role="status" hidden><span id="told"></span><div id="answers"></div><button id="hush" type="button" data-name="close">×</button></div>
+  <main id="stage">
+    <p id="said"></p>
+    <div id="main"></div>
+    <ol id="cards"></ol>
+  </main>
+  <aside id="asked" data-name="searches" hidden><ol></ol><button type="button" id="all" class="act quiet"><svg viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5M4.5 4.5v3.7h3.7M12 8v4.3l2.8 1.7"/></svg><span data-t="all_searches"></span></button></aside>
+  <aside id="recent" data-name="recent" hidden><ol></ol></aside>
 
-<div class="dock" id="dock" hidden>
-  <div class="options" id="options" hidden>
-    <button id="smaller" type="button" data-t="smaller"></button>
-    <button id="larger" type="button" data-t="bigger"></button>
-    <button id="original" type="button"></button>
-    <button id="ask" type="button" data-t="help"></button>
-    <label><span data-t="speed"></span> <input id="speed" type="range" min="0.7" max="1.3" step="0.1" value="1"></label>
-    <label><span data-t="volume"></span> <input id="volume" type="range" min="0.25" max="1" step="0.05" value="1"></label>
-    <label><input id="lights" type="checkbox" checked> <span data-t="lights"></span></label>
-    <label><input id="night" type="checkbox"> <span data-t="night"></span></label>
-  </div>
-  <div class="bar">
-    <button class="main" id="listen" type="button"></button>
-    <form id="form2"><input type="text" id="wish2" autocomplete="off" maxlength="600"></form>
-    <button class="talk" id="talk" type="button" data-name="hearing"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#micpath"/></svg></button>
-    <button id="aa" type="button" aria-expanded="false" data-name="settings">Aa</button>
-  </div>
+  <section id="shelf" aria-labelledby="shelfname" tabindex="-1">
+    <div class="inside">
+      <h2 id="shelfname" data-t="shelf"></h2>
+      <button type="button" id="addbook" class="act lined"><svg viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/></svg><span data-t="upload"></span></button>
+      <div id="standing"></div>
+    </div>
+  </section>
+
+  <section id="history" aria-labelledby="historyname" tabindex="-1">
+    <div class="inside">
+      <h2 id="historyname" data-t="your_searches"></h2>
+      <button type="button" id="forgetall" class="act lined" data-t="clear_all"></button>
+      <div id="past"></div>
+    </div>
+  </section>
+
+  <section id="adding" aria-labelledby="adds" data-state="empty">
+    <button type="button" id="blank" data-name="choose_file"></button>
+    <span id="addsline" class="progress" aria-hidden="true"><i></i></span>
+    <div role="status"><h2 id="adds"></h2><p id="addsmore"></p></div>
+    <div id="addsdo"></div>
+    <input type="file" id="file" accept=".epub,.pdf,.txt,.jpg,.jpeg,.png" hidden>
+  </section>
+
+  <ol id="contents" data-name="in_article"></ol>
+  <section id="reader" aria-labelledby="title" tabindex="0"><article id="text"><i id="marker" aria-hidden="true"></i></article></section>
+  <section id="book" aria-labelledby="title" tabindex="0"></section>
+  <p id="word" class="unseen" role="status"></p>
+
+  <footer>
+    <div id="caption" role="status"></div>
+    <div id="dock">
+      <span class="book"><button type="button" id="back"><svg viewBox="0 0 24 24"><path d="M14.5 5.5 8 12l6.5 6.5"/></svg></button><span id="number"></span><button type="button" id="next"><svg viewBox="0 0 24 24"><path d="M9.5 5.5 16 12l-6.5 6.5"/></svg></button></span>
+      <button type="button" id="ear"><i aria-hidden="true"></i><span id="state"></span></button>
+      <button type="button" id="micoff" class="act quiet" data-t="mic_off" hidden></button>
+      <span class="book"><span id="modes"><button type="button" id="own" class="act quiet" data-name="read_myself"><svg viewBox="0 0 24 24"><path d="M12 6.5C10 5 7 4.6 3.5 5v13c3.5-.4 6.5 0 8.5 1.5 2-1.5 5-1.9 8.5-1.5V5C17 4.6 14 5 12 6.5zM12 6.5v13"/></svg><span data-t="read_myself"></span></button><button type="button" id="tome" class="act quiet" data-name="listen"><svg viewBox="0 0 24 24"><path d="M4 10v4M8 7v10M12 4.5v15M16 8v8M20 10.5v3"/></svg><span data-t="listen"></span></button></span><button type="button" id="play"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z"/></svg></button><button type="button" id="aa" data-name="settings" aria-expanded="false" aria-controls="options">Aa</button></span>
+      <button type="button" id="keys" data-name="type_instead" aria-expanded="false" aria-controls="typing"><svg viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="3"/><path d="M6.5 10h.01M10.2 10h.01M13.8 10h.01M17.5 10h.01M8 14h8"/></svg></button>
+    </div>
+    <form id="typing" hidden><input id="words" autocomplete="off" maxlength="600"></form>
+    <div id="options" hidden>
+      <div><button type="button" id="smaller" data-name="smaller">A</button><button type="button" id="bigger" data-name="bigger">A</button></div>
+      <label><span data-t="speed"></span><input type="range" id="speed" min=".7" max="1.3" step=".1"><output id="pace"></output></label>
+      <label><span data-t="open_books"></span><select id="opens"><option value="" data-t="ask_me"></option><option value="own" data-t="read_myself"></option><option value="tome" data-t="listen"></option></select></label>
+      <label><span data-t="follow"></span><select id="follow"><option value="both" data-t="follow_both"></option><option value="line" data-t="follow_line"></option><option value="shade" data-t="follow_shade"></option></select></label>
+      <label><input type="checkbox" id="rustle"><span data-t="page_sound"></span></label>
+      <div id="papers"><button type="button" value="white" data-name="paper_white"><i></i></button><button type="button" value="warm" data-name="paper_warm"><i></i></button><button type="button" value="night" data-name="paper_night"><i></i></button></div>
+      <button type="button" id="original"></button>
+    </div>
+  </footer>
 </div>
-
-<dialog id="help"><button class="close" type="button" data-name="close">×</button><h2 data-t="help"></h2><ol id="phrases"></ol><section id="before" hidden><h3 data-t="history"></h3><ol id="history"></ol><button id="forget" type="button" data-t="history_clear"></button></section></dialog>
 </body>
 </html>

@@ -22,7 +22,7 @@ export SARVAM_API_KEY=your_key
 cargo run --release
 ```
 
-Open http://localhost:4100, tap the red book and allow the microphone. The three example scenes on the first screen read themselves aloud even without a key or a microphone. `setup` downloads about 60 books from a Project Gutenberg mirror into `data/` and takes a few minutes.
+Open http://localhost:4100, tap "Tap to wake Kitabolo", allow the microphone and start talking. You can also type. `setup` downloads about 60 books from a Project Gutenberg mirror into `data/` and takes a few minutes.
 
 To find scenes better from the first request, also run `cargo run --release -- prepare` once with the key set. It takes a few minutes and costs about ₹20 of Sarvam credit. Without it, each book is prepared in the background the first time a scene in it is asked for.
 
@@ -35,14 +35,16 @@ To find scenes better from the first request, also run `cargo run --release -- p
   - **nothing in particular**: it asks you a short question first
 - Read it in one of nine languages. Articles are often fetched in English, where there is more to read, and translated. Works first written in an Indian language are offered in the original when it is found.
 - Change the language you speak at any time. Kitabolo notices and answers in it, without being told. An open book stays in its language until you ask to change it.
-- Send it to sleep with "Kitabolo, stop" or "Kitabolo, bandh ho jao", and wake it with "Kitabolo, suno". The button at the top does the same. These few calls are matched by their sound, without a language model.
-- Listen while the words are highlighted. Tap a word for its meaning, or ask about the page.
+- Send it to sleep with "Kitabolo, stop" or "Kitabolo, bandh ho jao", and wake it with "Kitabolo, suno". The word "Listening" at the bottom does the same when you tap it. These few calls are matched by their sound, without a language model.
+- Choose how to read. "Read myself" is a book in your hands, with pages that turn, a bookmark and underlines. "Read to me" reads aloud and follows the voice with a line under the words. An article is one long page with its parts listed beside it and the minutes that are left.
+- Tap a word for its meaning, or ask about the page.
+- Take back what Kitabolo just did, by voice or with "Undo".
 - Do all of it by voice, in your own words, with no button to press. There is no list of commands to learn: "go back five pages and read slower", "take me to the middle", "open the second one in Marathi".
 - When Kitabolo does not understand, or cannot do something, it says so aloud, asks a short question and then goes on reading.
-- See what you said before in the help window. The list is kept only in your browser.
+- See all your searches again with what they found, and ask for more results without repeats. The list is kept only in your browser.
 - Keep reading while the room talks. Kitabolo tries to ignore speech that is not meant for it, and asks when it is unsure. So far this is tested with typed phrases, not with real voices in a noisy room.
 - Add your own EPUB, PDF or text books, a scanned PDF of up to 1,000 pages, or a photo of a printed page. A scan opens as soon as its first page is read. Kitabolo reads the next two pages while you read, and other pages when you open them. The page numbers are those of the PDF. In a scan you can search only the pages read so far. In all your books you can ask for a scene in one language and find it in a book in another. Only your browser can open your books.
-- Find the books you opened and the scenes you finished in one library.
+- Find the books and articles you opened, and the books you added, on one shelf, each with how far you are.
 - If a book is missing and free to share, it is fetched while you wait. Otherwise you see where to find it.
 
 ## Your voice and your searches
@@ -53,14 +55,14 @@ Each request also carries what is needed to understand it:
 
 - the open book, page and settings, and any pages just found
 - up to four requests from the last ten minutes, so that "a little more" makes sense
-- the titles of up to ten books you read before, with the words you used to find them
+- the titles and authors of up to ten books and articles on your shelf
 - the titles and authors of books you added yourself
 
 When you ask for something to read, the search words go to Wikipedia and its sister sites, to StoryWeaver for children's stories, and to Exa or RustXNG if you set them up. Your voice and name do not.
 
 When Kitabolo sleeps, it still sends nearby speech to Sarvam, because that is how it hears its own name. It drops everything else at once. Choose "Turn microphone off" to stop completely; then only the button can wake it.
 
-The history of requests stays in your browser until you clear it. Articles you open, translated pages and everything Kitabolo says aloud, including its replies to you, are saved on the computer that runs it, so the same words are not paid for twice.
+Your searches stay in your browser until you clear them. So do your last 100 requests, your shelf, your bookmarks and your underlines. Articles you open, translated pages and everything Kitabolo says aloud, including its replies to you, are saved on the computer that runs it, so the same words are not paid for twice.
 
 Books you add are stored on that computer too. Their text goes to Sarvam once, to get them ready for search, and parts of it again when Kitabolo translates, explains or reads them aloud. The PDF of a scan is kept as well until you remove the book. Photos and the scanned pages you reach are sent to Sarvam to be read. Sarvam keeps them and the results for 45 days by default, according to its [documentation](https://docs.sarvam.ai/doc-ai/resources/data-retention).
 
@@ -96,7 +98,7 @@ See how long each step took and what it cost with `cargo run --release -- usage`
 
 Reading a scanned page costs ₹0.50, once. Adding a scan reads only its first page, or up to three if it starts with blank ones. Pages of typed text cost nothing. A page with a large picture counts as scanned unless it has a full page of text with it. In a typed PDF of more than 1,000 pages, pages that are pictures are left out.
 
-Set `KITABOLO_DAILY_RUPEES` to stop calling Sarvam once that much is spent in a day. One visitor can use a quarter of it, and listening can use at most 40%. Use at least ₹5, because reading aloud sets ₹1.20 aside for each sentence and must fit in one visitor's quarter. Examples and pages that were already opened keep working. Without it there is no spending limit, only a limit on requests per minute. With a limit set, Kitabolo also stops spending when it cannot save the record of what was spent (`data/spent.json`), and it does not start with a damaged one.
+Set `KITABOLO_DAILY_RUPEES` to stop calling Sarvam once that much is spent in a day. One visitor can use a quarter of it, and listening can use at most 40%. Use at least ₹5, because reading aloud sets ₹1.20 aside for each sentence and must fit in one visitor's quarter. Pages that were already opened keep working. Without it there is no spending limit, only a limit on requests per minute. With a limit set, Kitabolo also stops spending when it cannot save the record of what was spent (`data/spent.json`), and it does not start with a damaged one.
 
 Kitabolo answers only at `localhost` and `127.0.0.1`. Set `KITABOLO_HOSTS=books.example.org` to run it under another name.
 
@@ -113,7 +115,7 @@ Kitabolo answers only at `localhost` and `127.0.0.1`. Set `KITABOLO_HOSTS=books.
 
 ## Build your own page
 
-The page is separate from the server. [docs/api.md](docs/api.md) explains every request, and `KITABOLO_PAGES=folder` serves a page of your own.
+The page in `web/` is plain HTML, CSS and JavaScript, with no framework and no build step. It is separate from the server. [docs/api.md](docs/api.md) explains every request, and `KITABOLO_PAGES=folder` serves a page of your own.
 
 ## Tests
 
@@ -141,4 +143,4 @@ Books come from Project Gutenberg. A book is included only if every listed write
 
 ## Licence
 
-The code is under the [MIT licence](LICENSE). Books and articles keep their own rights, as described above.
+The code is under the [MIT licence](LICENSE). The fonts Anek, Literata and Tiro Devanagari Hindi are under the [SIL Open Font License](web/fonts/OFL.txt). Books and articles keep their own rights, as described above.

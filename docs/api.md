@@ -11,7 +11,7 @@ The server does the hearing, thinking, finding, translating and speaking. A page
 export default { server: { proxy: { "/api": { target: "http://localhost:4100", changeOrigin: false } } } };
 ```
 
-Kitabolo answers only to `localhost` and `127.0.0.1`. To run it under another name, list that name in `KITABOLO_HOSTS`, separated by commas. The browser may load scripts, sounds and pictures only from Kitabolo itself.
+Kitabolo answers only to `localhost` and `127.0.0.1`. To run it under another name, list that name in `KITABOLO_HOSTS`, separated by commas. The browser may load scripts, styles, fonts, sounds and pictures only from Kitabolo itself, and it ignores inline scripts, `<style>` blocks and `style` attributes in the HTML, so keep them in files.
 
 Send the header `x-reader` with every request: 16 to 64 letters and digits, made once in the browser and kept. It is the reader's key to their own books, so keep it private.
 
@@ -123,7 +123,7 @@ Every reply with steps has `feedback`, so that the reader can see what was done:
 | `POST /api/bring` with `id`, `text`, `language`, `plan`, `wanted` | fetches a missing book: `cards` and `exact`. `id` is `missing.add`, `plan` comes from the reply and `wanted` is its `intent.kind`. |
 | `POST /api/answer` with `page`, `text`, `language` | `text`, an answer from the page. Add `sentence` to get the meaning of a word in it. |
 | `GET /api/library`, `POST /api/library?name=file.pdf`, `DELETE /api/library/{id}` | the reader's own books: list, add, remove. Each has `book`, `title`, `author`, `language`, `pages`, `first`, `id` and `scene`, and `scan` for a scanned PDF. Open it at `id`, and remove it with `book`. A file can have 30 MB, and a reader 30 books and 60 MB in total. |
-| `GET /api/examples`, `GET /api/info`, `GET /api/labels?language=ta-IN` | example scenes, the languages, and all words for buttons in that language |
+| `GET /api/info`, `GET /api/labels?language=ta-IN` | the languages, and all words of the page in that language. `{title}` and the like stand for a value. |
 
 ### Scanned books
 

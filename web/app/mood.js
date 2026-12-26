@@ -1,0 +1,65 @@
+import { $, Trouble, button, grow, isArticle, make, own, reading, state, t } from "./base.js";
+import { Light } from "./light.js";
+
+const body = document.body;
+let mood = "ready", leaving = 0, clearing = 0, working = "";
+export const aloud = { on: false };
+export const moodNow = () => mood;
+
+export function setMood(next) {
+  if (next === "ready" && body.dataset.ear === "dozing") next = "asleep";
+  if (next === "ready" && reading()) next = aloud.on ? "reading" : "still";
+  if (mood !== next || !leaving) { mood = body.dataset.mood = next; stay(); }
+  Light.mood(next);
+  if (!["listening", "speaking", "reading"].includes(next)) Light.level(0);
+  label();
+}
+export function busy(name = "") { working = name; label(); }
+
+const WORDS = { on: "ear_on", dozing: "ear_dozing", off: "ear_off", blocked: "ear_off", asleep: "wake" };
+export function label() {
+  const words = mood === "thinking" ? t(working || "think") : mood === "speaking" ? t("answering") : t(WORDS[body.dataset.ear] ?? "wake");
+  if ($("state").textContent !== words) grow(() => { $("state").textContent = words; });
+}
+
+// The controls leave while someone reads, and come back with any movement, key or voice.
+export function stay() {
+  body.classList.remove("calm");
+  clearTimeout(leaving);
+  leaving = setTimeout(() => {
+    const quiet = reading() && ["still", "reading"].includes(mood) && $("options").hidden && $("typing").hidden && !state.asking && !$("caption").hasChildNodes();
+    body.classList.toggle("calm", quiet && !document.querySelector("footer :focus-visible, header :focus-visible"));
+  }, own() && !isArticle() ? 2200 : 3000);
+}
+for (const kind of ["pointermove", "pointerdown", "focusin", "keydown"]) addEventListener(kind, stay, { passive: true });
+
+export function tell(parts, actions = [], time = 5000) {
+  clearTimeout(clearing);
+  state.asking = null;
+  const list = [parts].flat().map(part => typeof part === "string" ? make("span", part, "change") : part);
+  $("caption").replaceChildren(...list, ...actions.map(([name, act]) => button(name, act, "undo")));
+  stay();
+  if (time) clearing = setTimeout(hush, time);
+}
+export function hush() {
+  clearTimeout(clearing);
+  state.asking = null;
+  $("caption").replaceChildren();
+  stay();
+}
+export function confirm(text, yes, no = () => {}, time = 15000) {
+  const answer = act => () => { hush(); act(); };
+  tell(make("span", text), [[t("yes"), answer(yes)], [t("no"), answer(no)]], time);
+  state.asking = { text, yes, no };
+}
+// Only words written for the reader are shown. Anything else is a fault in the page and goes to the console.
+export function reason(error) {
+  if (error instanceof Trouble) return error.message;
+  console.error(error);
+  return t("trouble");
+}
+export function trouble(error, actions = [], time = 7000) {
+  setMood("unsure");
+  tell(reason(error), actions, time);
+  setTimeout(() => { if (mood === "unsure") setMood("ready"); }, 1600);
+}

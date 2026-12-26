@@ -59,7 +59,7 @@ let paid = () => {};
 export const onPaid = act => { paid = act; };
 export const paidNow = () => paid();
 export const SPENT = ["used", "network", "session"];
-const COSTS = /^\/api\/(ask|hear|speak|more|bring|article|answer|taste|library|page\/\d+\/(translate|part|read|contents))/;
+const COSTS = /^\/api\/(ask|hear|introduce|speak|more|bring|article|answer|taste|library|page\/\d+\/(translate|part|read|contents))/;
 export async function call(url, options = {}) {
   let reply;
   try { reply = await fetch(url, { ...options, headers: { ...options.headers, "x-reader": memory.key } }); }

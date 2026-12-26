@@ -8,8 +8,9 @@ use crate::{
     shelf::{No, Page, Shelf},
     sources::Sources,
     store::Store,
+    told::Refused,
 };
-use anyhow::{Context, Result, anyhow, bail, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use axum::http::HeaderName;
 use futures::future::try_join_all;
 use include_dir::{Dir, include_dir};
@@ -161,7 +162,7 @@ pub fn language(code: &str) -> Result<&'static (&'static str, &'static str, &'st
     LANGUAGES
         .iter()
         .find(|l| l.0 == code)
-        .ok_or_else(|| anyhow!("Unknown language"))
+        .ok_or_else(|| Refused("Unknown language".to_owned()).into())
 }
 
 /// Command words that speech to text should expect, as the JSON list Sarvam wants.

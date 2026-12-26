@@ -40,7 +40,7 @@ const ALWAYS: &[(&str, &str)] = &[
     ("add", "add a book or a file of their own to the app"),
     (
         "remove",
-        "take a book off their shelf, or delete it from the app",
+        "asks to take a book off their shelf, or to delete it from the app. Never when they only say that they finished it or did not like it",
     ),
     (
         "language",
@@ -64,7 +64,7 @@ const ALWAYS: &[(&str, &str)] = &[
     ),
     (
         "chat",
-        "speaks to the app but asks for nothing in this list: a greeting, thanks, a question about the app itself, a half-said command, or a wish the app cannot carry out",
+        "talks with the app as with a person and asks for nothing else in this list: a greeting, thanks, a question or an opinion about books, writers, reading or life, an answer to what the app just said, a question about the app itself or about the found pages, such as what one is about or which it would choose, a half-said command, or a wish the app cannot carry out",
     ),
     (
         "none",
@@ -136,11 +136,11 @@ const ALOUD: &[(&str, &str)] = &[
 const FOUND: &[(&str, &str)] = &[
     (
         "pick",
-        "chooses one of the found pages on the screen, by its place or its title",
+        "tells the app to open one of the found pages on the screen, by its place or its title. Never when they ask what it is about, whether it is good or which one the app would choose",
     ),
     (
         "other",
-        "refuses all the found pages on the screen and says nothing about what they want instead",
+        "refuses or doubts all the found pages on the screen and says nothing about what they want instead",
     ),
 ];
 const FURTHER: (&str, &str) = (
@@ -200,11 +200,12 @@ const VAGUE_WISH: f32 = 0.2;
 const REFUSAL: f32 = 0.15;
 const MORE_LIKE_IT: f32 = 0.5;
 const UNKNOWN: f64 = 0.5;
-const MEANT: &str = "Could these words be meant for the reading app? Answer no when they are said to a person in the room, such as a child or a family member, or are about the home, food, sleep, a television, a fan, a light, a door or a phone. Answer yes for a command about the book, the page, the reading voice or the app, even a very short one, for a question about the story, for a question about nature, science, history or the world that an article answers, when they ask for a story, a scene or a book to be found, opened or shown, and when they name the app's own side lights, its microphone or its first screen.";
+/// In tests words to the family had 0.65 or more, and a worry told to the app 0.46.
+const SURELY_THE_ROOM: f32 = 0.55;
+const MEANT: &str = "Could these words be meant for the reading app? Answer no when they are said to a person in the room, such as a child or a family member, or are about the home, food, sleep, a television, a fan, a light, a door or a phone. Answer yes for a command about the book, the page, the reading voice or the app, even a very short one, for anything a person would say to a friendly librarian who talks with them, such as a question to the librarian about themselves, a question or an opinion about books, writers, characters, words or reading, how the reader feels or what fills their day, an answer to what the app just said, for a question about the story, for a question about nature, science, history or the world that an article answers, when they ask for a story, a scene or a book to be found, opened or shown, and when they name the app's own side lights, its microphone or its first screen.";
 const STORY: &str = "Do the words describe an event, a character or an image from a story, a fable, a novel or a poem that the reader half remembers? Answer yes when a person, an animal or a thing does something or something happens to them, even in a few words. Answer no when they name a topic, a real person or a place to learn about, ask for facts, advice or news, or only give a title, a writer or a type of book.";
 const ARTICLE: &str = "Does the reader ask for an article, an essay, Wikipedia, a website, news, today's facts or practical instructions, or ask a question about the real world that a few facts answer? Answer no when they only name a subject, a person or a place they want to read about, because a book can cover it, and when they want a book, a story or a poem.";
 const VAGUE: &str = "Would a librarian have to ask what kind of thing the reader wants before looking for it? Answer yes when they only want something, anything, a book or a story, even a good, new or interesting one. Answer no when anything they said, first or last, even a single word, names or hints at a title, a writer, a subject, a kind of story, a person it is for, a feeling, a purpose or an event.";
-const CHOOSE: &str = "Do the reader's last words leave the choice to the librarian, such as: you choose, anything is fine, surprise me, I do not know?";
 /// Stands between a wish and what the reader changed about it.
 pub const CHANGES: &str = "\nThe reader then changed that wish. Each change counts more than the wish, the newest first: ";
 const TASTE: &str = "Does the reader say something lasting about themselves as a reader: what they always, usually or never like to read, a favourite kind of book or writer, or who they read with? Answer no for a wish for one book or story now, for a feeling, and for a command.";
@@ -282,12 +283,6 @@ pub struct Intent {
     pub taste: bool,
     /// How surely the words only change the last search, so that they mean nothing without it.
     pub changes: f32,
-    /// What kind of small talk this is, if it is any.
-    #[serde(skip)]
-    pub occasion: String,
-    /// Whether the reader does not know what they want, or leaves the choice to the app.
-    #[serde(skip)]
-    pub leaves_choice: bool,
     /// Whether no other number of pages was heard, so that one page is really what was asked.
     #[serde(skip)]
     pub single: bool,
@@ -326,18 +321,25 @@ impl Intent {
     }
 
     /// What to do when no command is clear: answer if the words were for the app, else stay silent.
-    fn unclear(&self, aloud: bool) -> Act {
-        let (meant, chat) = if aloud { (0.7, 0.85) } else { (0.5, 0.5) };
-        if self.meant >= meant || self.kind == "chat" && self.sure >= chat {
+    /// With no book open the reader came to talk, and soon after an answer they are likely to go on.
+    fn unclear(&self, reading: bool, aloud: bool, talking: bool) -> Act {
+        let (meant, chat) = match (reading, aloud) {
+            (_, true) => (0.7, 0.85),
+            (true, _) => (0.5, 0.5),
+            _ if talking => (0.1, 0.0),
+            _ => (0.3, 0.0),
+        };
+        let doubtful = !reading && self.kind == "none" && self.sure < SURELY_THE_ROOM;
+        if self.meant >= meant || self.kind == "chat" && self.sure >= chat || doubtful {
             Act::Reply
         } else {
             Act::Ignore
         }
     }
 
-    pub fn act(&self, reading: bool, aloud: bool) -> Act {
+    pub fn act(&self, reading: bool, aloud: bool, talking: bool) -> Act {
         let (sure, fair) = match self.kind.as_str() {
-            "none" | "chat" => return self.unclear(aloud),
+            "none" | "chat" => return self.unclear(reading, aloud, talking),
             _ if self.searches() && reading => (0.75, 0.4),
             _ if self.searches() => (0.0, 0.0),
             "close" | "mute" | "sleep" | "home" | "language" | "done" | "remove" => (0.65, 0.4),
@@ -371,7 +373,7 @@ impl Intent {
                 }
             }
             s if s >= fair => Act::Check,
-            _ => self.unclear(aloud),
+            _ => self.unclear(reading, aloud, talking),
         }
     }
 }
@@ -500,16 +502,6 @@ fn questions(screen: &Screen) -> Value {
         "vague".to_owned(),
         json!({"type": "noul", "instructions": VAGUE}),
     );
-    let talk = json!({
-        "greeting": "a greeting, or asks how the app is", "thanks": "thanks, praise or goodbye",
-        "self": "asks who the app is or what it can do",
-        "outside": "wants something that a librarian cannot do, such as ordering, calling, paying, an alarm, the weather or a device",
-        "unclear": "anything else, or words that make no sense",
-    });
-    out.insert(
-        "talk".to_owned(),
-        json!({"type": "choice", "instructions": "If this is small talk with the app, what kind is it?", "criteria": talk}),
-    );
     if let Some(search) = &screen.search {
         let search = search.replace(CHANGES, ", but ");
         let about = format!(
@@ -527,10 +519,6 @@ fn questions(screen: &Screen) -> Value {
     out.insert(
         "taste".to_owned(),
         json!({"type": "noul", "instructions": TASTE}),
-    );
-    out.insert(
-        "choose".to_owned(),
-        json!({"type": "noul", "instructions": CHOOSE}),
     );
     out.insert(
         "meant".to_owned(),
@@ -761,8 +749,6 @@ pub async fn understand(sarvam: &Sarvam, said: &str, screen: &Screen) -> Result<
         taste: noul("taste") >= SURELY_TASTE,
         changes_tongue: noul("tongue") >= SURELY_TONGUE,
         changes: noul("changes"),
-        occasion: choice("talk"),
-        leaves_choice: noul("choose") >= 0.6,
         item: choice(&kind).parse().unwrap_or(0),
         language: (kind == "language")
             .then(|| choice("language"))
@@ -852,27 +838,33 @@ mod tests {
             meant: 0.6,
             ..heard(kind, sure)
         };
-        assert_eq!(maybe("scene", 0.6).act(true, false), Act::Check);
-        assert_eq!(heard("scene", 0.3).act(true, false), Act::Reply);
-        assert_eq!(heard("scene", 0.6).act(false, false), Act::Do);
-        assert_eq!(maybe("close", 0.5).act(true, false), Act::Check);
-        assert_eq!(heard("close", 0.5).act(true, false), Act::Do);
-        assert_eq!(heard("next", 0.5).act(true, false), Act::Do);
-        assert_eq!(heard("next", 0.2).act(true, false), Act::Do);
-        assert_eq!(heard("chat", 0.9).act(false, false), Act::Reply);
+        assert_eq!(maybe("scene", 0.6).act(true, false, false), Act::Check);
+        assert_eq!(heard("scene", 0.3).act(true, false, false), Act::Reply);
+        assert_eq!(heard("scene", 0.6).act(false, false, false), Act::Do);
+        assert_eq!(maybe("close", 0.5).act(true, false, false), Act::Check);
+        assert_eq!(heard("close", 0.5).act(true, false, false), Act::Do);
+        assert_eq!(heard("next", 0.5).act(true, false, false), Act::Do);
+        assert_eq!(heard("next", 0.2).act(true, false, false), Act::Do);
+        assert_eq!(heard("chat", 0.9).act(false, false, false), Act::Reply);
         let to_a_child = |kind: &str| Intent {
             meant: 0.05,
             ..heard(kind, 0.95)
         };
-        assert_eq!(to_a_child("none").act(false, false), Act::Ignore);
-        assert_eq!(to_a_child("undo").act(true, false), Act::Ignore);
-        assert_eq!(to_a_child("stop").act(true, false), Act::Ignore);
-        assert_eq!(to_a_child("scene").act(true, true), Act::Check);
-        assert_eq!(to_a_child("scene").act(false, false), Act::Do);
-        assert_eq!(to_a_child("question").act(true, false), Act::Do);
-        assert_eq!(to_a_child("yes").act(true, false), Act::Ignore);
-        assert_eq!(to_a_child("pick").act(false, false), Act::Ignore);
-        assert_eq!(heard("yes", 0.9).act(true, false), Act::Do);
+        assert_eq!(to_a_child("none").act(false, false, false), Act::Ignore);
+        let doubtful = Intent {
+            sure: 0.4,
+            ..to_a_child("none")
+        };
+        assert_eq!(doubtful.act(false, false, false), Act::Reply);
+        assert_eq!(doubtful.act(true, false, false), Act::Ignore);
+        assert_eq!(to_a_child("undo").act(true, false, false), Act::Ignore);
+        assert_eq!(to_a_child("stop").act(true, false, false), Act::Ignore);
+        assert_eq!(to_a_child("scene").act(true, true, false), Act::Check);
+        assert_eq!(to_a_child("scene").act(false, false, false), Act::Do);
+        assert_eq!(to_a_child("question").act(true, false, false), Act::Do);
+        assert_eq!(to_a_child("yes").act(true, false, false), Act::Ignore);
+        assert_eq!(to_a_child("pick").act(false, false, false), Act::Ignore);
+        assert_eq!(heard("yes", 0.9).act(true, false, false), Act::Do);
     }
 
     #[test]

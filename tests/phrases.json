@@ -719,6 +719,58 @@
    "screen": "reading",
    "want": "language",
    "language": "hi-IN"
+  },
+  {
+   "say": "അടുത്ത പേജിലേക്ക് പോകൂ",
+   "screen": "reading",
+   "want": "next"
+  },
+  {
+   "say": "അഞ്ച് പേജ് പുറകോട്ട് പോകൂ",
+   "screen": "reading",
+   "want": "back"
+  },
+  {
+   "say": "വായന നിർത്തൂ",
+   "screen": "reading",
+   "want": "stop"
+  },
+  {
+   "say": "ഒരു പഴയ വീട്ടിലെ പ്രേതകഥ വേണം",
+   "screen": "first",
+   "want": "book"
+  },
+  {
+   "say": "രണ്ടാമത്തേത് തുറക്കൂ",
+   "screen": "cards",
+   "want": "pick",
+   "item": 2
+  },
+  {
+   "say": "ଆଗକୁ ଗୋଟିଏ ପୃଷ୍ଠା ଯାଅ",
+   "screen": "reading",
+   "want": "next"
+  },
+  {
+   "say": "ପାଞ୍ଚ ପୃଷ୍ଠା ପଛକୁ ଯାଅ",
+   "screen": "reading",
+   "want": "back"
+  },
+  {
+   "say": "ଧୀରେ ପଢ଼",
+   "screen": "reading",
+   "want": "slower"
+  },
+  {
+   "say": "ଗୋଟିଏ ଭୂତ କାହାଣୀ ଦରକାର",
+   "screen": "first",
+   "want": "book"
+  },
+  {
+   "say": "ଦ୍ୱିତୀୟଟି ଖୋଲ",
+   "screen": "cards",
+   "want": "pick",
+   "item": 2
   }
  ]
 }

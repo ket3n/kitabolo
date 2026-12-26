@@ -55,7 +55,7 @@ Only `text` and `language` are required, but the more of `screen` is filled in, 
 | Field | What to send |
 | --- | --- |
 | `voice` | `true` for speech. Speech not meant for the app is then ignored. |
-| `chat` | the questions and answers so far, as `[question, answer]`, at most 4 |
+| `chat` | the conversation of the last few minutes as `[what the reader said, what was answered]`, oldest first, at most 8. After a search without words about it, the answer is an empty string. |
 | `taste` | what the reader likes, as `{"likes": [], "avoids": []}`, at most 8 of each. It comes from `/api/taste`. |
 | `agreed` | the kind of request the reader said yes to, or `"find"` to carry out a `find` step |
 | `open` | the title, page and page count of the open book, or null |
@@ -80,13 +80,14 @@ The reply always has `act` and `intent`:
 | `do` | Use whichever of the fields below are there. |
 
 - `steps`: carry these out in order.
-- `question` and `answers`: say this to the reader and offer the answers. It may be small talk, and `answers` may be empty. Send what the reader says next with `chat`, at most the last 4 exchanges. After small talk (`intent.kind` `none` or `chat`), send it as a new request instead, with the exchange in `screen.talk`.
+- `question` and `answers`: say this to the reader and offer the answers. It is the librarian talking, so `answers` may be empty. Send what the reader says next as a new request, with this exchange in `chat`.
 - `cards`: pages of books. `scene` is the paragraph to open at, and `why` is a reason when there is one.
 - `pieces`: articles and links. One with a `site` opens with `/api/article`, and `minutes` is about how long it takes to read. Any other opens its `url` on its own website.
 - `read`: true when the reader also asked to hear what is found, such as "tell me the story in which…".
 - `silent`: true when the sites for articles did not answer, so an empty list does not mean that there is nothing.
 - `missing`: a list of books that are not here. If `add` is a number, `/api/bring` can fetch that one. If it is null, no free copy is known, and `buy` lists shops as `{"shop": "Amazon", "url": "…"}`. Each `url` is the search page of that shop for this title and writer.
 - `asked`: the whole wish, when the words only changed the last search. Send it as `search` next time, and as `text` to `/api/more`.
+- `wish`: the whole wish, gathered from the conversation. Use it as `search` and as `text` for `/api/more`, like `asked`.
 - `exact`: false when only the book was found, not the page. With `intent.kind` `book` it means that the scene was not found and these are similar books.
 - `beyond`: `asked` and `of`, with `act` `check` and `intent.kind` `beyond`, when the open book has no such page. The step opens its last page.
 - `unread`: scanned books of the reader that were searched only in part, with `scan.read` and `scan.pages`.
@@ -125,11 +126,12 @@ Every reply with steps has `feedback`, so that the reader can see what was done:
 | `GET /api/page/{id}/go/{to}` | `id` and `scene` of a chapter, where `to` is `start`, `next` or `back`, or null. Add `?scene=` with the paragraph the reader is at to find a chapter further down the same page. It is also null when a page on the way has not been read yet. |
 | `GET /api/page/{id}/contents?language=ta-IN` | the names of an article's parts in that language, in the order of `contents`. Ask with the first page. |
 | `GET /api/page/{id}/chapter?scene=4` | `title` of the chapter that paragraph is in, and `next`, the page where the next one starts. Either can be null. |
+| `POST /api/introduce` with `wish`, `language`, `results` | what to say about the first results, at most 5, each with `title`, `by` and `why`. Show the results first and ask for this afterwards. `near: true` says that they only come close, and `opens: true` that the only one is opened next. |
 | `POST /api/taste` with `text`, `language`, `taste` | the note about the reader's taste with what they just said. Ask for it when `intent.taste` is true, and keep it on the page. |
 | `POST /api/more` with `text`, `language`, `kind`, `plan`, `seen`, `taste` | further `cards`, `pieces` and a list of `missing` books for an earlier search. `kind` is its `intent.kind`, `plan` comes from its reply, and `seen` has the `pages`, `titles` and `urls` already shown, at most 100 of each. All empty means that there is no more. |
 | `POST /api/article` with `site`, `language`, `title` from a piece | the first page of the article |
 | `POST /api/bring` with `id`, `text`, `language`, `plan`, `wanted` | fetches a missing book: `cards` and `exact`. `id` is the `add` of a missing book, `plan` comes from the reply and `wanted` is its `intent.kind`. |
-| `POST /api/answer` with `page`, `text`, `language` | `text`, an answer from the page. Add `sentence` to get the meaning of a word in it. |
+| `POST /api/answer` with `page`, `text`, `language` | `text`, an answer from the page. Add `sentence` to get the meaning of a word in it. Add `chat`, as in `/api/ask`, so that it can follow the talk. |
 | `GET /api/library`, `POST /api/library?name=file.pdf`, `DELETE /api/library/{id}` | the reader's own books: list, add, remove. Each has `book`, `title`, `author`, `language`, `pages`, `first`, `id` and `scene`, and `scan` for a scanned PDF. Open it at `id`, and remove it with `book`. A file can have 30 MB, and a reader 30 books and 60 MB in total. |
 | `GET /api/spent` | `used`, the credits this reader has used today, and `most`, or null without a limit. Ask again a moment after a request that costs something. |
 | `GET /api/info`, `GET /api/labels?language=ta-IN` | the languages, and all words of the page in that language. `{title}` and the like stand for a value. |

@@ -1,4 +1,4 @@
-import { $, Trouble, button, fly, forgetOld, get, make, memory, minutes, progress, remember, send, still, t } from "./base.js";
+import { $, dayOf, Trouble, button, fly, forgetOld, get, make, memory, minutes, nap, progress, remember, send, still, t } from "./base.js";
 import { offer } from "./adding.js";
 import { small } from "./covers.js";
 import { clock } from "./locale.js";
@@ -10,7 +10,7 @@ import { enter, showsAs } from "./trail.js";
 import { clear, view } from "./view.js";
 import { halt } from "./voice.js";
 
-const MOST_FOUND = 100, TASTE = 120, UNDO_TIME = 7000;
+const MOST_FOUND = 100, INTRODUCED = 5, INTRODUCTION_TIME = 3000, TASTE = 120, UNDO_TIME = 7000;
 let opened = () => {};
 export function onOpen(open) { opened = open; }
 export let current = null;
@@ -110,8 +110,13 @@ export function redress() {
   if (focused >= 0) list.children[focused]?.querySelector("button, a")?.focus({ preventScroll: true });
 }
 
+async function introduction(wish, items, near, opens) {
+  const results = items.slice(0, INTRODUCED).map(({ title, by, why, away }) => ({ title, by: by ?? "", why: [why, away === "link" && t("not_free")].filter(Boolean).join(" ").slice(0, 500) }));
+  try { return (await send("/api/introduce", { wish, language: memory.language, results, near, opens })).text; } catch { return ""; }
+}
 // Shows new results and says so. A search is kept with its answers, so choosing it later shows them at once.
-export function results(words, request, found, spoken) {
+// `opens` means that the only result is opened next, and `told` gets what is said about the results, if the reader is still there.
+export async function results(words, request, found, { spoken, opens, told }) {
   const old = memory.searches.findIndex(one => one.words.toLowerCase() === words.toLowerCase());
   if (old >= 0) memory.searches.splice(old, 1);
   const items = itemsOf(found);
@@ -128,7 +133,11 @@ export function results(words, request, found, spoken) {
   const missed = partly(found);
   if (missed) tell(missed, [], 12000);
   else if (found.silent) tell(t("sites_silent"), [], 8000);
-  return answer(t(items.length === 1 && items[0].id !== undefined ? "one" : found.exact === false ? found.intent.kind === "book" ? "similar" : "near" : "found"), spoken);
+  const near = found.exact === false, plain = t(near ? found.intent.kind === "book" ? "similar" : "near" : items.length === 1 && items[0].id !== undefined ? "one" : "found");
+  Object.assign($("main"), { className: "small", lang: memory.language, textContent: plain });
+  const mine = current, about = await Promise.race([introduction(request, items, near, opens), nap(INTRODUCTION_TIME)]) || (opens ? "" : plain);
+  if (current !== mine || !onScreen().length || !await told(about)) return;
+  return answer(about, spoken);
 }
 export function showResults(search, from) {
   const byKeys = $("past").contains(document.activeElement) || $("asked").contains(document.activeElement);
@@ -196,11 +205,6 @@ export function drawSearches() {
     li.append(open);
     return li;
   }));
-}
-const midnight = when => new Date(when).setHours(0, 0, 0, 0);
-function dayOf(when) {
-  const gap = Math.round((midnight(Date.now()) - midnight(when)) / 864e5);
-  return [t("today"), t("yesterday")][gap] ?? new Date(when).toLocaleDateString(memory.language, { weekday: "long", day: "numeric", month: "long" });
 }
 function drawHistory() {
   const { searches } = memory, days = [];

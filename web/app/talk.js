@@ -54,7 +54,16 @@ export function begin(heard, source, code) {
   draw();
   return entry;
 }
-function stopped(entry) { Object.assign(entry, { status: "stopped", did: t("talk_stopped"), full: "" }); }
+// The reader said yes to a question about this request, so it goes on.
+export function goOnWith(entry) {
+  Object.assign(entry, { act: "do", said: "", did: "", full: "", status: "working" });
+  if (entry.source !== "tap") goLive(entry);
+  draw();
+}
+function stopped(entry) {
+  Object.assign(entry, { status: "stopped", did: t("talk_stopped"), full: "" });
+  if (live === entry) leave();
+}
 export function interrupt() { memory.history.filter(entry => entry.status === "working").forEach(stopped); draw(); }
 // Writes down what really happened. A newer change of the same thing ends the way back from an older one.
 export function finish(entry, did, { full = "", status = "done", undo = null, name = t("undo"), then = "", about = [], again = null } = {}) {
@@ -63,7 +72,7 @@ export function finish(entry, did, { full = "", status = "done", undo = null, na
   ways.set(entry, { undo, name, then, about, again });
   remember();
   draw();
-  if (live === entry) leaving = setTimeout(settle, LIVES);
+  if (live === entry) leave();
 }
 export async function takeBack(entry) {
   const mine = ways.get(entry), { undo } = mine;
@@ -152,6 +161,7 @@ function fit() {
 // A request that was spoken or typed is shown in the middle while it is carried out, and then moves to the last request.
 let live = null, leaving = 0;
 function goLive(entry) { clearTimeout(leaving); live = entry; }
+function leave() { clearTimeout(leaving); leaving = setTimeout(settle, LIVES); }
 function settle() {
   const from = $("live").querySelector("b")?.getBoundingClientRect();
   clearTimeout(leaving);

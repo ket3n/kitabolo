@@ -28,11 +28,12 @@ To find scenes better from the first request, also run `cargo run --release -- p
 
 ## What works
 
-- Talk with it. It answers a greeting, asks a short question when your wish is still open, chooses for you when you do not know, and says so kindly when you ask for something a librarian cannot do.
+- Talk with it as with a person. Ask what a novella is, which of two writers it prefers, or how to read more, and it answers. When your wish is still open it asks one short question, when it is clear it looks, and when you do not know it chooses for you.
+- Go on talking afterwards. It says which of the results it would take and why, answers questions about them, and talks about the open book without closing it. It remembers the last few minutes of the conversation. It can be wrong about facts, so check what matters.
 - Ask for anything to read. Books come first:
   - **a title, a writer, a kind of story or a subject**: books that are here, and free ones from Project Gutenberg that it can bring in
   - **a scene you remember**: the books it may be from, each opening at the page where it happens
-  - **an article, news or a question about the world**: articles from Wikipedia, guides from Wikibooks and Wikivoyage, and links to other websites
+  - **an article or news**: articles from Wikipedia, guides from Wikibooks and Wikivoyage, and links to other websites
   - **a book with no free copy that it knows of**: links that search for it at Amazon, Flipkart and Google Play, and a way to add a copy that you have
 - Change what you asked for without starting again: "something shorter", "not so sad", "by an Indian writer".
 - Tell it once what you like and what you never want to read. It keeps a short note of that, uses it when it chooses books, and shows it in "Conversation", where you can take things off. The note and the books it found for you earlier are kept only in your browser, so "open that fisherman book I found last week" works too.
@@ -60,7 +61,8 @@ While the microphone is on, Kitabolo hears everyone nearby. Your computer sends 
 Each request also carries what is needed to understand it:
 
 - the open book, page and settings, and any pages just found
-- up to four requests from the last ten minutes, so that "a little more" makes sense
+- up to four requests and up to eight turns of the conversation from the last ten minutes, so that "a little more" or "yes, find it" makes sense
+- the titles, writers and first words of the results, so that it can tell you about them
 - the titles and authors of the last eight books and articles on your shelf, and of up to four older ones, or ones it found before, that your words may be about, with the words you searched with when it found them
 - the short note about your taste, if there is one, and the words of the search whose results are on the screen
 - the titles and authors of books you added yourself
@@ -80,7 +82,7 @@ When a scene is hard to place, a plain English version of it is searched on Wiki
 1. Saaras writes down what you said.
 2. Prism decides whether it was meant for the app and how sure it is, so other talk can be ignored.
 3. At the same time, Sarvam-105B turns your words into steps for the page, using what is on the screen and what you said before.
-4. If your wish is still open, or you are only chatting, Sarvam-105B answers and asks what you would like. Prism decides when enough is known to search.
+4. If it is not a command, Sarvam-105B decides with the whole conversation what a librarian would do: answer, ask one question, or look for something. When it has looked, it tells you about the results.
 5. For a title, a writer or a subject, Sarvam-105B names books, and Kitabolo checks which are here, which are free to bring in and which are for sale. For an article, it chooses the sites and the search words, searches them all at once and picks what suits you.
 6. For a scene, Sarvam-105B names the likely book and words from that page.
 7. A full-text index, kept on disk and read through memory mapping, searches every page by its words. EmbeddingGemma finds pages by their meaning, in any of the languages, in the books that are prepared.
@@ -124,8 +126,8 @@ Beside the library, Kitabolo keeps at most about 5 GB: 2 GB of readers' own book
 | Model | Job |
 | --- | --- |
 | Saaras (`saaras:v4`) | Speech to text |
-| Prism (`sarvam-prism`) | Decides if speech is for the app, what kind of request it is, and whether enough is known to search |
-| Sarvam-105B (`sarvam-105b`) | Turns speech into steps, talks back, recalls books, chooses what to search and offer, translates, answers questions |
+| Prism (`sarvam-prism`) | Decides if speech is for the app and what kind of request it is |
+| Sarvam-105B (`sarvam-105b`) | Turns speech into steps, holds the conversation, recalls books, chooses what to search and offer, translates, answers questions |
 | Gemma 4 (`gemma4`), on Sarvam | Takes over the same work when Sarvam-105B has no room for more requests in this minute, or gave an unusable translation |
 | EmbeddingGemma 2 (`embeddinggemma-2`), on Sarvam | Finds pages by meaning across languages |
 | Sarvam Vision (`sarvam-vision-v1`) | Reads photos and scanned books |
@@ -142,7 +144,7 @@ cargo test
 cargo test --test understanding -- --ignored --nocapture
 ```
 
-The second command calls Sarvam, which costs credit, and checks what the app understands from spoken-style phrases in all nine languages and Hinglish. The room talk test gets about 122 of 131 right, close to its target of 93%, so it can fail. Most of the misses are words like "be quiet" that were said to someone in the room.
+The second command calls Sarvam, which costs credit, and checks what the app understands from spoken-style phrases in all eleven languages and Hinglish. The room talk test gets about 120 of 131 right, close to its target of 93%, so it can fail. Most of the misses are words like "be quiet" that were said to someone in the room.
 
 ## More books
 

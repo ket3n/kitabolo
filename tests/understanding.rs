@@ -31,7 +31,7 @@ async fn score(file: &str, needed: f32) {
             async move {
                 let said = p["say"].as_str().unwrap();
                 let got = calm(sarvam, said, screen).await.unwrap();
-                let act = got.act(screen.open.is_some(), screen.aloud);
+                let act = got.act(screen.open.is_some(), screen.aloud, screen.talk.is_some());
                 let right = p["want"]
                     .as_str()
                     .unwrap()
@@ -103,7 +103,7 @@ async fn carries_out(set: &str, needed: f32) {
                     screen.talk = before.contains("Kitabolo:").then(|| before.to_owned());
                 }
                 let got = calm(sarvam, said, &screen).await.unwrap();
-                let act = got.act(screen.open.is_some(), screen.aloud);
+                let act = got.act(screen.open.is_some(), screen.aloud, screen.talk.is_some());
                 let did = if act == Act::Ignore || act == Act::Check {
                     format!("{act:?} {}", got.kind)
                 } else {
@@ -194,7 +194,7 @@ async fn leaves_family_talk_alone() {
             async move {
                 let said = p["say"].as_str().unwrap();
                 let got = calm(sarvam, said, screen).await.unwrap();
-                let act = got.act(screen.open.is_some(), screen.aloud);
+                let act = got.act(screen.open.is_some(), screen.aloud, screen.talk.is_some());
                 let talk = p["talk"] == true;
                 let right = if talk {
                     act != Act::Do && act != Act::Reply
@@ -237,7 +237,7 @@ async fn spoken_to(set: &str, needed: f32) {
             async move {
                 let said = p["say"].as_str().unwrap();
                 let got = calm(sarvam, said, screen).await.unwrap();
-                let act = got.act(screen.open.is_some(), screen.aloud);
+                let act = got.act(screen.open.is_some(), screen.aloud, screen.talk.is_some());
                 let called = call(said).unwrap_or_default();
                 let want = p["want"].as_str().unwrap();
                 let right = match want {

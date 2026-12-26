@@ -32,7 +32,7 @@ footer:is(:has(#caption:not(:empty)),:has(#typing:not([hidden])),:has(#options:n
 #open::after { content: ""; position: absolute; inset: 0 0 auto; height: 44px; }
 .asked-for { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .asked-for>span { color: var(--soft); margin-right: 3px; }
-.asked-for b { font-size: 17px; font-weight: 500; color: var(--you); }
+.asked-for b { font-size: 16px; font-weight: 500; color: var(--you); }
 #lately .word { min-height: 28px; }
 /* At rest the controls grow quiet but can still be read and used. */
 .calm footer,.calm #last { opacity: 1; }
@@ -138,7 +138,6 @@ footer:has(#options:not([hidden])) #caption { display: none; }
 #credits { position: absolute; z-index: 1; right: 74px; bottom: 62px; display: grid; gap: 6px; min-width: 120px; color: var(--soft); font-size: 15px; text-align: right; pointer-events: none; }
 [data-view=read][data-mode=own][data-kind=book] #credits { bottom: 18px; }
 .stack #credits { display: none; }
-.asked-for b { font-size: 16px; }
 .outcome { display: flex; align-items: center; gap: 5px; min-width: 0; color: var(--soft); }
 .outcome span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :is(.outcome,#live p,#talked ol p) i { flex: none; display: grid; }

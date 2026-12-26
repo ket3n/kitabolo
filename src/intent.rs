@@ -200,6 +200,8 @@ const VAGUE_WISH: f32 = 0.2;
 const REFUSAL: f32 = 0.15;
 const MORE_LIKE_IT: f32 = 0.5;
 const UNKNOWN: f64 = 0.5;
+/// In tests a named result had 0.95 or more, and one that nobody named up to 0.5.
+const SURELY_NAMED: f32 = 0.75;
 /// In tests words to the family had 0.65 or more, and a worry told to the app 0.46.
 const SURELY_THE_ROOM: f32 = 0.55;
 const MEANT: &str = "Could these words be meant for the reading app? Answer no when they are said to a person in the room, such as a child or a family member, or are about the home, food, sleep, a television, a fan, a light, a door or a phone. Answer yes for a command about the book, the page, the reading voice or the app, even a very short one, for anything a person would say to a friendly librarian who talks with them, such as a question to the librarian about themselves, a question or an opinion about books, writers, characters, words or reading, how the reader feels or what fills their day, an answer to what the app just said, for a question about the story, for a question about nature, science, history or the world that an article answers, when they ask for a story, a scene or a book to be found, opened or shown, and when they name the app's own side lights, its microphone or its first screen.";
@@ -273,6 +275,9 @@ pub struct Intent {
     pub kind: String,
     pub sure: f32,
     pub item: usize,
+    /// Whether one of the found pages was meant, whatever the reader wants done.
+    #[serde(skip)]
+    pub names_a_result: bool,
     pub count: u32,
     pub language: Option<String>,
     /// The app itself should use another language, which is more than naming one for a book.
@@ -705,6 +710,7 @@ pub async fn understand(sarvam: &Sarvam, said: &str, screen: &Screen) -> Result<
         |name: &str, kind: &str| reply[name]["probabilities"][kind].as_f64().unwrap_or(0.0) as f32;
     let noul = |name: &str| reply[name]["noul"].as_f64().unwrap_or(0.0) as f32;
     let mistake = noul("mistake");
+    let result = choice("pick");
     let answer = choice("answer");
     let mut kind = choice("want");
     let mut sure = sureness("want", &kind);
@@ -750,6 +756,7 @@ pub async fn understand(sarvam: &Sarvam, said: &str, screen: &Screen) -> Result<
         changes_tongue: noul("tongue") >= SURELY_TONGUE,
         changes: noul("changes"),
         item: choice(&kind).parse().unwrap_or(0),
+        names_a_result: result != "0" && sureness("pick", &result) >= SURELY_NAMED,
         language: (kind == "language")
             .then(|| choice("language"))
             .filter(|l| l != "none"),

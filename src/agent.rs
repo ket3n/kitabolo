@@ -80,6 +80,13 @@ impl Plan {
             .retain(|s| s["do"] != "language" || changes && s["to"] != spoken);
     }
 
+    /// "Show me in English" on the results is about all of them, and the model at times opens one.
+    pub fn stay_on_results(&mut self) {
+        self.steps.retain(|s| {
+            !["pick", "open", "goback"].contains(&s["do"].as_str().unwrap_or_default())
+        });
+    }
+
     /// Opens the earlier book that was meant, because the model may name one from its examples.
     pub fn open_instead(&mut self, title: &str) {
         if self.steps.is_empty() && self.say.is_none() {
@@ -268,6 +275,9 @@ fn read(reply: &str, screen: &Screen) -> Plan {
     // A search replaces the screen, so opening a book is pointless and the rest has to come before it.
     if done.iter().any(|d| d.0["do"] == "find") {
         done.retain(|d| d.0["do"] != "open" && d.0["do"] != "pick");
+    }
+    if done.iter().any(|d| d.0["do"] == "language") {
+        done.retain(|d| d.0["do"] != "original");
     }
     done.sort_by_key(|d| d.0["do"] == "find");
     let (steps, wrote): (Vec<_>, Vec<_>) = done.into_iter().unzip();

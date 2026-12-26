@@ -81,12 +81,14 @@ const note = job => job.entry ??= begin(job.text, job.voice ? "voice" : job.sour
 
 async function run(job) {
   const turn = ++turns;
+  // A language that was chosen stays until the reader begins to speak another one.
+  job.tongue ??= job.language && job.language !== (memory.spoken || memory.language) ? job.language : memory.language;
   job.request = job.text;
   if (job.voice) flight = job; else settled = turn;
   clearTimeout(busyWith);
   if (!job.voice) note(job);
   busyWith = setTimeout(() => { if ((flight === job || !job.voice) && moodNow() !== "listening" && !playing()) setMood("thinking"); }, job.voice ? SHOW_SEARCH : 0);
-  job.reply = send("/api/ask", { text: job.request, language: job.language || memory.language, chat: conversation(), taste: memory.taste, voice: job.voice, screen: screen(job.text), agreed: job.agreed ?? null });
+  job.reply = send("/api/ask", { text: job.request, language: job.tongue, chat: conversation(), taste: memory.taste, voice: job.voice, screen: screen(job.text), agreed: job.agreed ?? null });
   try {
     let found = await job.reply;
     if (!isCommand(found)) await silence();
@@ -95,7 +97,8 @@ async function run(job) {
     if (flight === job) flight = null;
     if (found.act === "ignore") { ignored(); return calm(); }
     understood();
-    if (job.language) await followLanguage(job.language);
+    if (job.language) await followLanguage(job);
+    if (turn < settled) return drawTalk();
     close(true);
     const { kind, sure } = found.intent;
     if (found.intent.taste) learn(job);
@@ -110,7 +113,7 @@ async function run(job) {
     if (job.replaced || turn < settled) return;
     calm();
     if (!job.voice) $("words").value = job.text;
-    const again = () => { hush(); return run({ source: job.source, text: job.text, voice: job.voice, language: job.language, agreed: job.agreed }).catch(trouble); };
+    const again = () => { hush(); return run({ source: job.source, text: job.text, voice: job.voice, language: job.language, tongue: job.tongue, agreed: job.agreed }).catch(trouble); };
     if (job.entry) finish(job.entry, reason(error), { status: "failed", again: { name: t("retry"), act: again } });
     const over = SPENT.includes(error.code);
     if (over || !job.voice || !playing()) trouble(error, over ? [] : [[t("retry"), again]], over ? 7000 : 0);
@@ -127,11 +130,13 @@ async function learn({ text, language }) {
 // The app answers in the language the reader now speaks. An open book stays in the language it is shown in.
 let dress = async () => {};
 export const onDress = act => { dress = act; };
-async function followLanguage(code) {
-  if (memory.spoken !== code) { memory.spoken = code; remember(); }
-  if (code === memory.language || !state.languages.some(([known]) => known === code)) return;
+async function followLanguage({ language, tongue }) {
+  if (memory.spoken !== language) { memory.spoken = language; remember(); }
+  if (tongue === memory.language || !state.languages.some(([known]) => known === tongue)) return;
   if (reading() && open.item) open.item.shown ||= memory.language;
-  await dress(code);
+  if (await dress(tongue) === false) return;
+  if (onScreen().length) redress();
+  else if (["shelf", "history"].includes(way.here.place)) show(way.here);
 }
 export async function changeLanguage(code) {
   const item = reading() ? open.item : null;

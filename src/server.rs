@@ -378,13 +378,30 @@ struct Speech {
 const SHORT: u32 = 3000;
 const CLEAR: u32 = 1700;
 const CERTAIN: f64 = 0.9;
+/// In a test with 100 short commands only 2 of them had this much for a wrong language.
+const SURE_AT_ONCE: f64 = 0.98;
 
-/// Whether the reader has changed language. A very short clip must agree with the one before it.
+/// How many words make a sentence in another language. "Next page" and "go back" are said in the
+/// middle of any language, so English needs one more.
+fn sentence(language: &str) -> usize {
+    if language == "en-IN" { 4 } else { 3 }
+}
+
+/// Whether the reader has changed language. Fewer words must agree with the clip before them.
 fn changed(speech: &Speech, heard: &Heard) -> bool {
+    let words = heard.text.split_whitespace().count();
+    let clear = speech.long >= CLEAR && heard.sure >= CERTAIN
+        || heard.sure >= SURE_AT_ONCE && words >= sentence(&heard.language);
+    let again = heard.sure >= CERTAIN && heard.language == speech.hint;
     heard.language != speech.language
-        && heard.sure >= CERTAIN
         && LANGUAGES.iter().any(|l| l.0 == heard.language)
-        && (speech.long >= CLEAR || heard.language == speech.hint)
+        && (clear || again)
+}
+
+/// What the next clip may confirm. A word or two of English says nothing about the language.
+fn hinted(heard: &Heard) -> Option<String> {
+    let words = heard.text.split_whitespace().count();
+    (heard.language != "en-IN" || words >= 3).then(|| heard.language.clone())
 }
 
 /// Saaras knows more languages than the app offers, and those requests stay in the usual one.
@@ -436,7 +453,7 @@ async fn hear(
         };
         match free {
             Ok(free) if usual.is_err() || elsewhere(&free) => (free, told, None),
-            free => (usual?, told, free.ok().map(|f| f.language)),
+            free => (usual?, told, free.ok().and_then(|f| hinted(&f))),
         }
     } else {
         let free = free.await?;
@@ -670,7 +687,11 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
         });
         let own_way = !intent.controls() && act == Act::Do;
         if !own_way {
-            plan = Some(made.await?);
+            let mut made = made.await?;
+            if intent.kind == "language" && !screen.cards.is_empty() && !intent.names_a_result {
+                made.stay_on_results();
+            }
+            plan = Some(made);
         } else if !agreed && !changed {
             plan = made
                 .await
@@ -1571,6 +1592,51 @@ mod tests {
         assert!(elsewhere(&[host, ("origin", "null")]));
         assert!(elsewhere(&[host, ("sec-fetch-site", "cross-site")]));
         assert!(elsewhere(&[host, ("sec-fetch-site", "same-site")]));
+    }
+
+    #[test]
+    fn follows_a_sentence_in_another_language_at_once() {
+        let follows = |from: &str, to: &str, text: &str, long: u32, sure: f64, hint: &str| {
+            let speech = Speech {
+                language: from.into(),
+                hint: hint.into(),
+                asleep: false,
+                long,
+            };
+            let heard = Heard {
+                text: text.into(),
+                language: to.into(),
+                sure,
+            };
+            (changed(&speech, &heard), hinted(&heard).is_some())
+        };
+        let (hi, en) = ("hi-IN", "en-IN");
+        assert_eq!(
+            follows(hi, en, "Show me in English", 1360, 1.0, ""),
+            (true, true)
+        );
+        assert_eq!(follows(en, hi, "हिंदी में दिखाओ", 1040, 1.0, ""), (true, true));
+        assert_eq!(
+            follows(hi, en, "Go back Corona", 1200, 1.0, ""),
+            (false, true)
+        );
+        assert_eq!(follows(hi, en, "Next page", 1100, 1.0, ""), (false, false));
+        assert_eq!(
+            follows(hi, "gu-IN", "નેક્સ્ટ પેજ કરો", 1280, 0.897, ""),
+            (false, true)
+        );
+        assert_eq!(
+            follows(hi, "pa-IN", "ਅਗਲਾ ਪੰਨਾ", 960, 0.99, ""),
+            (false, true)
+        );
+        assert_eq!(
+            follows(en, "ta-IN", "அடுத்த பக்கம்", 960, 1.0, "ta-IN"),
+            (true, true)
+        );
+        assert_eq!(
+            follows(hi, "ur-IN", "یہ کتاب کھولو", 2000, 1.0, ""),
+            (false, true)
+        );
     }
 
     #[test]

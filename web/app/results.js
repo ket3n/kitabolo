@@ -104,7 +104,10 @@ export const partly = found => (found.unread ?? []).filter(book => book.scan).ma
 // Writes the results that are on the screen in the language chosen now.
 export function redress() {
   const list = $("cards"), was = list.scrollTop, focused = [...list.children].findIndex(li => li.contains(document.activeElement));
-  Object.assign($("main"), { className: "small", lang: memory.language, textContent: t("found") });
+  const mine = current, plain = Object.assign(make("span", t("found")), { lang: memory.language });
+  Object.assign($("main"), { className: "small", lang: memory.language });
+  $("main").replaceChildren(plain);
+  introduction(mine.request, mine.found, Boolean(mine.near), false).then(about => { if (about && plain.isConnected && current === mine) plain.textContent = about; });
   rows(current, current.found.length);
   list.scrollTop = was;
   if (focused >= 0) list.children[focused]?.querySelector("button, a")?.focus({ preventScroll: true });
@@ -120,7 +123,7 @@ export async function results(words, request, found, { spoken, opens, told }) {
   const old = memory.searches.findIndex(one => one.words.toLowerCase() === words.toLowerCase());
   if (old >= 0) memory.searches.splice(old, 1);
   const items = itemsOf(found);
-  current = { words, request, code: memory.language, when: Date.now(), kind: found.intent.kind, plan: found.plan ?? null, found: items, ended: false };
+  current = { words, request, code: memory.language, when: Date.now(), kind: found.intent.kind, plan: found.plan ?? null, found: items, near: found.exact === false, ended: false };
   memory.searches.unshift(current);
   remember();
   drawSearches();

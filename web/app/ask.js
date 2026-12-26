@@ -109,7 +109,8 @@ async function run(job) {
     if (!job.voice) $("words").value = job.text;
     const again = () => { hush(); return run({ source: job.source, text: job.text, voice: job.voice, language: job.language, agreed: job.agreed }).catch(trouble); };
     if (job.entry) finish(job.entry, reason(error), { status: "failed", again: { name: t("retry"), act: again } });
-    if (error.code === "used" || !job.voice || !playing()) trouble(error, error.code === "used" ? [] : [[t("retry"), again]], error.code === "used" ? 7000 : 0);
+    const over = ["used", "session"].includes(error.code);
+    if (over || !job.voice || !playing()) trouble(error, over ? [] : [[t("retry"), again]], over ? 7000 : 0);
   } finally { if (turn === turns) calm(); }
 }
 

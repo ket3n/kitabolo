@@ -8,7 +8,7 @@ use crate::{
     finder::{Plan, books_asked, books_for, english, recall},
     import::{self, Opened},
     intent::{Act, CHANGES, Intent, Screen, call, names, understand, wakes},
-    limits::{Kind, Limits, Stop, Visitor, neighbourhood},
+    limits::{Kind, Limits, SESSION_CREDITS, Stop, Visitor, neighbourhood},
     sarvam::{Busy, Gone, Heard, Need, Unsure},
     shelf::{No, Shelf},
     sources::{self, Seen, Site},
@@ -257,6 +257,12 @@ async fn info(desk: Desk) -> Json<Value> {
     Json(
         json!({"books": library.books.len(), "pages": library.page_count(), "languages": languages}),
     )
+}
+
+/// The credits this reader has used today, and the most they may use, or null.
+async fn spent(desk: Desk) -> Json<Value> {
+    let (used, most) = desk.session();
+    Json(json!({"used": used, "most": most}))
 }
 
 #[derive(Deserialize)]
@@ -1388,7 +1394,18 @@ async fn serve(dir: &Path) -> Result<()> {
         "KITABOLO_HOSTS opens Kitabolo to others, so set KITABOLO_DAILY_RUPEES too. Without it they could spend all your Sarvam credit"
     );
     let hosts = Arc::new(hosts);
-    let limits = Limits::open(dir.join("spent.json"), cap)?;
+    let session = std::env::var("KITABOLO_SESSION_CREDITS")
+        .ok()
+        .map(|c| {
+            c.parse()
+                .context("KITABOLO_SESSION_CREDITS must be a number")
+        })
+        .transpose()?
+        .or(cap.map(|_| SESSION_CREDITS));
+    let mut limits = Limits::open(dir.join("spent.json"), cap)?;
+    if let Some(credits) = session {
+        limits = limits.with_session(credits)?;
+    }
     let address_header = std::env::var("KITABOLO_ADDRESS_HEADER")
         .ok()
         .filter(|name| !name.trim().is_empty())
@@ -1409,6 +1426,7 @@ async fn serve(dir: &Path) -> Result<()> {
         .route("/api/library/{id}", delete(remove))
         .route("/{*path}", get(file))
         .route("/api/info", get(info))
+        .route("/api/spent", get(spent))
         .route("/api/page/{id}/go/{to}", get(go))
         .route("/api/page/{id}/chapter", get(chapter))
         .route("/api/labels", get(labels))

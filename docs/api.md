@@ -131,6 +131,7 @@ Every reply with steps has `feedback`, so that the reader can see what was done:
 | `POST /api/bring` with `id`, `text`, `language`, `plan`, `wanted` | fetches a missing book: `cards` and `exact`. `id` is the `add` of a missing book, `plan` comes from the reply and `wanted` is its `intent.kind`. |
 | `POST /api/answer` with `page`, `text`, `language` | `text`, an answer from the page. Add `sentence` to get the meaning of a word in it. |
 | `GET /api/library`, `POST /api/library?name=file.pdf`, `DELETE /api/library/{id}` | the reader's own books: list, add, remove. Each has `book`, `title`, `author`, `language`, `pages`, `first`, `id` and `scene`, and `scan` for a scanned PDF. Open it at `id`, and remove it with `book`. A file can have 30 MB, and a reader 30 books and 60 MB in total. |
+| `GET /api/spent` | `used`, the credits this reader has used today, and `most`, or null without a limit. Ask again a moment after a request that costs something. |
 | `GET /api/info`, `GET /api/labels?language=ta-IN` | the languages, and all words of the page in that language. `{title}` and the like stand for a value. |
 
 ### Scanned books
@@ -168,6 +169,7 @@ Failed requests have `error` in English and a `code`. The labels have a sentence
 | `code` | Meaning |
 | --- | --- |
 | `slow` | too many requests in a minute from this reader or this network address |
+| `session` | the credits of this reader are used up for today |
 | `used`, `quiet` | today's credit is used up, or only the part for listening |
 | `busy` | Sarvam is busy, or there is no room |
 | `full`, `long` | the reader's library is full, or the book is too long |

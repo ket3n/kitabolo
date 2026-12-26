@@ -145,3 +145,8 @@ body:not(.stack) :is(#shelf,#history) { mask: linear-gradient(#0000,#000 34px ca
 #caption { background: var(--bg); }
 footer:has(#options:not([hidden])) #caption { display: none; }
 #talked .taste { border-top: 0; border-bottom: 1px solid var(--rule); padding-bottom: 6px; }
+#credits { position: absolute; z-index: 1; right: 74px; bottom: 62px; display: grid; gap: 6px; min-width: 120px; color: var(--soft); font-size: 15px; text-align: right; pointer-events: none; }
+[data-view=read][data-mode=own][data-kind=book] #credits { bottom: 18px; }
+.stack #credits { display: none; }
+#talked .credits { display: grid; gap: 7px; padding: 2px 0 16px; border-bottom: 1px solid var(--rule); }
+#talked .credits b { font-size: 16px; font-weight: 560; }

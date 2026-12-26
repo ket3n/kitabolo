@@ -259,12 +259,20 @@ impl App {
 }
 
 impl Desk {
-    pub fn pace(&self, kind: Kind) -> Result<()> {
-        let visitor = Visitor {
+    fn visitor(&self) -> Visitor {
+        Visitor {
             reader: self.reader.clone(),
             address: self.address.clone(),
-        };
-        self.app.limits.pace(&visitor, kind)
+        }
+    }
+
+    pub fn pace(&self, kind: Kind) -> Result<()> {
+        self.app.limits.pace(&self.visitor(), kind)
+    }
+
+    /// The credits this reader has used today, and the most they may use.
+    pub fn session(&self) -> (f64, Option<f64>) {
+        self.app.limits.session(&self.visitor())
     }
 
     pub fn page(&self, id: u32) -> Result<Page> {

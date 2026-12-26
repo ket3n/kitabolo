@@ -16,6 +16,8 @@ const INDIA_OFFSET: u64 = 19_800;
 const DAY: u64 = 86_400;
 const LISTENING_SHARE: f64 = 0.4;
 const READER_SHARE: f64 = 0.25;
+/// Rupees for one reader in a day, unless `KITABOLO_SESSION_CREDITS` says otherwise. A Sarvam credit is a rupee.
+pub const SESSION_CREDITS: f64 = 10.0;
 /// A family or a school shares one address, so an address may do more than one reader.
 const ADDRESS_SHARE: f64 = 0.5;
 const ADDRESS_TIMES: usize = 4;
@@ -78,10 +80,9 @@ fn salt() -> u64 {
     RandomState::new().hash_one(SystemTime::now())
 }
 
-/// One reader or one address, and what it may do of all there is.
+/// One reader or one address, and how many times the requests of one reader it may make.
 struct Share {
     name: String,
-    part: f64,
     times: usize,
 }
 
@@ -105,12 +106,10 @@ impl Day {
         [
             Share {
                 name: self.name("reader", &visitor.reader),
-                part: READER_SHARE,
                 times: 1,
             },
             Share {
                 name: self.name("address", &visitor.address),
-                part: ADDRESS_SHARE,
                 times: ADDRESS_TIMES,
             },
         ]
@@ -142,6 +141,7 @@ struct State {
 pub struct Limits {
     pub usage: Usage,
     cap: Option<f64>,
+    session: Option<f64>,
     file: PathBuf,
     state: Mutex<State>,
 }
@@ -177,6 +177,7 @@ impl Drop for Hold {
 pub enum Stop {
     TooFast,
     ReaderDone,
+    AddressDone,
     DayDone,
     ListeningDone,
 }
@@ -185,7 +186,8 @@ impl Stop {
     pub fn code(&self) -> &'static str {
         match self {
             Stop::TooFast => "slow",
-            Stop::ReaderDone | Stop::DayDone => "used",
+            Stop::ReaderDone => "session",
+            Stop::AddressDone | Stop::DayDone => "used",
             Stop::ListeningDone => "quiet",
         }
     }
@@ -195,7 +197,8 @@ impl std::fmt::Display for Stop {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         f.write_str(match self {
             Stop::TooFast => "That was a lot at once. Wait a minute and try again.",
-            Stop::ReaderDone => "You have used today's share of live reading. The pages you already opened still work.",
+            Stop::ReaderDone => "You have used the credits of your session for today. The pages you already opened still work.",
+            Stop::AddressDone => "The people on your network have used their share for today. The pages you already opened still work.",
             Stop::DayDone => "Today's live reading is used up. The pages you already opened still work.",
             Stop::ListeningDone => "Listening is resting for today. You can still type.",
         })
@@ -229,6 +232,7 @@ impl Limits {
         };
         Ok(Self {
             usage: Usage::open(file.parent().unwrap_or(Path::new("."))),
+            session: cap.map(|c| c * READER_SHARE),
             cap,
             file,
             state: Mutex::new(State {
@@ -239,6 +243,30 @@ impl Limits {
                 unsaved: false,
             }),
         })
+    }
+
+    /// Never more than the part of the daily limit that one reader may use.
+    pub fn with_session(mut self, credits: f64) -> Result<Self> {
+        ensure!(
+            credits.is_finite() && credits > 0.0,
+            "The credits of a session must be a number above zero"
+        );
+        let part = self.cap.map_or(f64::MAX, |c| c * READER_SHARE);
+        self.session = Some(credits.min(part));
+        Ok(self)
+    }
+
+    fn limited(&self) -> bool {
+        self.cap.is_some() || self.session.is_some()
+    }
+
+    /// What this reader has spent today, and the most they may.
+    pub fn session(&self, visitor: &Visitor) -> (f64, Option<f64>) {
+        let state = self.state.lock().unwrap();
+        let [reader, _] = state.day.shares_of(visitor);
+        let spent = state.day.shares.get(&reader.name).copied();
+        let spent = spent.filter(|_| state.day.number == today());
+        (spent.unwrap_or(0.0), self.session)
     }
 
     fn save(&self, state: &mut State) {
@@ -300,9 +328,14 @@ impl Limits {
             state.now.clear();
         }
         let shares = state.day.shares_of(visitor);
-        let Some(cap) = self.cap else {
+        if !self.limited() {
             return Ok(shares.map(|s| s.name));
-        };
+        }
+        let cap = self.cap.unwrap_or(f64::INFINITY);
+        let most_each = [
+            (self.session.unwrap_or(f64::INFINITY), Stop::ReaderDone),
+            (cap * ADDRESS_SHARE, Stop::AddressDone),
+        ];
         if state.unsaved {
             self.save(&mut state);
         }
@@ -318,11 +351,11 @@ impl Limits {
         if listening && over(listened, cap * LISTENING_SHARE) {
             bail!(Stop::ListeningDone);
         }
-        for Share { name, part, .. } in &shares {
+        for (Share { name, .. }, (share, stop)) in shares.iter().zip(most_each) {
             let spent = state.day.shares.get(name).copied().unwrap_or(0.0);
             let held = state.now.get(name).map_or(0.0, |n| n.held);
-            if over(spent + held, cap * part) {
-                bail!(Stop::ReaderDone);
+            if over(spent + held, share) {
+                bail!(stop);
             }
         }
         state.held += most;
@@ -349,7 +382,7 @@ impl Limits {
     }
 
     fn release(&self, names: &[String], listening: bool, most: f64) {
-        if self.cap.is_none() {
+        if !self.limited() {
             return;
         }
         let mut state = self.state.lock().unwrap();
@@ -370,10 +403,8 @@ impl Limits {
         if listening {
             state.day.listening += rupees;
         }
-        if self.cap.is_some() {
-            for share in state.day.shares_of(visitor) {
-                *state.day.shares.entry(share.name).or_default() += rupees;
-            }
+        for share in state.day.shares_of(visitor) {
+            *state.day.shares.entry(share.name).or_default() += rupees;
         }
         self.save(&mut state);
     }
@@ -520,6 +551,30 @@ mod tests {
     }
 
     #[test]
+    fn a_session_has_its_own_credits() {
+        let day = today();
+        for cap in [None, Some(100.0)] {
+            let (_dir, limits) = limits(cap);
+            let limits = limits.with_session(10.0).unwrap();
+            afford(&limits, day, &at_home("a"), false).unwrap();
+            limits.spend(&at_home("a"), 4.0, false);
+            assert_eq!(limits.session(&at_home("a")), (4.0, Some(10.0)));
+            assert!(limits.set_aside_on(day, &at_home("a"), false, 6.5).is_err());
+            limits.spend(&at_home("a"), 6.0, false);
+            assert_eq!(
+                stopped(afford(&limits, day, &at_home("a"), false)),
+                Some(Stop::ReaderDone.to_string())
+            );
+            assert!(afford(&limits, day, &at_home("b"), false).is_ok());
+            assert_eq!(limits.session(&at_home("b")), (0.0, Some(10.0)));
+        }
+        let small = limits(Some(20.0)).1.with_session(10.0).unwrap();
+        assert_eq!(small.session(&at_home("a")).1, Some(5.0));
+        assert!(limits(None).1.with_session(f64::NAN).is_err());
+        assert_eq!(limits(None).1.session(&at_home("a")), (0.0, None));
+    }
+
+    #[test]
     fn slows_down_a_flood() {
         let (_dir, limits) = limits(None);
         let passed = (0..50)
@@ -547,9 +602,12 @@ mod tests {
         }
         let again = Limits::open(dir.path().join("spent.json"), Some(100.0)).unwrap();
         for limits in [&limits, &again] {
-            let done = Some(Stop::ReaderDone.to_string());
-            assert_eq!(stopped(afford(limits, 5, &from("c", "x"), false)), done);
-            assert_eq!(stopped(afford(limits, 5, &from("a", "y"), false)), done);
+            let why = |reader, address| {
+                let visitor = from(reader, address);
+                stopped(afford(limits, 5, &visitor, false))
+            };
+            assert_eq!(why("c", "x"), Some(Stop::AddressDone.to_string()));
+            assert_eq!(why("a", "y"), Some(Stop::ReaderDone.to_string()));
             assert!(afford(limits, 5, &from("c", "y"), false).is_ok());
         }
     }

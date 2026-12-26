@@ -148,7 +148,7 @@ async function write(chunks, rate) {
     if (asleep && heard.text && heard.call !== "sleep") { Object.assign(ear, { dozing: false, ignored: 0 }); show(); }
     return heard;
   } catch (error) {
-    if (error.code === "quiet") mute();
+    if (["quiet", "used", "session"].includes(error.code)) mute();
     if (!playing()) { trouble(error); chime(); }
     return {};
   }

@@ -1,5 +1,6 @@
 import { $, button, held, isArticle, make, memory, own, reading, remember, state, still, t } from "./base.js";
 import { can } from "./book.js";
+import { aboutCredits } from "./credits.js";
 import { aloud, setMood, stay } from "./mood.js";
 import { current, onScreen } from "./results.js";
 import { open as opened, shown } from "./text.js";
@@ -208,7 +209,7 @@ function tasted() {
 }
 function fillSaid() {
   const all = listed();
-  if (!all.length) return box.replaceChildren(...tasted(), make("p", t("talk_empty"), "lead"), button(t("talk_can"), () => show("can"), "word"));
+  if (!all.length) return box.replaceChildren(aboutCredits(), ...tasted(), make("p", t("talk_empty"), "lead"), button(t("talk_can"), () => show("can"), "word"));
   const low = box.scrollHeight - box.scrollTop - box.clientHeight < 60, top = box.scrollTop, ol = make("ol");
   ol.append(...all.map(entry => {
     const li = make("li"), head = make("div", "", "first"), quote = make("b", entry.heard), answer = make("p"), doing = make("div", "", "doing"), again = ways.get(entry)?.again;
@@ -221,7 +222,7 @@ function fillSaid() {
     if (doing.children.length) li.append(doing);
     return li;
   }));
-  box.replaceChildren(...tasted(), ol);
+  box.replaceChildren(aboutCredits(), ...tasted(), ol);
   box.scrollTop = low || !top ? box.scrollHeight : top;
 }
 function fill() {

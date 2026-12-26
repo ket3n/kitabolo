@@ -54,6 +54,9 @@ export const minutes = n => unit(Math.max(1, Math.round(n)), "minute");
 export class Trouble extends Error {
   constructor(code, text) { super(t(code) || text || t("trouble")); this.code = code; }
 }
+let paid = () => {};
+export const onPaid = act => { paid = act; };
+const COSTS = /^\/api\/(ask|hear|speak|more|bring|article|answer|taste|library|page\/\d+\/(translate|part|read|contents))/;
 export async function call(url, options = {}) {
   let reply;
   try { reply = await fetch(url, { ...options, headers: { ...options.headers, "x-reader": memory.key } }); }
@@ -61,6 +64,7 @@ export async function call(url, options = {}) {
     if (error.name === "AbortError") throw error;
     throw new Trouble("offline", "The server cannot be reached.");
   }
+  if (COSTS.test(url)) paid();
   if (reply.ok) return reply;
   const told = await reply.json().catch(() => ({}));
   throw new Trouble(told.code || "trouble", told.error);

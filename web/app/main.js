@@ -1,6 +1,7 @@
 import { $, get, held, make, memory, nap, onFull, reading, remember, state, t } from "./base.js";
 import * as paper from "./book.js";
 import { cancel, changeLanguage, changeLetters, changePaper, changeSpeed, explain, heard, look, onDress, sleep, typed } from "./ask.js";
+import { beginCredits, drawCredits } from "./credits.js";
 import { onReady } from "./adding.js";
 import { earState, hears, listenIfAllowed, mute, toggle } from "./ear.js";
 import { aloud, hush, label, stay, tell, trouble } from "./mood.js";
@@ -36,6 +37,7 @@ async function dress(code) {
   draw();
   drawSearches();
   drawTalk();
+  drawCredits();
   if (lastEar) showEar(lastEar);
 }
 onDress(dress);
@@ -127,4 +129,5 @@ for (let begun = false; !begun;) {
   }
 }
 home();
+beginCredits();
 listenIfAllowed().catch(trouble);

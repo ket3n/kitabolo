@@ -17,10 +17,10 @@ export function setMood(next) {
   newsLater();
 }
 // A mood that passes by itself, unless something else has begun meanwhile.
-export async function moment(next, time) {
+export async function moment(next, during) {
   const mine = ++moments;
   setMood(next);
-  await nap(time);
+  await (typeof during === "function" ? during() : nap(during));
   if (mine === moments && mood === next) setMood("ready");
 }
 export function busy(name = "") { working = name; label(); }

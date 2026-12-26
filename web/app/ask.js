@@ -4,7 +4,7 @@ import { offer, redraw } from "./adding.js";
 import { doze, earState, ignored, mute, silence, toggle, understood } from "./ear.js";
 import { Light } from "./light.js";
 import { aloud, busy, confirm, hush, moment, moodNow, reason, setMood, tell, trouble } from "./mood.js";
-import { chooseWay, dressReader, finished, goBack, goHome, listen, moveChapters, movePages, openFound, opening, original, pageHere, pause, placeNow, relay, reload, setMode, take, waiting } from "./reader.js";
+import { chooseWay, finished, goBack, goHome, listen, moveChapters, movePages, openFound, opening, original, pageHere, pause, placeNow, relay, reload, setMode, take, waiting } from "./reader.js";
 import { explore, onScreen, current, partly, redress, results, showHistory, showResults } from "./results.js";
 import { all, drop, showShelf } from "./shelf.js";
 import { begin, close, draw as drawTalk, finish, follow, interrupt, latest, show as showTalk, takeBack } from "./talk.js";
@@ -179,11 +179,9 @@ async function waitFor(text, job, present, line = null) {
   if (resuming === paused) { resuming = null; hush(); listen(); }
 }
 async function sorry(name, job) {
-  setMood("unsure");
   if (job) job.sorry = t(name);
   tell(t(name));
-  if (job?.voice) await speak(t(name)); else await nap(900);
-  setMood("ready");
+  await moment("unsure", () => job?.voice ? speak(t(name)) : nap(900));
   return false;
 }
 

@@ -1,4 +1,4 @@
-import { $, Trouble, memory, nap, send, t } from "./base.js";
+import { Trouble, memory, nap, send } from "./base.js";
 import { Light } from "./light.js";
 import { moodNow, setMood } from "./mood.js";
 

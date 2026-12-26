@@ -5,7 +5,7 @@ import { doze, earState, ignored, mute, silence, toggle, understood } from "./ea
 import { languageName } from "./locale.js";
 import { Light } from "./light.js";
 import { aloud, busy, confirm, hush, moment, moodNow, reason, setMood, tell, trouble } from "./mood.js";
-import { chooseWay, finished, goBack, goHome, listen, moveChapters, movePages, openFound, opening, original, pageHere, pause, placeNow, relay, reload, setMode, take, waiting } from "./reader.js";
+import { chooseWay, finished, goBack, goHome, listen, moveChapters, movePages, openFound, opening, original, pageHere, pause, placeNow, relay, reload, setMode, take, waiting, waitToOpen } from "./reader.js";
 import { explore, itemsOf, onScreen, current, partly, redress, results, showHistory, showResults } from "./results.js";
 import { all, drop, showShelf } from "./shelf.js";
 import { begin, close, draw as drawTalk, finish, follow, goOnWith, interrupt, latest, show as showTalk, takeBack } from "./talk.js";
@@ -13,7 +13,7 @@ import { answer, askWay, choices, heardAs, settleDown } from "./stage.js";
 import { numberOf, open, sentenceAt, shown } from "./text.js";
 import { remembered } from "./recall.js";
 import { backTo, enter, show, way } from "./trail.js";
-import { view } from "./view.js";
+import { changed, view } from "./view.js";
 import { halt, loudness, player, playing, speak, voice } from "./voice.js";
 
 const COMMAND_TIME = 800, SHOW_SEARCH = 700, UNDO_BY_VOICE = 40000, TALK_TIME = 45000, ANSWER_TIME = 6000;
@@ -23,7 +23,7 @@ const asking = () => way.here.place === "ask" ? waiting.item : null;
 const clarifying = () => way.here.place === "ask" && !waiting.item;
 const bare = () => way.here.place === "home" || clarifying();
 const isCommand = found => found.act === "do" && !found.cards && !found.question;
-let turns = 0, settled = 0, flight = null, typing = "", resuming = null, talk = null, request = "", readNext = false, busyWith = 0;
+let turns = 0, settled = 0, flight = null, typing = "", resuming = null, talk = null, request = "", readNext = null, busyWith = 0;
 
 const cut = text => text.slice(0, LONGEST);
 const wasReading = () => aloud.on || Boolean(resuming?.reading);
@@ -89,6 +89,7 @@ async function run(job) {
   if (!job.voice) note(job);
   busyWith = setTimeout(() => { if ((flight === job || !job.voice) && moodNow() !== "listening" && !playing()) setMood("thinking"); }, job.voice ? SHOW_SEARCH : 0);
   job.reply = send("/api/ask", { text: job.request, language: job.tongue, chat: conversation(), taste: memory.taste, voice: job.voice, screen: screen(job.text), agreed: job.agreed ?? null });
+  waitToOpen(job.reply);
   try {
     let found = await job.reply;
     if (!isCommand(found)) await silence();
@@ -96,13 +97,14 @@ async function run(job) {
     if (found.act === "ignore" && job.older) { job = job.older; found = await job.reply; }
     if (flight === job) flight = null;
     if (found.act === "ignore") { ignored(); return calm(); }
+    if (onScreen().length && (!found.steps?.length || found.steps.some(step => step.do !== "language"))) changed();
     understood();
     if (job.language) await followLanguage(job, found);
     if (turn < settled) return drawTalk();
     close(true);
     const { kind, sure } = found.intent;
     if (found.intent.taste) learn(job);
-    Object.assign(note(job), { act: found.act, kind, sure, steps: found.wrote || `${kind} ${job.text}` });
+    Object.assign(note(job), { act: found.act, kind, sure });
     if (found.act === "reply") { settled = turn; job.entry.said = found.text; finish(job.entry, found.text); return sayBack(found.text, job); }
     if (found.act === "check") return check(found, job);
     settled = turn;
@@ -140,13 +142,13 @@ async function followLanguage({ language, tongue }, found) {
   if (onScreen().length && !replacing) redress();
   else if (["shelf", "history"].includes(way.here.place)) show(way.here);
 }
-export async function changeLanguage(code) {
+export async function changeLanguage(code, replacing = false) {
   const item = reading() ? open.item : null;
   const same = !item && code === memory.language;
   try { if (await dress(code) === false || same) return; } catch (error) { $("language").value = memory.language; throw error; }
   if (item) Object.assign(item, { shown: code }).first === open.item.first && (open.original = false);
   if (reading()) await reload().catch(error => trouble(error, [[t("retry"), () => { hush(); return reload().catch(trouble); }]], 0));
-  else if (onScreen().length) redress();
+  else if (onScreen().length && !replacing) redress();
   else if (asking()) await askWay(waiting.item, null, false, chooseWay);
   else if (clarifying()) { const text = request; goHome(); await typed(text); }
   else if (way.here.place === "add") redraw();
@@ -160,12 +162,10 @@ function check(found, job) {
     if (!found.steps) return run({ text: job.text, voice: job.voice, entry: job.entry, agreed: kind });
     settled = ++turns;
     resuming = was ? { reading: true } : null;
-    Object.assign(job.entry, { steps });
     goOnWith(job.entry);
     return act({ ...found, act: "do" }, job, turns);
   };
-  const { steps } = job.entry;
-  Object.assign(job.entry, { steps: "", said: text });
+  job.entry.said = text;
   finish(job.entry, text);
   return waitFor(text, job, () => confirm(text, yes, () => { if (was) listen(); }));
 }
@@ -280,6 +280,7 @@ function settle(job, steps, way) {
   const { entry } = job;
   if (entry?.status !== "working") return;
   if (job.sorry) return finish(entry, job.sorry, { status: "unsure" });
+  if (!steps.length && !way.did) return finish(entry, t("talk_stopped"), { status: "stopped" });
   const { before, after } = way, told = steps.map(step => outcome(step, before, after)), did = [...new Set(told.map(one => one[0]).filter(Boolean))].join(", ") || t("finished_one");
   const about = [...Object.keys(before.settings).filter(name => before.settings[name] !== after.settings[name]), ...way.turned && !samePlace(before.place, after.place) || before.here !== after.here || before.mode !== after.mode || before.original !== after.original || before.shown !== after.shown ? ["place"] : []];
   if (way.act) about.push("mark");
@@ -296,7 +297,7 @@ async function act(found, job, turn) {
   const { kind } = found.intent, steps = found.steps ?? [], before = snapshot();
   if (kind !== "yes") hush();
   if (steps[0]?.do === "undo") {
-    await undo(job);
+    if (await undo(job) !== false) record(job, steps[0]);
     if (steps.length > 1) return act({ ...found, steps: steps.slice(1) }, job, turn);
     return settle(job, steps, { before, after: snapshot() });
   }
@@ -304,25 +305,33 @@ async function act(found, job, turn) {
   job.way = { before, lasting, turned: steps.some(step => ["page", "chapter"].includes(step.do)) };
   if (!steps.length || steps.some(step => !STEADY.includes(step.do))) { halt(); resuming = null; }
   calm();
-  if ((found.question || found.cards) && !job.agreed) readNext = Boolean(found.read);
   if (found.question) return askMore(found, job);
   if (found.cards) return shows(found, job, turn);
+  let done = [];
   if (found.steps && !steps.length) await sorry("not_sure", job);
-  else if (found.steps) await perform(steps, before.reading, job);
-  else await replies[kind]?.(found, job, before);
-  settle(job, steps.length ? steps : [{ do: { own: "open", other: "home" }[kind] ?? kind }], { ...job.way, after: snapshot() });
+  else if (found.steps) done = await perform(steps, before.reading, job);
+  else if (replies[kind] && await replies[kind](found, job, before) !== false) {
+    const step = { do: { own: "open", other: "home" }[kind] ?? kind, to: kind === "pick" ? found.intent.item : undefined };
+    record(job, step);
+    done.push(step);
+  }
+  settle(job, done, { ...job.way, after: snapshot() });
+}
+const written = ({ do: name, by, to, text, part, last }) => `${name}${by !== undefined ? ` ${by > 0 ? "+" : ""}${by}` : part !== undefined ? ` =${part}%` : last !== undefined ? " =last" : typeof to === "boolean" ? ` ${to ? "on" : "off"}` : to !== undefined ? ` ${typeof to === "string" || name === "pick" ? "" : "="}${to}` : text ? ` ${text}` : ""}`;
+function record({ entry }, step) {
+  if (entry.status === "working") entry.steps = [entry.steps, written(step)].filter(Boolean).join("; ");
 }
 // Something that was tapped is carried out at once, without asking the server what it means.
-const written = ({ do: name, by, to, text, part }) => `${name}${by ? ` ${by > 0 ? "+" : ""}${by}` : part ? ` =${part}%` : typeof to === "boolean" ? ` ${to ? "on" : "off"}` : to !== undefined ? ` ${typeof to === "string" ? "" : "="}${to}` : text ? ` ${text}` : ""}`;
 export function tapped(key, text, step) {
   cancel();
+  if (onScreen().length) changed();
   if (key === "wake") return toggle();
   if (key === "find" && text === t("short_find")) return invite();
   if (!step) return run({ text, voice: false, source: "tap" });
   const job = { text, voice: false, source: "tap" }, steps = [step];
   settled = ++turns;
-  Object.assign(note(job), { act: "do", kind: "tapped", steps: written(step) });
-  return act({ act: "do", intent: { kind: "tapped" }, steps, wrote: written(step) }, job, turns);
+  Object.assign(note(job), { act: "do", kind: "tapped" });
+  return act({ act: "do", intent: { kind: "tapped" }, steps }, job, turns);
 }
 function invite() {
   if (way.here.place !== "home") goHome();
@@ -332,21 +341,25 @@ function invite() {
 }
 
 async function perform(steps, was, job) {
-  if (steps.some(step => step.do === "find")) { readNext = steps.some(step => step.do === "read"); steps = steps.filter(step => step.do !== "read"); }
+  job.replacing = steps.some(step => step.do === "find");
+  if (job.replacing) { job.read = steps.some(step => step.do === "read"); steps = steps.filter(step => step.do !== "read"); }
   const mine = resuming = { reading: was }, halted = steps.some(step => !STEADY.includes(step.do)), read = steps.some(step => step.do === "read");
   let went = true;
+  const done = [];
   for (const step of steps) {
-    if (await does[step.do]?.(step, job, read) === false) went = false;
-    if (resuming !== mine) return went;
+    const ok = does[step.do] && await does[step.do](step, job, read) !== false;
+    if (resuming !== mine) return done;
+    if (ok && !job.sorry) { record(job, step); done.push(step); }
+    else went = false;
     // What was asked for next was meant for the book that did not open.
     if (!went && ["pick", "open"].includes(step.do)) break;
     if (LEAVES.includes(step.do)) mine.reading = false;
     if (step.do === "read" || step.do === "again") mine.reading = true;
   }
   resuming = null;
-  if (went && asking() && read) { await chooseWay("tome"); return went; }
+  if (went && asking() && read) { await chooseWay("tome"); return done; }
   if ((halted || !aloud.on) && mine.reading && reading() && (went || read) && !aloud.on) listen(steps.length === 1 && steps[0].do === "again");
-  return went;
+  return done;
 }
 
 const amount = (step, now) => step.to ?? now + step.by;
@@ -387,17 +400,25 @@ async function openNamed({ text }, job, read) {
   const index = rowNamed(text);
   if (index >= 0) return pick(index + 1, job, read);
   const old = all().find(named(text));
-  if (old) { await take(old, null, { spoken: job.voice, read }); return true; }
+  if (old) return take(old, null, { spoken: job.voice, read });
   resuming = null;
-  readNext = read;
-  return run({ text, voice: job.voice, entry: job.entry, agreed: "book", opens: true });
+  return run({ text, voice: job.voice, entry: job.entry, agreed: "book", opens: true, read });
 }
 async function pick(number, job, read) {
   if (asking()) { const way = WAYS[number - 1]; return way ? chooseWay(way[0]) : sorry("which_way", job); }
   const item = onScreen()[number - 1];
   if (!item) return sorry("which", job);
   if (item.away === "link") return sorry(item.kind === "book" ? "no_copy" : "outside", job);
-  return openFound(item, $("cards").children[number - 1], { spoken: job.voice, read: read || readNext, failed: error => finish(job.entry, reason(error), { status: "failed" }) });
+  read ||= readNext === current;
+  readNext = null;
+  const opened = () => {
+    if (!["failed", "stopped"].includes(job.entry.status)) return;
+    goOnWith(job.entry);
+    const steps = [{ do: "pick", to: number }, ...read ? [{ do: "read" }] : []];
+    for (const step of steps) record(job, step);
+    settle(job, steps, { ...job.way, after: snapshot() });
+  };
+  return openFound(item, $("cards").children[number - 1], { spoken: job.voice, read, opened, failed: error => finish(job.entry, reason(error), { status: "failed" }) });
 }
 // The planner may shorten a scene, and every detail helps the search, so its words are used only when it added some.
 const sceneIn = (text, words) => text.split(/\s+/).every(word => words.includes(word)) ? words : text;
@@ -435,14 +456,14 @@ const does = {
   letters: step => changeLetters(amount(step, memory.letters)),
   lights: ({ to }) => { memory.lights = to; look(); },
   night: ({ to }) => changePaper(to ? "night" : "white"),
-  language: ({ to }) => { memory.spoken ||= memory.language; return changeLanguage(to); },
+  language: ({ to }, job) => { memory.spoken ||= memory.language; return changeLanguage(to, job.replacing); },
   pick: ({ to }, job, read) => pick(to, job, read),
   original: inBook(() => original(true)),
   read: (step, job) => asking() || reading() ? true : sorry("no_book", job),
   again: inBook(() => true),
   stop: () => { if (reading()) pause(); },
   myself: (step, job) => asking() ? chooseWay("own") : reading() ? setMode("own") : sorry("no_book", job),
-  find: ({ text }, job) => { resuming = null; return run({ text: sceneIn(text, job.text), voice: job.voice, entry: job.entry, agreed: "find" }); },
+  find: ({ text }, job) => { resuming = null; return run({ text: sceneIn(text, job.text), voice: job.voice, entry: job.entry, agreed: "find", read: job.read }); },
   open: openNamed,
   explain: inBook(({ text }, job) => question(text, job)),
   define: inBook(({ text }, job) => question(job.text, job, meant(text))),
@@ -465,6 +486,7 @@ const replies = {
 // Sleep and wake are matched by their words on the server, so they need no model and act at once.
 async function called(text, call) {
   cancel();
+  if (onScreen().length) changed();
   const entry = begin(text, "voice", memory.spoken || memory.language);
   Object.assign(entry, { act: "do", kind: call, steps: call });
   finish(entry, t(call === "sleep" ? "goodnight" : "awake"));
@@ -497,7 +519,8 @@ function askMore(found, job) {
 async function shows(found, job, turn) {
   request = job.request = found.asked ?? found.wish ?? job.request;
   job.entry.looked = true;
-  const { asked_for: wanted } = found, all = itemsOf(found), first = wanted ? all.find(item => item.kind === "book" && item.title === wanted.title) : null;
+  const { asked_for: wanted } = found, all = itemsOf(found), reads = Boolean(job.read || found.read || wanted?.read);
+  const first = wanted && found[wanted.list]?.[wanted.at] && all[wanted.at + (wanted.list === "missing" ? found.cards.length : 0)];
   const items = first ? [first, ...all.filter(item => item !== first)] : all;
   if (!items.length) {
     const nothing = [t(found.silent ? "sites_silent" : "none"), partly(found)].filter(Boolean).join(" ");
@@ -510,11 +533,12 @@ async function shows(found, job, turn) {
   if (reading()) view("home");
   if (!$("said").textContent) await heardAs(job.text);
   if (turn < settled) return;
-  const before = job.way.before, words = found.asked && current ? cut(`${current.words}, ${job.text}`) : job.text, opens = found.exact !== false && items[0].kind === "book" && items[0].away !== "link" && Boolean(first && (wanted.open || wanted.read || job.opens) || readNext && items.length === 1), sold = first?.away === "link" ? first.title : undefined;
+  const before = job.way.before, words = found.asked && current ? cut(`${current.words}, ${job.text}`) : job.text, opens = found.exact !== false && items[0].kind === "book" && items[0].away !== "link" && Boolean(first && (wanted.open || wanted.read || job.opens) || !wanted && reads && items.length === 1), sold = first?.away === "link" ? first.title : undefined;
   // Someone may be speaking just now. Only words that turn out to be a request take the place of this.
   const told = async text => { await silence(); if (flight) { await flight.reply.catch(() => null); await nap(60); } if (turn < settled || current !== search) return false; job.entry.said = cut(text); talk = { when: Date.now(), text: cut(`Reader: ${job.text} Kitabolo: ${text}`) }; job.entry.full = text; drawTalk(); return true; };
-  const reads = readNext || Boolean(wanted?.read);
   const shown = results(words, job.request, found, { items, spoken: job.voice, opens, named: Boolean(first), reads, sold, told }), search = current, after = snapshot();
+  readNext = reads && !wanted && items.length > 1 ? search : null;
+  record(job, { do: "find", text: request });
   finish(job.entry, t("talk_found", { x: search.found.length }), { full: $("main").textContent || t("found"), about: ["place"], undo: () => restore(before, { ...after, settings: before.settings }, false), name: t("undo"), again: { name: t("talk_again"), act: () => showResults(search) } });
   await shown;
   if (opens && turn >= settled && current === search && onScreen().length) return pick(1, job, reads);

@@ -7,7 +7,7 @@ import { all } from "./shelf.js";
 import { answer, settleDown } from "./stage.js";
 import { draw as drawTalk } from "./talk.js";
 import { enter, showsAs } from "./trail.js";
-import { clear, view } from "./view.js";
+import { changed, clear, view } from "./view.js";
 import { halt } from "./voice.js";
 
 const MOST_FOUND = 100, INTRODUCED = 5, OPENING_WAIT = 3000, TASTE = 120, UNDO_TIME = 7000;
@@ -77,6 +77,7 @@ function moreRow(search, from) {
 }
 // Adds further results below the ones already there, so that their numbers stay the same.
 export async function explore(spoken = document.body.dataset.ear === "on") {
+  changed();
   const search = current, last = $("cards").lastElementChild, had = search.found.length;
   if (search.ended) { last.scrollIntoView({ block: "nearest", behavior: "smooth" }); return answer(t("that_is_all"), spoken); }
   const line = progress(0);
@@ -90,11 +91,12 @@ export async function explore(spoken = document.body.dataset.ear === "on") {
       seen: { pages: search.found.map(item => item.id).filter(Number.isInteger), titles: search.found.map(item => item.name ?? item.title), urls: search.found.map(item => item.url).filter(Boolean) },
     });
   } catch (error) { if (last.isConnected) last.replaceWith(moreRow(search, had)); throw error; }
-  const fresh = itemsOf(more).filter(item => !search.found.some(one => sameItem(one, item)));
+  if (search.found.length !== had) return;
+  const items = itemsOf(more), fresh = more.said ? items : items.filter(item => !search.found.some(one => sameItem(one, item)));
   search.found.push(...fresh);
   search.ended = !fresh.length || search.found.length >= MOST_FOUND;
   remember();
-  if (search !== current || !last.isConnected) return;
+  if (search !== current || !onScreen().length) return;
   const list = $("cards"), was = list.scrollTop;
   rows(search, had);
   list.scrollTop = was;
@@ -102,9 +104,8 @@ export async function explore(spoken = document.body.dataset.ear === "on") {
   list.scrollTo({ top: first.offsetTop - list.offsetTop - list.clientHeight * .3, behavior: still.matches ? "instant" : "smooth" });
   setMood("ready");
   if (!fresh.length) return answer(t("that_is_all"), spoken);
-  // Only words that the server has said can be spoken, and it does not know which results the page left out.
-  const whole = fresh.length === itemsOf(more).length && more.said;
-  return answer(whole || t("more_found", { n: fresh.length, title: fresh[0].title }), spoken && Boolean(whole));
+  if (more.said) return answer(more.said, spoken);
+  return answer(t("more_found", { n: fresh.length, title: fresh[0].title }), false);
 }
 
 // Which of the reader's scanned books were searched only in part.
@@ -201,6 +202,8 @@ async function fetchBook(item, row) {
     if (!card) throw new Trouble("unread");
     Object.assign(item, itemsOf({ cards: [card] })[0], { away: null, add: null, why: card.why || t("brought") });
     remember();
+    const shown = rowFor(item);
+    if (shown) shown.replaceWith(rowOf(item, search.found.indexOf(item), search.found.length));
   } finally {
     busy();
     line.remove();

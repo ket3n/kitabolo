@@ -6,6 +6,7 @@ import { aloud, moment, stay } from "./mood.js";
 import { current, onScreen } from "./results.js";
 import { open as opened, shown } from "./text.js";
 import { backTo, way } from "./trail.js";
+import { changed } from "./view.js";
 
 // Each action by its name, with the steps it takes and where it can be used.
 const STEPS = {
@@ -299,6 +300,7 @@ export function show(which = "said", from = null) {
   if (!was) {
     opener = from;
     paused = aloud.on;
+    if (onScreen().length) changed();
     if (paused) hold();
     panel.hidden = false;
     behind().forEach(el => { el.inert = true; });

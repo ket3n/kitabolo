@@ -69,9 +69,24 @@ export async function chooseWay(mode) {
 }
 
 const flyTo = (id, from) => $(id) && fly($(id), from);
-let visit = 0;
+let visit = 0, pending = null;
+export function waitToOpen(reply) {
+  if (pending) pending.reply = reply;
+}
+async function stillHere(run) {
+  while (run === visit && pending?.reply) {
+    const reply = pending.reply;
+    pending.reply = null;
+    await reply.catch(() => {});
+  }
+  return run === visit;
+}
 // Whatever is still on its way must not open over a screen the reader has gone to since.
-onChange(() => { visit++; });
+onChange(() => {
+  visit++;
+  if (pending) for (const row of $("cards").children) row.classList.remove("passed");
+  pending = null;
+});
 export async function opening(item, mode, { from = null, place = null, quiet = false, original = false } = {}) {
   const run = ++visit;
   settleDown();
@@ -127,10 +142,12 @@ export async function openFound(item, row, options = {}) {
   halt();
   if (item.away === "link") return false;
   const run = ++visit;
+  pending = {};
   if (item.away === "bring") {
     try { await bring(item, row); }
     catch (error) {
-      if (run !== visit || !rowFor(item)) return false;
+      if (!await stillHere(run) || !rowFor(item)) return false;
+      pending = null;
       const again = () => { hush(); if (rowFor(item)) openFound(item, rowFor(item), options).catch(trouble); };
       options.failed?.(error);
       if (SPENT.includes(error.code)) trouble(error);
@@ -138,17 +155,20 @@ export async function openFound(item, row, options = {}) {
       return false;
     }
     // The rows may have been written again in another language.
+    if (!await stillHere(run)) return false;
     row = rowFor(item);
-    if (run !== visit || !row) return false;
+    if (!row) return false;
   }
   const from = row?.querySelector("b").getBoundingClientRect();
   if (row) passOthers(row);
   setMood("done");
   if (item.site && item.first === undefined || item.kind === "article" && !item.heads) await fetchArticle(item);
   await nap(still.matches ? 0 : 300);
-  if (run !== visit || row && !rowFor(item)) return false;
+  if (!await stillHere(run) || row && !rowFor(item)) return false;
+  pending = null;
   remember();
-  await begin(item.kind === "book" ? { ...item, chosen: true } : item, from, options);
+  if (await begin(item.kind === "book" ? { ...item, chosen: true } : item, from, options) === false) return false;
+  options.opened?.();
   return true;
 }
 export async function take(item, el, options = {}) {

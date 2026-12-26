@@ -8,9 +8,10 @@ import { halt } from "./voice.js";
 const leaves = [], changes = [];
 export const onLeave = act => leaves.push(act);
 export const onChange = act => changes.push(act);
+export const changed = () => changes.forEach(act => act());
 
 export function view(name) {
-  if (name !== "read") { halt(); closeNote(); closeMeaning(); left(); if (reading()) leaves.forEach(act => act()); changes.forEach(act => act()); }
+  if (name !== "read") { halt(); closeNote(); closeMeaning(); left(); if (reading()) leaves.forEach(act => act()); changed(); }
   $("options").hidden = true;
   $("aa").setAttribute("aria-expanded", false);
   grow(() => { document.body.dataset.view = name; });

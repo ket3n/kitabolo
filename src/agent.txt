@@ -4,7 +4,7 @@ Steps:
 page +N or page -N: move that many pages. page =N: go to that page, also when the book has no such page, because the app checks that. page =last: the last page, only if they speak of the last page or the end. Going back is page -N alone, counted from the open page; only words such as "5 before the end" need page =last and then page -N. page =P%: go to that part of the book, so the middle or halfway is page =50%, never +50
 chapter +N, chapter -N to move by chapters. chapter =N for the first, second, third or any numbered chapter
 speed, volume, letters: set with =N, or change with +N or -N. Speed is 0.7 to 1.3 and one small change is 0.1. Volume is 10 to 100, one change is 25, full is =100 and half is =50. Letters are -3 to 6 and one change is 1
-language CODE: change the language of the book and app, one of hi-IN mr-IN ta-IN bn-IN te-IN kn-IN gu-IN pa-IN en-IN
+language CODE: change the language of the book and app, one of hi-IN mr-IN ta-IN bn-IN te-IN kn-IN gu-IN pa-IN ml-IN or-IN en-IN
 original: show the book in the language it was written in
 lights on, lights off: the side lights. night on, night off: dark page, or the usual white page
 read: read aloud from here. again: repeat the last part aloud. stop: stop reading aloud

@@ -1,6 +1,7 @@
 import { $, button, dayOf, fly, held, isArticle, make, memory, own, reading, remember, state, still, t } from "./base.js";
 import { can } from "./book.js";
 import { aboutCredits } from "./credits.js";
+import { clock } from "./locale.js";
 import { aloud, moment, stay } from "./mood.js";
 import { current, onScreen } from "./results.js";
 import { open as opened, shown } from "./text.js";
@@ -263,7 +264,7 @@ function fillSaid() {
     if (doing.children.length) li.append(doing);
     const day = dayOf(entry.when), heads = entry.when - before > APART || day !== dayOf(before);
     before = entry.when;
-    return heads ? [make("li", `${day}, ${new Date(entry.when).toLocaleTimeString(memory.language, { hour: "numeric", minute: "2-digit" })}`, "when"), li] : [li];
+    return heads ? [make("li", `${day}, ${clock(entry.when)}`, "when"), li] : [li];
   }));
   box.replaceChildren(...tasted(), ol);
   box.scrollTop = low || !top ? box.scrollHeight : top;

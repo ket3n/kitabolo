@@ -1554,7 +1554,7 @@ mod tests {
     #[test]
     fn follows_only_languages_it_offers() {
         assert_eq!(offered("ta-IN"), Some("ta-IN"));
-        for other in ["ur-IN", "od-IN", "ml-IN", ""] {
+        for other in ["ur-IN", "as-IN", "od-IN", ""] {
             assert_eq!(offered(other), None);
         }
     }

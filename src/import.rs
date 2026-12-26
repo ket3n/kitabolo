@@ -840,9 +840,11 @@ pub fn language_of(text: &str) -> &'static str {
             0x980..=0x9FF => "bn-IN",
             0xA00..=0xA7F => "pa-IN",
             0xA80..=0xAFF => "gu-IN",
+            0xB00..=0xB7F => "or-IN",
             0xB80..=0xBFF => "ta-IN",
             0xC00..=0xC7F => "te-IN",
             0xC80..=0xCFF => "kn-IN",
+            0xD00..=0xD7F => "ml-IN",
             _ => "en-IN",
         };
         *counts.entry(code).or_default() += 1;
@@ -1075,6 +1077,12 @@ mod tests {
         ] {
             assert_eq!(language_of(hindi), "hi-IN", "{hindi}");
         }
+    }
+
+    #[test]
+    fn knows_books_in_malayalam_and_odia() {
+        assert_eq!(language_of("ഒരിടത്ത് ഒരു രാജാവ് ഉണ്ടായിരുന്നു."), "ml-IN");
+        assert_eq!(language_of("ଗୋଟିଏ ଗାଁରେ ଜଣେ ରାଜା ଥିଲେ।"), "or-IN");
     }
 
     #[test]

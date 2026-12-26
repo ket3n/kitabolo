@@ -2,6 +2,7 @@ import { $, SPENT, between, held, isArticle, make, memory, nap, own, plainly, re
 import * as paper from "./book.js";
 import { offer, redraw } from "./adding.js";
 import { doze, earState, ignored, mute, silence, toggle, understood } from "./ear.js";
+import { languageName } from "./locale.js";
 import { Light } from "./light.js";
 import { aloud, busy, confirm, hush, moment, moodNow, reason, setMood, tell, trouble } from "./mood.js";
 import { chooseWay, finished, goBack, goHome, listen, moveChapters, movePages, openFound, opening, original, pageHere, pause, placeNow, relay, reload, setMode, take, waiting } from "./reader.js";
@@ -222,7 +223,6 @@ async function undo(job) {
 }
 
 // What a step really did, in the reader's words, and the name of the way back.
-const nameOf = code => new Intl.DisplayNames(memory.language, { type: "language" }).of(code.slice(0, 2));
 const pagesSeen = () => $("number").textContent.split(" / ")[0];
 const pageOf = place => t("page_n", { page: numberOf(place.id) });
 const samePlace = (one, other) => one?.id === other?.id && one?.i === other?.i && one?.offset === other?.offset;
@@ -239,8 +239,8 @@ function outcome(step, before, after) {
     case "letters": return now.letters > was.letters ? [t("talk_bigger"), t("talk_smaller"), t("talk_as_before")] : [`${t("letters")} ${now.letters}`];
     case "night": return step.to ? [t("talk_dark"), t("talk_paper_back"), t("talk_paper_was")] : [t("talk_paper_was")];
     case "lights": return [`${t("lights")}: ${t(step.to ? "on" : "off")}`];
-    case "language": return [nameOf(step.to), back(nameOf(before.shown || was.language)), nameOf(before.shown || was.language)];
-    case "original": return [nameOf(open.item.language), back(nameOf(before.shown || was.language))];
+    case "language": return [languageName(step.to), back(languageName(before.shown || was.language)), languageName(before.shown || was.language)];
+    case "original": return [languageName(open.item.language), back(languageName(before.shown || was.language))];
     case "read": case "again": return [t("talk_reading")];
     case "stop": return [t("talk_paused")];
     case "myself": return [t("talk_own")];

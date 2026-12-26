@@ -33,7 +33,7 @@ The body is a WAV or WebM clip of at most 30 seconds, with its type in `content-
 {"text": "पाँच पन्ने पीछे जाओ", "language": "hi-IN", "hint": "hi-IN", "call": null, "ms": 160}
 ```
 
-- `language` is null when it is not one of the nine. Then keep the usual one.
+- `language` is null when it is not one of the eleven. Then keep the usual one.
 - `call` is `"sleep"` or `"wake"` when the reader only called the app. Do that at once and skip `/api/ask`.
 - With `asleep=true`, `text` is empty unless the app was called by its name.
 

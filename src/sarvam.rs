@@ -739,7 +739,7 @@ impl Sarvam {
 
     pub async fn speak(&self, text: &str, language: &str, speaker: &str) -> Result<Vec<u8>> {
         let body = json!({
-            "text": text, "target_language_code": language,
+            "text": text, "target_language_code": to_sarvam(language),
             "model": "bulbul:v4-flash", "speaker": speaker,
         });
         let url = format!("{BASE}/text-to-speech");
@@ -793,7 +793,7 @@ impl Sarvam {
                         .part("file", part)
                         .text("model", "saaras:v4")
                         .text("mode", "transcribe")
-                        .text("language_code", language.to_owned());
+                        .text("language_code", to_sarvam(language).to_owned());
                     if let Some(terms) = terms {
                         form = form.text("keyterms", terms.to_owned());
                     }
@@ -807,18 +807,38 @@ impl Sarvam {
                 .unwrap_or_default()
                 .trim()
                 .to_owned(),
-            language: reply["language_code"]
-                .as_str()
-                .unwrap_or_default()
-                .to_owned(),
+            language: from_sarvam(reply["language_code"].as_str().unwrap_or_default()).to_owned(),
             sure: reply["language_probability"].as_f64().unwrap_or(0.0),
         })
     }
 }
 
+const ODIA: (&str, &str) = ("or-IN", "od-IN");
+
+/// Sarvam's speech calls name Odia "od-IN". Browsers and Wikipedia know only the standard "or".
+fn to_sarvam(code: &str) -> &str {
+    if code == ODIA.0 { ODIA.1 } else { code }
+}
+
+fn from_sarvam(code: &str) -> &str {
+    if code == ODIA.1 { ODIA.0 } else { code }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_odia_as_each_side_expects() {
+        assert_eq!(
+            (to_sarvam("or-IN"), from_sarvam("od-IN")),
+            ("od-IN", "or-IN")
+        );
+        assert_eq!(
+            (to_sarvam("ml-IN"), from_sarvam("ml-IN")),
+            ("ml-IN", "ml-IN")
+        );
+    }
 
     #[test]
     fn keeps_room_for_talking_when_requests_run_short() {

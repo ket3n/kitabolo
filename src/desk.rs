@@ -33,6 +33,8 @@ pub const LANGUAGES: &[(&str, &str, &str)] = &[
     ("kn-IN", "Kannada", "suchitra_kn_narration"),
     ("gu-IN", "Gujarati", "pooja_gu_conversational"),
     ("pa-IN", "Punjabi", "harpreet_pa_narration"),
+    ("ml-IN", "Malayalam", "anagha_ml_companion"),
+    ("or-IN", "Odia", "barsha_or_stories"),
     ("en-IN", "English", "chandrika_en_stories"),
 ];
 

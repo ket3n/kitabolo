@@ -168,7 +168,7 @@ const UNDO: (&str, &str) = (
     "undo",
     "says the app did the wrong thing or should take back its last action, in any language",
 );
-const NAMES: [&str; 9] = [
+const NAMES: [&str; 11] = [
     "kitabolo",
     "kitaabolo",
     "किताबोलो",
@@ -178,6 +178,8 @@ const NAMES: [&str; 9] = [
     "ಕಿತಾಬೋಲೋ",
     "કિતાબોલો",
     "ਕਿਤਾਬੋਲੋ",
+    "കിതാബോലോ",
+    "କିତାବୋଲୋ",
 ];
 const NAME: &str = "ktbl";
 const BOOK: &str = "ktb";

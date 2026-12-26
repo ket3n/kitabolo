@@ -1,3 +1,4 @@
+import { languageName } from "./locale.js";
 import { button, call, get, make, memory, nap, paidNow, reading, send, t } from "./base.js";
 
 // After this time the original is shown until the translation arrives.
@@ -86,7 +87,7 @@ export function stayed(id) {
 export const left = () => clearTimeout(staying);
 
 // How a page that is on its way is announced.
-export const onItsWay = () => shown() === open.item.language ? "" : t("translating", { language: new Intl.DisplayNames(memory.language, { type: "language" }).of(shown().slice(0, 2)) });
+export const onItsWay = () => shown() === open.item.language ? "" : t("translating", { language: languageName(shown()) });
 
 // What stands in place of a page without words. `retry` is called when the reader asks to try again.
 export function wordless(block, retry) {

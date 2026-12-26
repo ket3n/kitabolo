@@ -4,6 +4,7 @@ import { cancel, changeLanguage, changeLetters, changePaper, changeSpeed, explai
 import { beginCredits, drawCredits } from "./credits.js";
 import { onReady } from "./adding.js";
 import { earState, hears, listenIfAllowed, mute, toggle } from "./ear.js";
+import { languageName } from "./locale.js";
 import { aloud, hush, label, stay, tell, trouble } from "./mood.js";
 import { dressReader, goBack, goHome, listen, onRowBack, onWord, openFound, original, pause, setMode, take, wordsHere } from "./reader.js";
 import { backToRow, drawSearches, forget, onOpen, showHistory } from "./results.js";
@@ -119,7 +120,7 @@ addEventListener("keydown", e => {
 async function begin() {
   const [info] = await Promise.all([get("/api/info"), refresh().catch(() => {})]);
   state.languages = info.languages;
-  $("language").replaceChildren(...info.languages.map(([code, name]) => Object.assign(make("option", new Intl.DisplayNames(code, { type: "language" }).of(code.slice(0, 2)) || name), { value: code })));
+  $("language").replaceChildren(...info.languages.map(([code, name]) => Object.assign(make("option", languageName(code, code) || name), { value: code })));
   const local = info.languages.find(([code]) => code.slice(0, 2) === navigator.language.slice(0, 2));
   look();
   await dress(memory.language || local?.[0] || "en-IN");

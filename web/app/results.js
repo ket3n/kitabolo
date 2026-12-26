@@ -1,6 +1,7 @@
 import { $, Trouble, button, fly, forgetOld, get, make, memory, minutes, progress, remember, send, still, t } from "./base.js";
 import { offer } from "./adding.js";
 import { small } from "./covers.js";
+import { clock } from "./locale.js";
 import { busy, hush, moment, setMood, tell, trouble } from "./mood.js";
 import { all } from "./shelf.js";
 import { answer, settleDown } from "./stage.js";
@@ -214,7 +215,7 @@ function drawHistory() {
     ol.append(...list.map(search => {
       const li = make("li"), words = make("b", search.words), open = button("", () => showResults(search, words.getBoundingClientRect()), "open"), remove = button(t("remove"), () => forget([search], t("search_removed")), "remove");
       words.lang = search.code;
-      open.append(words, make("small", t("n_found", { n: search.found.length })), make("time", new Date(search.when).toLocaleTimeString(memory.language, { hour: "numeric", minute: "2-digit" })));
+      open.append(words, make("small", t("n_found", { n: search.found.length })), make("time", clock(search.when)));
       remove.setAttribute("aria-label", t("remove_this", { title: search.words }));
       li.append(open, remove);
       return li;

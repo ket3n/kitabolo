@@ -1,3 +1,5 @@
+import { longDay, unit } from "./locale.js";
+
 export const $ = id => document.getElementById(id);
 export const make = (tag, text = "", className = "") => Object.assign(document.createElement(tag), { textContent: text, className });
 export const button = (text, act, className = "") => Object.assign(make("button", text, className), { type: "button", onclick: act });
@@ -48,7 +50,6 @@ export const own = () => body.dataset.mode === "own";
 export const held = () => own() && !isArticle();
 
 export const t = (name, values = {}) => (state.labels[name] ?? "").replace(/\{(\w+)\}/g, (_, key) => values[key] ?? "");
-const unit = (n, name) => new Intl.NumberFormat(memory.language || "en-IN", { style: "unit", unit: name, unitDisplay: "long" }).format(n);
 export const minutes = n => unit(Math.max(1, Math.round(n)), "minute");
 
 export class Trouble extends Error {
@@ -83,7 +84,7 @@ export function fly(el, from, time = 620) {
 const DAY = 86_400_000;
 export function dayOf(when) {
   const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(when).setHours(0, 0, 0, 0)) / DAY);
-  return days < 2 ? new Intl.RelativeTimeFormat(memory.language, { numeric: "auto" }).format(-days, "day") : new Date(when).toLocaleDateString(memory.language, { day: "numeric", month: "long" });
+  return [t("today"), t("yesterday")][days] ?? longDay(when);
 }
 export function grow(change) {
   const dock = $("dock"), before = dock.offsetWidth;

@@ -2,7 +2,7 @@
 
 **Your personal librarian. Talk to it, and it finds your next book, keeps your shelf and reads to you in your own language.**
 
-Kitabolo is for people who want to read more in their own Indian language. Say hello, tell it what you feel like reading, or say that you do not know, and it helps you choose, as a librarian would. It finds books by title, writer or subject, or by a scene you half remember, such as "a cat that disappears until only its smile is left". It brings free books in while you wait, keeps them on your shelf with your own books, remembers where you stopped, and reads aloud in one of nine languages while you control everything by voice.
+Kitabolo is for people who want to read more in their own Indian language. Say hello, tell it what you feel like reading, or say that you do not know, and it helps you choose, as a librarian would. It finds books by title, writer or subject, or by a scene you half remember, such as "a cat that disappears until only its smile is left". It brings free books in while you wait, keeps them on your shelf with your own books, remembers where you stopped, and reads aloud in one of eleven languages while you control everything by voice.
 
 Built for the Sarvam Year-End Hackathon, in the Read More Books track.
 
@@ -37,9 +37,9 @@ To find scenes better from the first request, also run `cargo run --release -- p
 - Change what you asked for without starting again: "something shorter", "not so sad", "by an Indian writer".
 - Tell it once what you like and what you never want to read. It keeps a short note of that, uses it when it chooses books, and shows it in "Conversation", where you can take things off. The note and the books it found for you earlier are kept only in your browser, so "open that fisherman book I found last week" works too.
 - When no book fits, it looks for articles and for Indian originals on Wikisource, such as Premchand's "ईदगाह".
-- Read it in one of nine languages. Articles are often fetched in English, where there is more to read, and translated. Works first written in an Indian language are offered in the original when it is found.
+- Read it in Hindi, Marathi, Tamil, Bengali, Telugu, Kannada, Gujarati, Punjabi, Malayalam, Odia or English. Articles are often fetched in English, where there is more to read, and translated. Works first written in an Indian language are offered in the original when it is found.
 - Change the language you speak at any time. Kitabolo notices and answers in it, without being told. An open book stays in its language until you ask to change it.
-- Send it to sleep with "Kitabolo, stop" or "Kitabolo, bandh ho jao", and wake it with "Kitabolo, suno", in any of the nine languages. The word "Listening" at the bottom does the same when you tap it. The usual calls are matched by their sound, without a language model.
+- Send it to sleep with "Kitabolo, stop" or "Kitabolo, bandh ho jao", and wake it with "Kitabolo, suno", in any of the eleven languages. The word "Listening" at the bottom does the same when you tap it. The usual calls are matched by their sound, without a language model.
 - Choose how to read. "Read myself" is a book in your hands, with pages that turn, a bookmark and underlines. "Read to me" reads aloud and follows the voice with a line under the words. An article is one long page with its parts listed beside it and the minutes that are left.
 - Tap a word for its meaning, or ask about the page.
 - See what you can say on every screen, just above the controls. "Help" opens the full list of examples, and tapping one does the same as saying it.

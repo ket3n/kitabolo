@@ -65,6 +65,7 @@ Only `text` and `language` are required, but the more of `screen` is filled in, 
 | `last` | what the app did last, if it can still be undone |
 | `talk` | the last thing the app said back and the words it answered, as `Reader: … Kitabolo: …`, for about 45 seconds, or null |
 | `search` | the words of the search whose results are on the screen, so that "something shorter" changes it, or null |
+| `search_kind` | the `intent.kind` of that search, so that a change to a search for articles still finds articles |
 | `back` | the name of the screen that going back leads to, or null |
 | `now.held` | true while the book is shown as pages to read by oneself |
 | `recent` | up to 6 lines, `Reader: words. Steps: wrote.`, using `wrote` from earlier replies |

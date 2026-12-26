@@ -188,16 +188,23 @@ const FAINTLY_MEANT: f32 = 0.15;
 const ASKS_FOR_ARTICLE: f32 = 1.2;
 const SURELY_ONE: f32 = 0.9;
 const SURELY_TASTE: f32 = 0.6;
-const SURELY_CHANGES: f32 = 0.6;
-const PERHAPS_CHANGES: f32 = 0.3;
+/// How surely the words must change the last search, for each thing they were heard as. In tests whole
+/// new wishes scored up to 0.23 and most changes 0.43 or more. Words that are vague by themselves, such as
+/// "something shorter", scored 0.24 or more, and "I want something to read" 0.16.
+const WHOLE_WISH: f32 = 0.35;
+const VAGUE_WISH: f32 = 0.2;
+const REFUSAL: f32 = 0.15;
+const MORE_LIKE_IT: f32 = 0.5;
 const UNKNOWN: f64 = 0.5;
 const MEANT: &str = "Could these words be meant for the reading app? Answer no when they are said to a person in the room, such as a child or a family member, or are about the home, food, sleep, a television, a fan, a light, a door or a phone. Answer yes for a command about the book, the page, the reading voice or the app, even a very short one, for a question about the story, for a question about nature, science, history or the world that an article answers, when they ask for a story, a scene or a book to be found, opened or shown, and when they name the app's own side lights, its microphone or its first screen.";
 const STORY: &str = "Do the words describe an event, a character or an image from a story, a fable, a novel or a poem that the reader half remembers? Answer yes when a person, an animal or a thing does something or something happens to them, even in a few words. Answer no when they name a topic, a real person or a place to learn about, ask for facts, advice or news, or only give a title, a writer or a type of book.";
 const ARTICLE: &str = "Does the reader ask for an article, an essay, Wikipedia, a website, news, today's facts or practical instructions, or ask a question about the real world that a few facts answer? Answer no when they only name a subject, a person or a place they want to read about, because a book can cover it, and when they want a book, a story or a poem.";
 const VAGUE: &str = "Would a librarian have to ask what kind of thing the reader wants before looking for it? Answer yes when they only want something, anything, a book or a story, even a good, new or interesting one. Answer no when anything they said, first or last, even a single word, names or hints at a title, a writer, a subject, a kind of story, a person it is for, a feeling, a purpose or an event.";
 const CHOOSE: &str = "Do the reader's last words leave the choice to the librarian, such as: you choose, anything is fine, surprise me, I do not know?";
+/// Stands between a wish and what the reader changed about it.
+pub const CHANGES: &str = "\nThe reader then changed that wish. Each change counts more than the wish, the newest first: ";
 const TASTE: &str = "Does the reader say something lasting about themselves as a reader: what they always, usually or never like to read, a favourite kind of book or writer, or who they read with? Answer no for a wish for one book or story now, for a feeling, and for a command.";
-const CHANGES: &str = "Do these words only change or narrow that same wish, and make no full wish by themselves, such as shorter, funnier, easier, for children, by an Indian writer, not so sad, or an older one? Answer no when they choose a result, ask for more of the same, refuse everything, give a command, or name a new subject, title, story or event.";
+const ONLY_CHANGES: &str = "Do these words only change or narrow that same wish, and make no full wish by themselves, such as shorter, funnier, easier, for children, by an Indian writer, not so sad, older, or only about one place, time or part of it? Answer no when they choose a result, ask for more of the same, refuse everything, give a command, or name a new subject, title, story or event.";
 const MISTAKE: &str = "Does the reader say that the app did the wrong thing, or ask to undo or take back what it just did?";
 
 #[derive(Default, Clone, Deserialize)]
@@ -217,6 +224,8 @@ pub struct Screen {
     pub back: Option<String>,
     /// The words that brought the found pages on the screen.
     pub search: Option<String>,
+    /// What those words were understood as, such as `material` for articles.
+    pub search_kind: Option<String>,
     pub now: Now,
 }
 
@@ -299,8 +308,10 @@ impl Intent {
     /// itself is more likely a change than a whole wish.
     pub fn changes_search(&self) -> bool {
         let needed = match self.kind.as_str() {
-            "unsure" | "other" | "chat" | "none" => PERHAPS_CHANGES,
-            "book" | "scene" | "material" | "mood" | "more" => SURELY_CHANGES,
+            "other" => REFUSAL,
+            "unsure" | "chat" | "none" => VAGUE_WISH,
+            "book" | "scene" | "material" | "mood" => WHOLE_WISH,
+            "more" => MORE_LIKE_IT,
             _ => return false,
         };
         self.changes >= needed
@@ -492,8 +503,10 @@ fn questions(screen: &Screen) -> Value {
         json!({"type": "choice", "instructions": "If this is small talk with the app, what kind is it?", "criteria": talk}),
     );
     if let Some(search) = &screen.search {
-        let about =
-            format!("The reader searched for: {search} The results are on the screen. {CHANGES}");
+        let search = search.replace(CHANGES, ", but ");
+        let about = format!(
+            "The reader searched for: {search} The results are on the screen. {ONLY_CHANGES}"
+        );
         out.insert(
             "changes".to_owned(),
             json!({"type": "noul", "instructions": about}),

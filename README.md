@@ -61,7 +61,7 @@ Each request also carries what is needed to understand it:
 
 - the open book, page and settings, and any pages just found
 - up to four requests from the last ten minutes, so that "a little more" makes sense
-- the titles and authors of the last eight books and articles on your shelf, and of up to four older ones, or ones it found before, that your words may be about
+- the titles and authors of the last eight books and articles on your shelf, and of up to four older ones, or ones it found before, that your words may be about, with the words you searched with when it found them
 - the short note about your taste, if there is one, and the words of the search whose results are on the screen
 - the titles and authors of books you added yourself
 

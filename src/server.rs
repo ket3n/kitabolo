@@ -7,7 +7,7 @@ use crate::{
     feedback::{allowed, feedback},
     finder::{Plan, books_asked, books_for, english, recall},
     import::{self, Opened},
-    intent::{Act, Intent, Screen, call, names, understand, wakes},
+    intent::{Act, CHANGES, Intent, Screen, call, names, understand, wakes},
     limits::{Kind, Limits, Stop, Visitor, neighbourhood},
     sarvam::{Busy, Gone, Heard, Need, Unsure},
     shelf::{No, Shelf},
@@ -50,6 +50,8 @@ const MOST_QUESTIONS: usize = 2;
 const BARE_NO: usize = 2;
 const FAIRLY_SURE: f32 = 0.35;
 const LONGEST_SAID: usize = 600;
+const LONGEST_CHANGES: usize = 220;
+const LONGEST_WISH: usize = 280;
 /// Letters of a page that go with a question about it. Usual pages have about 3,000.
 const LONGEST_PAGE: usize = 12_000;
 const MOST_AHEAD: u32 = 2;
@@ -472,6 +474,7 @@ impl Ask {
             recent,
             back,
             search,
+            search_kind,
             now,
             ..
         } = &self.screen;
@@ -498,6 +501,7 @@ impl Ask {
                 .chain(recent)
                 .chain(back)
                 .chain(search)
+                .chain(search_kind)
                 .chain([&now.title])
                 .chain(&self.agreed),
         )
@@ -512,6 +516,21 @@ fn bare(said: &str) -> bool {
         .filter(|w| !w.is_empty())
         .collect();
     words.len() <= BARE_NO
+}
+
+/// A wish with one more change. The newest change comes first, and when there is no room for all of them
+/// the oldest are left out, so that the text never outgrows what the page may send back.
+fn changed_wish(search: &str, said: &str) -> String {
+    let cut = |text: &str, most: usize| text.trim().chars().take(most).collect::<String>();
+    let (wish, earlier) = search.split_once(CHANGES).unwrap_or((search, ""));
+    let mut changes = cut(&said.replace(['\n', ';'], " "), LONGEST_CHANGES);
+    for change in earlier.split("; ").filter(|c| !c.is_empty()) {
+        if changes.chars().count() + change.chars().count() + 2 > LONGEST_CHANGES {
+            break;
+        }
+        changes = format!("{changes}; {change}");
+    }
+    format!("{}{CHANGES}{changes}", cut(wish, LONGEST_WISH))
 }
 
 /// What the reader said before and what was answered, oldest first, without the last words.
@@ -602,12 +621,11 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
     let understood = ms(clock);
     let changed = screen.search.is_some() && intent.changes_search();
     if let Some(search) = screen.search.as_deref().filter(|_| changed) {
-        request = format!(
-            "{search}\nThe reader now changes that wish, and the change counts more than the wish: {said}"
-        );
+        request = changed_wish(search, said);
         early = None;
         if intent.kind != "scene" {
-            intent.kind = "book".to_owned();
+            let articles = screen.search_kind.as_deref() == Some("material");
+            intent.kind = if articles { "material" } else { "book" }.to_owned();
         }
         (intent.sure, intent.meant) = (1.0, 1.0);
     }
@@ -643,7 +661,7 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
         let own_way = !intent.controls() && act == Act::Do;
         if !own_way {
             plan = Some(made.await?);
-        } else if !agreed {
+        } else if !agreed && !changed {
             plan = made
                 .await
                 .ok()
@@ -762,6 +780,7 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
         let pieces = look().await?;
         return Ok(Json(json!({
             "act": act, "intent": intent, "cards": [], "pieces": pieces, "missing": [], "exact": true, "read": aloud,
+            "asked": changed.then_some(&request),
             "ms": {"understand": understood, "find": ms(looking)},
         })));
     }
@@ -1425,6 +1444,20 @@ async fn serve(dir: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_wish_changed_many_times_stays_short_and_keeps_the_newest() {
+        let mut wish = "a love story ".repeat(60);
+        for n in 1..=40 {
+            wish = changed_wish(&wish, &format!("something shorter, {n}"));
+            assert!(wish.chars().count() <= LONGEST_SAID);
+        }
+        let (first, changes) = wish.split_once(CHANGES).unwrap();
+        assert!(first.starts_with("a love story"));
+        assert!(changes.starts_with("something shorter, 40; something shorter, 39"));
+        assert!(!changes.contains("shorter, 1;"));
+        assert!(changed_wish("x", &"long ".repeat(200)).chars().count() <= LONGEST_SAID);
+    }
 
     #[test]
     fn answers_only_to_its_own_names() {

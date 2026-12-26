@@ -43,6 +43,7 @@ function screen(said) {
     talk: talk && Date.now() - talk.when < TALK_TIME ? talk.text : null,
     back: backTo() || null,
     search: onScreen().length ? cut(current.request) : null,
+    search_kind: onScreen().length ? current.kind : null,
     now: {
       title: item ? cut(item.title) : "", page: inside ? item.at : 0, of: inside ? item.of : 0, language: inside ? shown() : memory.language,
       speed: memory.speed, volume: Math.round(memory.volume * 100), letters: memory.letters, lights: memory.lights, night: memory.paper === "night", held: Boolean(inside) && own(),

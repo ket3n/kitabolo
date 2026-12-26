@@ -14,7 +14,7 @@ const STEPS = {
   ask: [{ do: "define" }, "read"], hindi: [{ do: "language", to: "hi-IN" }, "read"], original: [{ do: "original" }, "read"],
   mine: [{ do: "myself" }, "read"], bigger: [{ do: "letters", by: 1 }, "read"], dark: [{ do: "night", to: true }, "read"],
   shelf: [{ do: "library" }], mark: [{ do: "bookmark" }, "book"], add: [{ do: "add" }], remove: [{ do: "remove", text: null }, "read"],
-  goback: [{ do: "goback" }], undo: [{ do: "undo" }], help: [{ do: "help" }], sleep: [{ do: "sleep" }], wake: [],
+  goback: [{ do: "goback" }], undo: [{ do: "undo" }], sleep: [{ do: "sleep" }], wake: [],
 };
 const ANYWHERE = ["goback", "shelf", "undo", "sleep"];
 const GROUPS = {

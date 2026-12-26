@@ -11,7 +11,7 @@ The server does the hearing, thinking, finding, translating and speaking. A page
 export default { server: { proxy: { "/api": { target: "http://localhost:4100", changeOrigin: false } } } };
 ```
 
-Kitabolo answers only to `localhost` and `127.0.0.1`. To run it under another name, list that name in `KITABOLO_HOSTS`, separated by commas. The browser may load scripts, styles, fonts, sounds and pictures only from Kitabolo itself, and it ignores inline scripts, `<style>` blocks and `style` attributes in the HTML, so keep them in files.
+Kitabolo answers only to `localhost` and `127.0.0.1`. To run it under another name, list that name in `KITABOLO_HOSTS`, separated by commas, and set `KITABOLO_DAILY_RUPEES`. The browser may load scripts, styles, fonts, sounds and pictures only from Kitabolo itself, and it ignores inline scripts, `<style>` blocks and `style` attributes in the HTML, so keep them in files.
 
 Send the header `x-reader` with every request: 16 to 64 letters and digits, made once in the browser and kept. It is the reader's key to their own books, so keep it private.
 
@@ -151,7 +151,7 @@ When the reader looks for a scene, the reply of `/api/ask` has `unread`: the sca
 
 ### `POST /api/speak`
 
-Send `text`, `language` and, for words from a page, `page`. The reply has `audio`, a data address to play, and `words`, the second at which each word starts, for lighting them up. It speaks only text that came from a page, an answer or the labels, at most 600 letters at a time.
+Send `text`, `language` and, for words from a page, `page`. The reply has `audio`, a data address to play, and `words`, the second at which each word starts, for lighting them up. It speaks only text that came from a page, an answer this reader got or the labels, at most 600 letters at a time.
 
 ## When something fails
 
@@ -159,7 +159,7 @@ Failed requests have `error` in English and a `code`. The labels have a sentence
 
 | `code` | Meaning |
 | --- | --- |
-| `slow` | too many requests in a minute |
+| `slow` | too many requests in a minute from this reader or this network address |
 | `used`, `quiet` | today's credit is used up, or only the part for listening |
 | `busy` | Sarvam is busy, or there is no room |
 | `full`, `long` | the reader's library is full, or the book is too long |

@@ -22,6 +22,8 @@ const PARTS: usize = 3;
 const AT_ONCE: usize = 32;
 /// Longer collections would take minutes and most of Sarvam's calls for each minute.
 const MOST_PAGES: usize = 1000;
+/// Books beyond this are found by their words only.
+const MOST_BYTES: u64 = 1 << 30;
 const BREATH: Duration = Duration::from_secs(20);
 
 /// One third of a page as numbers that stand for its meaning, kept small.
@@ -177,6 +179,9 @@ impl Meaning {
 
     async fn make(&self, sarvam: &Sarvam, shelf: &Shelf, book: &Range<u32>) -> Result<()> {
         let _turn = self.turn.acquire().await?;
+        if self.size() >= MOST_BYTES {
+            return Ok(());
+        }
         let first = book.start;
         let path = Self::file(&self.folder, shelf, first).context("The book is gone")?;
         let texts: Vec<(u32, String)> = book
@@ -214,6 +219,11 @@ impl Meaning {
             self.ready.lock().unwrap().insert(first, Arc::new(map));
             Ok(())
         })
+    }
+
+    fn size(&self) -> u64 {
+        let ready = self.ready.lock().unwrap();
+        ready.values().map(|map| map.len() as u64).sum()
     }
 
     pub fn forget(&self, first: u32) -> Result<()> {

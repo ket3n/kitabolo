@@ -2,6 +2,7 @@ use crate::{
     desk::{LANGUAGES, minutes},
     import::html_text,
     sarvam::Sarvam,
+    store::bounded,
 };
 use anyhow::{Context, Result, ensure};
 use futures::future::join_all;
@@ -42,6 +43,7 @@ const FEWEST_WORDS: u64 = 120;
 const TO_READ: u64 = 65;
 const FEWEST_LETTERS: usize = 400;
 const MOST_SHOWN: usize = 5;
+pub const LARGEST_REPLY: usize = 16 << 20;
 const MOST_REMEMBERED: usize = 200;
 const STILL_FRESH: Duration = Duration::from_secs(600);
 
@@ -169,7 +171,7 @@ impl Sources {
         let sent = sent
             .error_for_status()
             .map_err(reqwest::Error::without_url)?;
-        let reply: Value = sent.json().await.map_err(reqwest::Error::without_url)?;
+        let reply: Value = serde_json::from_slice(&bounded(sent, LARGEST_REPLY).await?)?;
         // The open sites also report trouble inside a reply that looks successful.
         let trouble = reply["error"]["code"].as_str();
         ensure!(trouble.is_none(), "{}", trouble.unwrap_or_default());
@@ -258,7 +260,7 @@ impl Sources {
             match self.exa(key, words).await {
                 Ok(found) if !found.is_empty() => return Ok(found),
                 Ok(_) => {}
-                Err(error) => eprintln!("Exa gave nothing: {}", error.without_url()),
+                Err(error) => eprintln!("Exa gave nothing: {error:#}"),
             }
         }
         let query = [
@@ -273,21 +275,21 @@ impl Sources {
         }))
     }
 
-    async fn exa(&self, key: &str, words: &str) -> reqwest::Result<Vec<Piece>> {
+    async fn exa(&self, key: &str, words: &str) -> Result<Vec<Piece>> {
         let ask = json!({
             "query": words, "type": "lite", "numResults": 8, "contents": {"highlights": true},
         });
-        let reply: Value = self
+        let sent = self
             .keyed
             .post(EXA)
             .header("x-api-key", key)
             .json(&ask)
             .timeout(WAIT)
             .send()
-            .await?
-            .error_for_status()?
-            .json()
-            .await?;
+            .await
+            .and_then(reqwest::Response::error_for_status)
+            .map_err(reqwest::Error::without_url)?;
+        let reply: Value = serde_json::from_slice(&bounded(sent, LARGEST_REPLY).await?)?;
         Ok(websites(&reply["results"], |r| {
             r["highlights"][0].as_str().unwrap_or_default().to_owned()
         }))

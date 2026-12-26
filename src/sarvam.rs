@@ -1,6 +1,8 @@
 use crate::{
     import::html_text,
-    limits::{Hold, Limits},
+    limits::{Hold, Limits, Visitor},
+    sources::LARGEST_REPLY,
+    store::bounded,
     told::Refused,
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -48,7 +50,7 @@ pub struct Busy;
 
 impl std::fmt::Display for Busy {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        f.write_str("Many people are reading right now. Try again in a minute.")
+        f.write_str("I could not finish that just now. Try again in a moment.")
     }
 }
 
@@ -81,7 +83,7 @@ impl std::error::Error for Gone {}
 #[derive(Clone)]
 pub struct Sarvam {
     line: Arc<Line>,
-    payer: Option<(Arc<Limits>, String)>,
+    payer: Option<(Arc<Limits>, Visitor)>,
 }
 
 struct Line {
@@ -99,18 +101,15 @@ struct Line {
 /// How many calls of one kind may run at once.
 struct Room {
     name: &'static str,
-    /// The most rupees one call is expected to cost.
-    dearest: f64,
     /// Whether every call that arrives costs money, so it is paid before and never repeated blindly.
     once: bool,
     slots: Semaphore,
 }
 
 impl Room {
-    fn new(name: &'static str, most: usize, dearest: f64) -> Self {
+    fn new(name: &'static str, most: usize) -> Self {
         Self {
             name,
-            dearest,
             once: false,
             slots: Semaphore::new(most),
         }
@@ -155,6 +154,11 @@ fn words_seen(seen: &Value) -> String {
     out.join("\n\n")
 }
 
+/// More tokens than a request can hold, because hardly any token is shorter than two bytes.
+fn most_tokens(body: &Value) -> f64 {
+    body.to_string().len() as f64 / 2.0
+}
+
 fn seconds_of(audio: &[u8]) -> f64 {
     let number = |at: usize| Some(u32::from_le_bytes(audio.get(at..at + 4)?.try_into().ok()?));
     // The rate and the size of a sample decide the length. The bytes for each second are only a note.
@@ -179,16 +183,16 @@ impl Sarvam {
             key: std::env::var("SARVAM_API_KEY")
                 .ok()
                 .filter(|k| !k.trim().is_empty()),
-            chat: Room::new("chat", 10, 0.1),
-            decide: Room::new("decide", 10, 0.02),
-            embed: Room::new("embed", 4, 0.05),
+            chat: Room::new("chat", 10),
+            decide: Room::new("decide", 10),
+            embed: Room::new("embed", 4),
             hand_in: Room {
                 once: true,
-                ..Room::new("hand in pages", 4, 0.0)
+                ..Room::new("hand in pages", 4)
             },
-            see: Room::new("see", 8, 0.0),
-            listen: Room::new("listen", 10, LONGEST_CLIP * price::LISTEN),
-            speak: Room::new("speak", 10, 1.2),
+            see: Room::new("see", 8),
+            listen: Room::new("listen", 10),
+            speak: Room::new("speak", 10),
         };
         Ok(Self {
             line: Arc::new(line),
@@ -196,23 +200,24 @@ impl Sarvam {
         })
     }
 
-    pub fn paid_by(&self, limits: &Arc<Limits>, reader: &str) -> Self {
+    pub fn paid_by(&self, limits: &Arc<Limits>, visitor: &Visitor) -> Self {
         Self {
             line: self.line.clone(),
-            payer: Some((limits.clone(), reader.to_owned())),
+            payer: Some((limits.clone(), visitor.clone())),
         }
     }
 
     fn set_aside(&self, rupees: f64, listening: bool) -> Result<Option<Hold>> {
         let payer = self.payer.as_ref();
         payer
-            .map(|(limits, reader)| limits.hold(reader, listening, rupees))
+            .map(|(limits, visitor)| limits.hold(visitor, listening, rupees))
             .transpose()
     }
 
     async fn send(
         &self,
         room: &Room,
+        most: f64,
         cost: impl Fn(&Value) -> f64,
         make: impl Fn() -> RequestBuilder,
     ) -> Result<Value> {
@@ -222,8 +227,8 @@ impl Sarvam {
             .key
             .as_deref()
             .context("SARVAM_API_KEY is not set, so nothing that needs a model works")?;
-        let _hold = if room.dearest > 0.0 {
-            self.set_aside(room.dearest, listening)?
+        let mut hold = if most > 0.0 {
+            self.set_aside(most, listening)?
         } else {
             None
         };
@@ -231,25 +236,40 @@ impl Sarvam {
         let mut stalled = false;
         for attempt in 0..5 {
             let slot = room.slots.acquire().await?;
-            let sent = make().header("api-subscription-key", key).send().await;
-            let reply = match sent {
+            let request = make().header("api-subscription-key", key);
+            let sent = |hold: &mut Option<Hold>, yes| {
+                if let Some(hold) = hold {
+                    hold.sent = yes;
+                }
+            };
+            sent(&mut hold, true);
+            let reply = request.send().await;
+            if reply.as_ref().is_ok_and(|r| !r.status().is_success()) || reply.is_err() {
+                sent(&mut hold, false);
+            }
+            let reply = match reply {
                 Err(error) if room.once && !error.is_connect() => {
                     self.failed(room, started);
                     return Err(anyhow::Error::new(error.without_url()).context(Unsure));
                 }
                 Err(error) if !stalled => {
                     stalled = true;
-                    self.maybe_paid(room, &error, listening);
+                    self.maybe_paid(most, &error, listening);
                     let took = started.elapsed().as_millis();
                     eprintln!(
                         "Sarvam gave no answer in {took} ms, trying again: {}",
                         error.without_url()
                     );
+                    // The first try is counted by now, so the second one has to fit as well.
+                    drop(hold.take());
+                    if most > 0.0 {
+                        hold = self.set_aside(most, listening)?;
+                    }
                     continue;
                 }
                 sent => sent
                     .inspect_err(|error| {
-                        self.maybe_paid(room, error, listening);
+                        self.maybe_paid(most, error, listening);
                         self.failed(room, started);
                     })
                     .context(NO_ANSWER)?,
@@ -262,10 +282,12 @@ impl Sarvam {
                     }
                     reply => reply?,
                 };
-                if let Some((limits, reader)) = &self.payer {
+                if let Some((limits, visitor)) = &self.payer {
                     let rupees = cost(&reply);
-                    if !room.once {
-                        limits.spend(reader, rupees, listening);
+                    match hold {
+                        Some(hold) => hold.settle(rupees),
+                        None if !room.once => limits.spend(visitor, rupees, listening),
+                        None => {}
                     }
                     limits
                         .usage
@@ -302,12 +324,12 @@ impl Sarvam {
     }
 
     /// Counts a call that was sent but never answered, because Sarvam may have charged for it.
-    fn maybe_paid(&self, room: &Room, error: &reqwest::Error, listening: bool) {
-        if let Some((limits, reader)) = &self.payer
+    fn maybe_paid(&self, most: f64, error: &reqwest::Error, listening: bool) {
+        if let Some((limits, visitor)) = &self.payer
             && error.is_timeout()
             && !error.is_connect()
         {
-            limits.spend(reader, room.dearest, listening);
+            limits.spend(visitor, most, listening);
         }
     }
 
@@ -350,9 +372,11 @@ impl Sarvam {
         });
         let url = format!("{BASE}/v1/chat/completions");
         let limit = Duration::from_millis(3000 + u64::from(max) * 15);
+        let most = most_tokens(&body) * price::CHAT_IN + f64::from(max) * price::CHAT_OUT;
         let reply = self
             .send(
                 &self.line.chat,
+                most,
                 |r| {
                     let tokens = |kind: &str| r["usage"][kind].as_f64().unwrap_or_default();
                     tokens("prompt_tokens") * price::CHAT_IN
@@ -373,6 +397,7 @@ impl Sarvam {
         let mut reply = self
             .send(
                 &self.line.decide,
+                most_tokens(&body) * price::DECIDE_IN,
                 |r| r["usage"]["input_tokens"].as_f64().unwrap_or_default() * price::DECIDE_IN,
                 || self.line.http.post(&url).json(&body).timeout(DECIDE_LIMIT),
             )
@@ -388,6 +413,7 @@ impl Sarvam {
         let reply = self
             .send(
                 &self.line.embed,
+                most_tokens(&body) * price::EMBED,
                 |r| r["usage"]["total_tokens"].as_f64().unwrap_or_default() * price::EMBED,
                 || self.line.http.post(&url).json(&body).timeout(limit),
             )
@@ -413,8 +439,8 @@ impl Sarvam {
         multipart::Part::bytes(Vec::new()).mime_str(mime)?;
         let hold = self.set_aside(SEE_PRICE, false)?;
         let pay = |rupees| {
-            if let Some((limits, reader)) = &self.payer {
-                limits.spend(reader, rupees, false);
+            if let Some((limits, visitor)) = &self.payer {
+                limits.spend(visitor, rupees, false);
             }
         };
         pay(SEE_PRICE);
@@ -422,6 +448,7 @@ impl Sarvam {
         let job = self
             .send(
                 &self.line.hand_in,
+                0.0,
                 |_| SEE_PRICE,
                 || {
                     let part = multipart::Part::bytes(file.to_vec())
@@ -455,6 +482,7 @@ impl Sarvam {
             let state = self
                 .send(
                     &self.line.see,
+                    0.0,
                     |_| 0.0,
                     || http.get(format!("{jobs}/{id}/status")),
                 )
@@ -468,6 +496,7 @@ impl Sarvam {
         let seen = self
             .send(
                 &self.line.see,
+                0.0,
                 |_| 0.0,
                 || http.get(format!("{jobs}/{id}/results")),
             )
@@ -486,7 +515,7 @@ impl Sarvam {
             ("srlimit", "5"),
             ("srsearch", query),
         ];
-        let reply: Value = self
+        let reply = self
             .line
             .http
             .get("https://en.wikipedia.org/w/api.php")
@@ -494,9 +523,8 @@ impl Sarvam {
             .query(&ask)
             .timeout(Duration::from_secs(6))
             .send()
-            .await?
-            .json()
             .await?;
+        let reply: Value = serde_json::from_slice(&bounded(reply, LARGEST_REPLY).await?)?;
         let hits = reply["query"]["search"]
             .as_array()
             .map(Vec::as_slice)
@@ -525,6 +553,7 @@ impl Sarvam {
         let reply = self
             .send(
                 &self.line.speak,
+                letters as f64 * price::SPEAK,
                 |_| letters as f64 * price::SPEAK,
                 || self.line.http.post(&url).json(&body).timeout(limit),
             )
@@ -558,6 +587,7 @@ impl Sarvam {
         let reply = self
             .send(
                 &self.line.listen,
+                seconds * price::LISTEN,
                 |_| seconds * price::LISTEN,
                 || {
                     let part = multipart::Part::bytes(audio.clone())
@@ -628,7 +658,7 @@ mod tests {
                 .get(&url)
                 .timeout(Duration::from_millis(200))
         };
-        let reply = sarvam.send(&sarvam.line.decide, |_| 0.0, ask).await;
+        let reply = sarvam.send(&sarvam.line.decide, 0.0, |_| 0.0, ask).await;
         assert_eq!(reply.unwrap()["ok"], true);
     }
 

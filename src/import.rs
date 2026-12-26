@@ -23,6 +23,7 @@ const MOST_TEXT: u64 = 40 << 20;
 const MOST_REPLY: u64 = 160 << 20;
 const MEMORY: u64 = 1 << 30;
 const SECONDS: u64 = 20;
+const LONGEST_WORD: usize = 100;
 /// Larger pages are drawings, which take too much memory to take apart.
 const MOST_DRAWN: usize = 8 << 20;
 /// Everyday words that only one of the two languages uses.
@@ -688,8 +689,23 @@ fn named_after(stem: &str) -> String {
     name.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// Pages are cut by words, so text without spaces would become one endless page.
+fn with_short_words(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut long = 0;
+    for c in text.chars() {
+        long = if c.is_whitespace() { 0 } else { long + 1 };
+        if long > LONGEST_WORD {
+            out.push(' ');
+            long = 1;
+        }
+        out.push(c);
+    }
+    out
+}
+
 fn bound(book: Raw) -> Result<Imported> {
-    let mut pages = split_pages(&book.text, 450);
+    let mut pages = split_pages(&with_short_words(&book.text), 450);
     ensure!(pages.len() <= ROOM as usize, TOO_LARGE);
     pages.retain(|p| signs(p) > 0);
     Ok(Imported {
@@ -1005,6 +1021,18 @@ mod tests {
         let clock = std::time::Instant::now();
         assert_eq!(html_text(&page).trim(), "end");
         assert!(clock.elapsed().as_secs() < 10);
+    }
+
+    #[test]
+    fn text_without_spaces_is_still_cut_into_pages() {
+        let book = Raw {
+            title: "x".into(),
+            author: String::new(),
+            text: "क".repeat(200_000),
+        };
+        let pages = bound(book).unwrap().pages;
+        assert!(pages.len() > 3 && pages.iter().all(|p| p.chars().count() < 60_000));
+        assert_eq!(with_short_words("एक दो\nतीन"), "एक दो\nतीन");
     }
 
     #[test]

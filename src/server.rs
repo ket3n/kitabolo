@@ -8,7 +8,7 @@ use crate::{
     finder::{Plan, books_for, english, recall},
     import::{self, Opened},
     intent::{Act, Intent, Screen, call, understand, wakes},
-    limits::{Kind, Limits, Stop},
+    limits::{Kind, Limits, Stop, Visitor, neighbourhood},
     sarvam::{Busy, Gone, Heard, Unsure},
     shelf::{No, Shelf},
     sources::{self, Seen, Site},
@@ -17,11 +17,12 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use axum::{
     Json, Router,
-    body::{Body, Bytes, to_bytes},
+    body::{Body, Bytes},
     extract::{
-        DefaultBodyLimit, FromRequestParts, MatchedPath, Path as Param, Query, Request, State,
+        ConnectInfo, DefaultBodyLimit, FromRequestParts, MatchedPath, Path as Param, Query,
+        Request, State,
     },
-    http::{HeaderMap, HeaderValue, StatusCode, Uri, header, request::Parts},
+    http::{HeaderMap, HeaderName, HeaderValue, StatusCode, Uri, header, request::Parts},
     middleware::{Next, from_fn_with_state},
     response::{IntoResponse, Response},
     routing::{delete, get, post},
@@ -33,6 +34,7 @@ use serde_json::{Value, json};
 use std::{
     collections::HashSet,
     convert::Infallible,
+    net::{IpAddr, Ipv4Addr, SocketAddr},
     path::Path,
     sync::Arc,
     time::{Duration, Instant},
@@ -41,10 +43,15 @@ use tokio::sync::OwnedSemaphorePermit;
 
 const BARE_NO: usize = 2;
 const LONGEST_SAID: usize = 600;
+/// Letters of a page that go with a question about it. Usual pages have about 3,000.
+const LONGEST_PAGE: usize = 12_000;
 const MOST_AHEAD: u32 = 2;
 const MOST_SEEN: usize = 100;
-const GUEST: &str = "guest";
+const GUEST: &str = "guest ";
 const LARGEST_UPLOAD: usize = 30 << 20;
+const LONGEST_PAUSE: Duration = Duration::from_secs(8);
+/// The fewest bytes that have to arrive in each such pause.
+const SLOWEST_UPLOAD: usize = 32 << 10;
 const LONGEST_UPLOAD: Duration = Duration::from_secs(90);
 
 struct Fail(anyhow::Error);
@@ -106,19 +113,34 @@ fn reason(error: &anyhow::Error) -> (StatusCode, &'static str, String) {
     (status, code, error.to_string())
 }
 
-fn reader_of(headers: &HeaderMap) -> &str {
+fn reader_of(headers: &HeaderMap) -> Option<&str> {
     headers
         .get("x-reader")
         .and_then(|v| v.to_str().ok())
         .filter(|id| (16..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric()))
-        .unwrap_or(GUEST)
+}
+
+/// The visitor's address. Behind a proxy every connection comes from the proxy, which writes the
+/// real address at the end of a header. Anything before that may be made up by the visitor.
+fn address_of(headers: &HeaderMap, named: Option<&HeaderName>, connection: IpAddr) -> String {
+    let told = named.and_then(|name| {
+        let last = headers.get_all(name).iter().next_back()?.to_str().ok()?;
+        last.rsplit(',').next()?.trim().parse().ok()
+    });
+    neighbourhood(told.unwrap_or(connection))
 }
 
 impl FromRequestParts<Arc<App>> for Desk {
     type Rejection = Infallible;
 
     async fn from_request_parts(parts: &mut Parts, app: &Arc<App>) -> Result<Self, Infallible> {
-        Ok(app.desk(reader_of(&parts.headers)))
+        let connection = parts.extensions.get::<ConnectInfo<SocketAddr>>();
+        let connection = connection.map_or(Ipv4Addr::LOCALHOST.into(), |c| c.0.ip());
+        let address = address_of(&parts.headers, app.address_header.as_ref(), connection);
+        // The space keeps this apart from every id that a browser may send.
+        let reader =
+            reader_of(&parts.headers).map_or_else(|| format!("{GUEST}{address}"), str::to_owned);
+        Ok(app.desk(Visitor { reader, address }))
     }
 }
 
@@ -138,15 +160,22 @@ fn from_elsewhere(headers: &HeaderMap) -> bool {
 /// its own name at this computer would otherwise pass as Kitabolo in the reader's browser.
 struct Hosts(Vec<String>);
 
+const OWN_NAMES: [&str; 3] = ["localhost", "127.0.0.1", "[::1]"];
+
 impl Hosts {
     fn from(listed: &str) -> Self {
-        let own = ["localhost", "127.0.0.1", "[::1]"].map(str::to_owned);
+        let own = OWN_NAMES.map(str::to_owned);
         let more = listed.split(',').map(|h| h.trim().to_lowercase());
         Self(
             own.into_iter()
                 .chain(more.filter(|h| !h.is_empty()))
                 .collect(),
         )
+    }
+
+    /// Whether anyone but the owner of this computer can come here.
+    fn shared(&self) -> bool {
+        self.0.iter().any(|h| !OWN_NAMES.contains(&h.as_str()))
     }
 
     fn know(&self, host: &str) -> bool {
@@ -852,7 +881,7 @@ async fn answer(desk: Desk, Json(q): Json<Question>) -> Result<Json<Value>, Fail
                     &format!(
                         "Book: {}\nPage:\n{}\n\nReader: {}",
                         one_line(&page.title),
-                        page.text,
+                        cut(&page.text, LONGEST_PAGE),
                         cut(&q.text, 600)
                     ),
                     300,
@@ -894,23 +923,56 @@ struct Upload {
     name: String,
 }
 
+/// The whole file, unless it is too large or the sender stops sending for a while.
+async fn arrived(body: Body) -> Option<Bytes> {
+    let mut pieces = body.into_data_stream();
+    let mut out = Vec::new();
+    let (mut checked, mut had) = (Instant::now(), 0);
+    while let Some(piece) = tokio::time::timeout(LONGEST_PAUSE, pieces.next())
+        .await
+        .ok()?
+    {
+        let piece = piece.ok()?;
+        if out.len() + piece.len() > LARGEST_UPLOAD {
+            return None;
+        }
+        out.extend_from_slice(&piece);
+        // A few letters now and then would hold a place that others wait for.
+        if checked.elapsed() > LONGEST_PAUSE {
+            if out.len() - had < SLOWEST_UPLOAD {
+                return None;
+            }
+            (checked, had) = (Instant::now(), out.len());
+        }
+    }
+    Some(out.into())
+}
+
 async fn upload(desk: Desk, Query(file): Query<Upload>, body: Body) -> Result<Json<Value>, Fail> {
     desk.pace(Kind::Upload)?;
     require(
-        desk.reader != GUEST,
+        !desk.reader.starts_with(GUEST),
         "Open Kitabolo in a browser to keep your own books.",
     )?;
-    let slot = desk.app.imports.clone().acquire_owned().await?;
-    let bytes = tokio::time::timeout(LONGEST_UPLOAD, to_bytes(body, LARGEST_UPLOAD))
+    let turns = &desk.app.scans.turns;
+    let turn = turns.take(format!("upload {}", desk.address)).await;
+    let arriving = desk.app.arrivals.acquire().await?;
+    let bytes = tokio::time::timeout(LONGEST_UPLOAD, arrived(body))
         .await
         .ok()
-        .and_then(Result::ok)
+        .flatten()
         .context(Refused(
             "The file did not arrive. It must be smaller than 30 MB.".to_owned(),
         ))?;
+    let slot = desk.app.imports.clone().acquire_owned().await?;
+    drop(arriving);
     let work = {
         let desk = desk.clone();
-        async move { add(&desk, &file.name, bytes, slot).await }
+        async move {
+            // The work goes on when the sender hangs up, and so does their turn.
+            let _turn = turn;
+            add(&desk, &file.name, bytes, slot).await
+        }
     };
     let id = tokio::spawn(work).await??;
     Ok(Json(own_json(&desk, id).context("The book was not kept")?))
@@ -938,15 +1000,18 @@ async fn add(desk: &Desk, name: &str, bytes: Bytes, slot: OwnedSemaphorePermit) 
     shelf.admit(&desk.reader, 0)?;
     let opened = match import::photo(name) {
         Some(mime) => {
+            drop(slot);
             let words = desk.sarvam.see(name, mime, &bytes).await?;
             Opened::Book(import::from_picture(name, words.unwrap_or_default())?)
         }
         None => {
             let (name, bytes) = (name.to_owned(), bytes.clone());
-            tokio::task::spawn_blocking(move || import::open_apart(&name, bytes)).await??
+            let opened =
+                tokio::task::spawn_blocking(move || import::open_apart(&name, bytes)).await??;
+            drop(slot);
+            opened
         }
     };
-    drop(slot);
     match opened {
         Opened::Book(book) => {
             let id = blocking(desk, move |desk| {
@@ -1073,8 +1138,10 @@ async fn translate(
     let work: FuturesUnordered<_> = (0..groups(&page.text).len())
         .map(|part| {
             let (desk, page, code) = (desk.clone(), page.clone(), q.language.clone());
+            // Goes on when the reader leaves, because it is paid for and saved for the next time.
+            let work = tokio::spawn(async move { desk.translated(&page, part, &code).await });
             async move {
-                let line = match desk.translated(&page, part, &code).await {
+                let line = match work.await.map_err(Into::into).flatten() {
                     Ok(lines) => json!({"part": part, "lines": lines, "ms": ms(clock)}),
                     Err(e) => {
                         let (_, code, text) = reason(&e);
@@ -1101,6 +1168,10 @@ struct Say {
 
 async fn speak(desk: Desk, Json(say): Json<Say>) -> Result<Json<Value>, Fail> {
     desk.pace(Kind::Speak)?;
+    Ok(tokio::spawn(spoken(desk, say)).await??)
+}
+
+async fn spoken(desk: Desk, say: Say) -> Result<Json<Value>> {
     require(
         say.text.chars().count() <= LONGEST_SAID,
         "That line is too long to read at once",
@@ -1136,11 +1207,27 @@ async fn serve(dir: &Path) -> Result<()> {
         .ok()
         .map(|c| c.parse().context("KITABOLO_DAILY_RUPEES must be a number"))
         .transpose()?;
+    let hosts = Hosts::from(&std::env::var("KITABOLO_HOSTS").unwrap_or_default());
+    ensure!(
+        cap.is_some() || !hosts.shared(),
+        "KITABOLO_HOSTS opens Kitabolo to others, so set KITABOLO_DAILY_RUPEES too. Without it they could spend all your Sarvam credit"
+    );
+    let hosts = Arc::new(hosts);
     let limits = Limits::open(dir.join("spent.json"), cap)?;
-    let hosts = Arc::new(Hosts::from(
-        &std::env::var("KITABOLO_HOSTS").unwrap_or_default(),
-    ));
-    let app = Arc::new(App::open(dir, limits)?);
+    let address_header = std::env::var("KITABOLO_ADDRESS_HEADER")
+        .ok()
+        .filter(|name| !name.trim().is_empty())
+        .map(|name| {
+            name.parse()
+                .context("KITABOLO_ADDRESS_HEADER must be the name of a header")
+        })
+        .transpose()?;
+    if hosts.shared() && address_header.is_none() {
+        eprintln!(
+            "KITABOLO_ADDRESS_HEADER is not set, so all visitors behind a proxy share one address and its limits."
+        );
+    }
+    let app = Arc::new(App::open(dir, limits, address_header)?);
     let routes = Router::new()
         .route("/", get(file))
         .route("/api/library", get(own_books).post(upload))
@@ -1173,6 +1260,7 @@ async fn serve(dir: &Path) -> Result<()> {
     let port = std::env::var("PORT").unwrap_or_else(|_| "4100".to_owned());
     let listener = tokio::net::TcpListener::bind(format!("127.0.0.1:{port}")).await?;
     println!("http://localhost:{port}");
+    let routes = routes.into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, routes).await?;
     Ok(())
 }
@@ -1280,11 +1368,35 @@ mod tests {
         let reader = |key: &str| {
             let mut headers = HeaderMap::new();
             headers.insert("x-reader", key.parse().unwrap());
-            reader_of(&headers).to_owned()
+            reader_of(&headers).map(str::to_owned)
         };
-        assert_eq!(reader("0123456789abcdef"), "0123456789abcdef");
-        assert_eq!(reader("short"), GUEST);
-        assert_eq!(reader("../../../../etc/passwd"), GUEST);
-        assert_eq!(reader_of(&HeaderMap::new()), GUEST);
+        assert_eq!(
+            reader("0123456789abcdef").as_deref(),
+            Some("0123456789abcdef")
+        );
+        for wrong in ["short", "../../../../etc/passwd", "guest 203.0.113.7"] {
+            assert_eq!(reader(wrong), None);
+        }
+        assert_eq!(reader_of(&HeaderMap::new()), None);
+    }
+
+    #[test]
+    fn trusts_only_the_address_the_proxy_wrote() {
+        let mut headers = HeaderMap::new();
+        for value in ["198.51.100.1", "198.51.100.2, 203.0.113.7"] {
+            headers.append("x-forwarded-for", value.parse().unwrap());
+        }
+        let name = HeaderName::from_static("x-forwarded-for");
+        let proxy: IpAddr = Ipv4Addr::LOCALHOST.into();
+        assert_eq!(address_of(&headers, Some(&name), proxy), "203.0.113.7");
+        assert_eq!(address_of(&headers, None, proxy), "127.0.0.1");
+        headers.insert("x-forwarded-for", "nonsense".parse().unwrap());
+        assert_eq!(address_of(&headers, Some(&name), proxy), "127.0.0.1");
+    }
+
+    #[test]
+    fn knows_when_others_can_come() {
+        assert!(!Hosts::from(" , ").shared() && !Hosts::from("localhost").shared());
+        assert!(Hosts::from("books.example").shared());
     }
 }

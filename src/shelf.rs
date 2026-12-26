@@ -3,8 +3,10 @@ use crate::{
     import::{Imported, Leaf, language_of, one_page},
     index,
     library::{Library, front_matter, is_heading, opening, split_pages},
+    scan::Turns,
     setup::MIRROR,
     sources::Article,
+    store::{bounded, size_of, write_whole},
 };
 use anyhow::{Context, Result, ensure};
 use rustc_hash::FxHashMap;
@@ -26,6 +28,9 @@ const MOST_OWN: usize = 30;
 const MOST_OWN_BYTES: u64 = 60 << 20;
 const MOST_BYTES: u64 = 2 << 30;
 const MOST_ADDED: usize = 40;
+/// All fetched books and articles together.
+const MOST_FETCHED: u64 = 1 << 30;
+const LARGEST_BOOK: usize = 20 << 20;
 /// Articles share the numbers of fetched books, above every Gutenberg number.
 const ARTICLES: u32 = 150_000;
 const MOST_ARTICLES: usize = 20_000;
@@ -155,6 +160,8 @@ pub struct Shelf {
     added: Mutex<HashMap<u32, Arc<Added>>>,
     articles: Mutex<HashMap<String, u32>>,
     mine: Mutex<BTreeMap<u32, Arc<Mine>>>,
+    fetched: Mutex<u64>,
+    fetching: Turns,
     folder: PathBuf,
     own: PathBuf,
     http: reqwest::Client,
@@ -300,6 +307,8 @@ impl Shelf {
             added: Mutex::default(),
             articles: Mutex::new(articles),
             mine: Mutex::new(mine),
+            fetched: Mutex::new(size_of(&folder)?),
+            fetching: Turns::default(),
             folder,
             own,
             http: reqwest::Client::builder()
@@ -533,9 +542,7 @@ impl Shelf {
 
     fn note(&self, id: u32, own: &Mine) -> Result<()> {
         let file = self.own.join(format!("{id}.json"));
-        let new = file.with_extension("new");
-        std::fs::write(&new, serde_json::to_vec(own)?)?;
-        Ok(std::fs::rename(new, file)?)
+        Ok(write_whole(&file, &serde_json::to_vec(own)?)?)
     }
 
     pub fn own(&self, book: u32) -> Option<Arc<Mine>> {
@@ -622,18 +629,15 @@ impl Shelf {
             .get(id)
             .context("This book is not in the catalogue")?;
         ensure!(entry.free, IN_COPYRIGHT);
+        let _turn = self.fetching.take(id.to_string()).await;
         if self.on_disk(id).is_none() {
+            self.room_to_fetch()?;
             let url = format!("{MIRROR}/{id}/pg{id}.txt");
-            let text = self
-                .http
-                .get(url)
-                .send()
-                .await?
-                .error_for_status()?
-                .text()
-                .await?;
+            let sent = self.http.get(url).send().await?.error_for_status()?;
+            let raw = bounded(sent, LARGEST_BOOK).await?;
+            let text = String::from_utf8_lossy(&raw);
             may_add(entry, &text)?;
-            tokio::fs::write(self.folder.join(format!("{id}.txt")), text).await?;
+            self.keep_fetched(&format!("{id}.txt"), text.as_bytes())?;
         }
         let book = tokio::task::block_in_place(|| self.on_disk(id))
             .context("The book could not be opened")?;
@@ -642,6 +646,17 @@ impl Shelf {
             title: book.title.clone(),
             range: first..first + book.pages.len() as u32,
         })
+    }
+
+    fn room_to_fetch(&self) -> Result<()> {
+        ensure!(*self.fetched.lock().unwrap() < MOST_FETCHED, No::Room);
+        Ok(())
+    }
+
+    fn keep_fetched(&self, name: &str, bytes: &[u8]) -> Result<()> {
+        write_whole(&self.folder.join(name), bytes)?;
+        *self.fetched.lock().unwrap() += bytes.len() as u64;
+        Ok(())
     }
 
     pub fn article(&self, url: &str) -> Option<u32> {
@@ -656,11 +671,9 @@ impl Shelf {
             return Ok(ADDED + id * ROOM);
         }
         ensure!(all.len() < MOST_ARTICLES, No::Room);
+        self.room_to_fetch()?;
         let id = all.values().max().map_or(ARTICLES, |last| last + 1);
-        std::fs::write(
-            self.folder.join(format!("{id}.json")),
-            serde_json::to_vec(article)?,
-        )?;
+        self.keep_fetched(&format!("{id}.json"), &serde_json::to_vec(article)?)?;
         all.insert(article.url.clone(), id);
         Ok(ADDED + id * ROOM)
     }

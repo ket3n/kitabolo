@@ -1,14 +1,16 @@
 use crate::{
     finder::{Finder, Pick},
     library::{front_matter, is_heading, is_sign},
-    limits::{Kind, Limits},
+    limits::{Kind, Limits, Visitor},
     meaning::Meaning,
     sarvam::Sarvam,
     scan::Scans,
     shelf::{No, Page, Shelf},
     sources::Sources,
+    store::Store,
 };
 use anyhow::{Context, Result, anyhow, bail, ensure};
+use axum::http::HeaderName;
 use futures::future::try_join_all;
 use include_dir::{Dir, include_dir};
 use serde_json::{Map, Value, json};
@@ -42,7 +44,11 @@ static LABELS: LazyLock<HashMap<String, Map<String, Value>>> = LazyLock::new(|| 
     serde_json::from_str(include_str!("../web/labels.json")).expect("web/labels.json is valid")
 });
 
-const MOST_REPLIES: usize = 2000;
+/// Translations and voices, which can be made again.
+const MOST_SAVED: u64 = 1 << 30;
+const MOST_TEXTS: usize = 2000;
+const MOST_REPLIES: usize = 20_000;
+const MOST_OWN_REPLIES: usize = 200;
 const LONGEST_TITLE: usize = 80;
 const WORDS_A_MINUTE: u64 = 200;
 
@@ -66,6 +72,9 @@ type Shared<T> = Mutex<HashMap<PathBuf, Arc<OnceCell<T>>>>;
 
 pub struct App {
     pub shelf: Shelf,
+    /// The header in which a proxy writes who is asking.
+    pub address_header: Option<HeaderName>,
+    pub arrivals: Semaphore,
     pub imports: Arc<Semaphore>,
     pub sources: Sources,
     pub meaning: Meaning,
@@ -73,9 +82,37 @@ pub struct App {
     pub pages: Option<PathBuf>,
     sarvam: Sarvam,
     limits: Arc<Limits>,
-    saved: PathBuf,
+    saved: Arc<Store>,
     texts: Shared<Vec<String>>,
-    replies: Mutex<VecDeque<(String, Option<u32>)>>,
+    replies: Mutex<Replies>,
+}
+
+struct Reply {
+    reader: String,
+    text: String,
+    own_book: Option<u32>,
+}
+
+/// What the app said lately and to whom, because nobody else may have it read aloud.
+#[derive(Default)]
+struct Replies(VecDeque<Reply>);
+
+impl Replies {
+    fn add(&mut self, reply: Reply) {
+        let theirs = |r: &Reply| r.reader == reply.reader;
+        if self.0.iter().filter(|r| theirs(r)).count() >= MOST_OWN_REPLIES {
+            let oldest = self.0.iter().position(theirs);
+            oldest.and_then(|n| self.0.remove(n));
+        } else if self.0.len() >= MOST_REPLIES {
+            self.0.pop_front();
+        }
+        self.0.push_back(reply);
+    }
+
+    fn find(&self, reader: &str, text: &str) -> Option<&Reply> {
+        let mut newest_first = self.0.iter().rev();
+        newest_first.find(|r| r.reader == reader && r.text == text)
+    }
 }
 
 /// One visitor's view of the app: their own books, their share of the limits.
@@ -83,6 +120,7 @@ pub struct App {
 pub struct Desk {
     pub app: Arc<App>,
     pub reader: String,
+    pub address: String,
     pub sarvam: Sarvam,
 }
 
@@ -149,9 +187,7 @@ pub fn groups(text: &str) -> Vec<Vec<&str>> {
 }
 
 impl App {
-    pub fn open(dir: &Path, limits: Limits) -> Result<Self> {
-        let saved = dir.join("saved");
-        std::fs::create_dir_all(&saved)?;
+    pub fn open(dir: &Path, limits: Limits, address_header: Option<HeaderName>) -> Result<Self> {
         let shelf = Shelf::open(dir)?;
         let pages = std::env::var_os("KITABOLO_PAGES")
             .map(|p| {
@@ -162,12 +198,14 @@ impl App {
             pages,
             meaning: Meaning::open(dir.join("meaning"), &shelf)?,
             shelf,
+            address_header,
+            arrivals: Semaphore::new(24),
             imports: Arc::new(Semaphore::new(2)),
             scans: Scans::default(),
             sources: Sources::new()?,
             sarvam: Sarvam::new()?,
             limits: Arc::new(limits),
-            saved,
+            saved: Arc::new(Store::open(dir.join("saved"), MOST_SAVED)?),
             texts: Shared::default(),
             replies: Mutex::default(),
         })
@@ -177,28 +215,33 @@ impl App {
         self.limits.usage.note(step, took, 0.0, ok);
     }
 
-    pub fn desk(self: &Arc<Self>, reader: &str) -> Desk {
+    pub fn desk(self: &Arc<Self>, visitor: Visitor) -> Desk {
         Desk {
             app: self.clone(),
-            reader: reader.to_owned(),
-            sarvam: self.sarvam.paid_by(&self.limits, reader),
+            sarvam: self.sarvam.paid_by(&self.limits, &visitor),
+            reader: visitor.reader,
+            address: visitor.address,
         }
     }
 
     fn folder(&self, own_book: Option<u32>) -> PathBuf {
-        own_book.map_or(self.saved.clone(), |book| {
-            self.saved.join(format!("own-{book}"))
-        })
+        let saved = self.saved.folder();
+        own_book.map_or(saved.to_owned(), |book| saved.join(format!("own-{book}")))
     }
 
     /// Saves something made from a book in one step, unless the reader has removed that book.
     fn save(&self, own_book: Option<u32>, file: &Path, bytes: &[u8]) -> Result<()> {
-        self.shelf.while_kept(own_book, || {
-            std::fs::create_dir_all(self.folder(own_book))?;
-            let new = file.with_extension("new");
-            std::fs::write(&new, bytes)?;
-            Ok(std::fs::rename(new, file)?)
-        })
+        self.shelf
+            .while_kept(own_book, || self.saved.write(file, bytes))?;
+        if self.saved.full() {
+            let saved = self.saved.clone();
+            tokio::task::spawn_blocking(move || {
+                if let Err(error) = saved.tidy() {
+                    eprintln!("Old saved files were not removed: {error:#}");
+                }
+            });
+        }
+        Ok(())
     }
 
     pub fn forget(&self, own_book: u32) -> Result<()> {
@@ -210,17 +253,18 @@ impl App {
             .unwrap()
             .retain(|file, _| !file.starts_with(&folder));
         let mut replies = self.replies.lock().unwrap();
-        replies.retain(|r| r.1 != Some(own_book));
-        if folder.exists() {
-            std::fs::remove_dir_all(folder)?;
-        }
-        Ok(())
+        replies.0.retain(|r| r.own_book != Some(own_book));
+        self.saved.remove_folder(&folder)
     }
 }
 
 impl Desk {
     pub fn pace(&self, kind: Kind) -> Result<()> {
-        self.app.limits.pace(&self.reader, kind)
+        let visitor = Visitor {
+            reader: self.reader.clone(),
+            address: self.address.clone(),
+        };
+        self.app.limits.pace(&visitor, kind)
     }
 
     pub fn page(&self, id: u32) -> Result<Page> {
@@ -245,18 +289,19 @@ impl Desk {
 
     pub fn said(&self, reply: &str, own_book: Option<u32>) {
         let mut replies = self.app.replies.lock().unwrap();
-        if replies.len() >= MOST_REPLIES {
-            replies.pop_front();
-        }
-        replies.push_back((one_line(reply), own_book));
+        replies.add(Reply {
+            reader: self.reader.clone(),
+            text: one_line(reply),
+            own_book,
+        });
     }
 
-    /// None if the app never said this. Some holds the reader's own book it was about, if any.
+    /// None if the app never said this to this reader. Some holds the reader's own book it was about, if any.
     pub fn may_say(&self, text: &str, code: &str) -> Option<Option<u32>> {
         let text = one_line(text);
         let label = LABELS.get(code)?.values().any(|l| l == &text);
         let replies = self.app.replies.lock().unwrap();
-        let reply = replies.iter().rev().find(|r| r.0 == text).map(|r| r.1);
+        let reply = replies.find(&self.reader, &text).map(|r| r.own_book);
         reply.or(label.then_some(None))
     }
 
@@ -303,17 +348,16 @@ impl Desk {
             .app
             .folder(own_book)
             .join(format!("{}.json", key(&parts)));
-        let cell = self
-            .app
-            .texts
-            .lock()
-            .unwrap()
-            .entry(file.clone())
-            .or_default()
-            .clone();
+        let cell = {
+            let mut texts = self.app.texts.lock().unwrap();
+            if texts.len() >= MOST_TEXTS {
+                texts.retain(|_, text| Arc::strong_count(text) > 1);
+            }
+            texts.entry(file.clone()).or_default().clone()
+        };
         let lines = cell
             .get_or_try_init(|| async {
-                if let Some(lines) = saved_lines(&file, paras).await {
+                if let Some(lines) = saved_lines(&self.app.saved, &file, paras) {
                     return anyhow::Ok(lines);
                 }
                 let system = format!(
@@ -374,7 +418,9 @@ impl Desk {
         let (_, _, speaker) = *language(code)?;
         let name = key(&["voice-1", text, speaker]);
         let file = self.app.folder(own_book).join(format!("{name}.wav"));
-        let bytes = if let Ok(raw) = tokio::fs::read(&file).await {
+        // Two readers who ask for the same line at once pay for it once.
+        let _turn = self.app.scans.turns.take(format!("voice {name}")).await;
+        let bytes = if let Some(raw) = self.app.saved.read(&file) {
             raw
         } else {
             let audio = self.sarvam.speak(text, code, speaker).await?;
@@ -466,8 +512,8 @@ impl Desk {
     }
 }
 
-async fn saved_lines(file: &Path, paras: &[&str]) -> Option<Vec<String>> {
-    let raw = tokio::fs::read(file).await.ok()?;
+fn saved_lines(saved: &Store, file: &Path, paras: &[&str]) -> Option<Vec<String>> {
+    let raw = saved.read(file)?;
     let lines: Vec<String> = serde_json::from_slice(&raw).ok()?;
     faithful(paras, &lines).then_some(lines)
 }
@@ -691,6 +737,26 @@ mod tests {
                 && times.windows(2).all(|w| w[0] < w[1])
                 && times[3] < 0.9
         );
+    }
+
+    #[test]
+    fn a_reply_belongs_to_the_reader_who_got_it() {
+        let mut replies = Replies::default();
+        let reply = |reader: &str, text: &str, own_book| Reply {
+            reader: reader.to_owned(),
+            text: text.to_owned(),
+            own_book,
+        };
+        replies.add(reply("a", "The letter is in the box.", Some(7)));
+        let found = replies.find("a", "The letter is in the box.");
+        assert_eq!(found.unwrap().own_book, Some(7));
+        assert!(replies.find("b", "The letter is in the box.").is_none());
+        for n in 0..2 * MOST_OWN_REPLIES {
+            replies.add(reply("b", &n.to_string(), None));
+        }
+        assert_eq!(replies.0.len(), MOST_OWN_REPLIES + 1);
+        assert!(replies.find("a", "The letter is in the box.").is_some());
+        assert!(replies.find("b", "0").is_none());
     }
 
     #[test]

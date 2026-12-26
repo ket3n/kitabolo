@@ -1,9 +1,12 @@
-use crate::usage::Usage;
+use crate::{store::write_whole, usage::Usage};
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, VecDeque},
+    hash::{BuildHasher, RandomState},
     io::ErrorKind,
+    net::IpAddr,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -13,7 +16,29 @@ const INDIA_OFFSET: u64 = 19_800;
 const DAY: u64 = 86_400;
 const LISTENING_SHARE: f64 = 0.4;
 const READER_SHARE: f64 = 0.25;
-const MOST_READERS: usize = 20_000;
+/// A family or a school shares one address, so an address may do more than one reader.
+const ADDRESS_SHARE: f64 = 0.5;
+const ADDRESS_TIMES: usize = 4;
+const MOST_NAMES: usize = 40_000;
+
+/// Who is asking. The browser makes up the reader, so only the address holds back someone who
+/// takes a new name for every request.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Visitor {
+    pub reader: String,
+    pub address: String,
+}
+
+/// One home or one server usually has a whole /64 of IPv6 addresses.
+pub fn neighbourhood(address: IpAddr) -> String {
+    match address.to_canonical() {
+        IpAddr::V6(six) => {
+            let [a, b, c, d, ..] = six.segments();
+            format!("{a:x}:{b:x}:{c:x}:{d:x}::/64")
+        }
+        four => four.to_string(),
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
@@ -37,24 +62,71 @@ impl Kind {
     }
 }
 
-#[derive(Default, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct Day {
     number: u64,
     spent: f64,
     listening: f64,
+    /// Mixed into the names below, so that the file does not say who was here.
+    #[serde(default = "salt")]
+    salt: u64,
+    #[serde(default)]
+    shares: HashMap<String, f64>,
+}
+
+fn salt() -> u64 {
+    RandomState::new().hash_one(SystemTime::now())
+}
+
+/// One reader or one address, and what it may do of all there is.
+struct Share {
+    name: String,
+    part: f64,
+    times: usize,
+}
+
+impl Day {
+    fn new(number: u64) -> Self {
+        Self {
+            number,
+            spent: 0.0,
+            listening: 0.0,
+            salt: salt(),
+            shares: HashMap::new(),
+        }
+    }
+
+    fn name(&self, kind: &str, text: &str) -> String {
+        let hash = Sha256::digest(format!("{} {kind} {text}", self.salt));
+        hash[..12].iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    fn shares_of(&self, visitor: &Visitor) -> [Share; 2] {
+        [
+            Share {
+                name: self.name("reader", &visitor.reader),
+                part: READER_SHARE,
+                times: 1,
+            },
+            Share {
+                name: self.name("address", &visitor.address),
+                part: ADDRESS_SHARE,
+                times: ADDRESS_TIMES,
+            },
+        ]
+    }
 }
 
 #[derive(Default)]
-struct Reader {
+struct Now {
     recent: HashMap<Kind, VecDeque<Instant>>,
-    spent: f64,
     held: f64,
 }
 
-impl Reader {
+impl Now {
     fn active(&self) -> bool {
         let mut last = self.recent.iter().filter_map(|(k, r)| Some((k, r.back()?)));
-        last.any(|(k, t)| t.elapsed() < k.allowance().1)
+        self.held > 0.0 || last.any(|(k, t)| t.elapsed() < k.allowance().1)
     }
 }
 
@@ -62,7 +134,7 @@ struct State {
     day: Day,
     held: f64,
     held_listening: f64,
-    readers: HashMap<String, Reader>,
+    now: HashMap<String, Now>,
     /// The last amount is not on the disk yet.
     unsaved: bool,
 }
@@ -77,14 +149,27 @@ pub struct Limits {
 /// Money set aside for a call that is still running.
 pub struct Hold {
     limits: Arc<Limits>,
-    reader: String,
+    visitor: Visitor,
+    /// Whether Sarvam has the request, so that it may cost money even if nobody waits for the reply.
+    pub sent: bool,
+    names: [String; 2],
     listening: bool,
     most: f64,
 }
 
+impl Hold {
+    pub fn settle(mut self, rupees: f64) {
+        self.sent = false;
+        self.limits.spend(&self.visitor, rupees, self.listening);
+    }
+}
+
 impl Drop for Hold {
     fn drop(&mut self) {
-        self.limits.release(&self.reader, self.listening, self.most);
+        if self.sent {
+            self.limits.spend(&self.visitor, self.most, self.listening);
+        }
+        self.limits.release(&self.names, self.listening, self.most);
     }
 }
 
@@ -139,7 +224,7 @@ impl Limits {
                     file.display()
                 )
             })?,
-            Err(error) if error.kind() == ErrorKind::NotFound => Day::default(),
+            Err(error) if error.kind() == ErrorKind::NotFound => Day::new(0),
             Err(error) => return Err(error).with_context(|| file.display().to_string()),
         };
         Ok(Self {
@@ -150,72 +235,74 @@ impl Limits {
                 day,
                 held: 0.0,
                 held_listening: 0.0,
-                readers: HashMap::new(),
+                now: HashMap::new(),
                 unsaved: false,
             }),
         })
     }
 
     fn save(&self, state: &mut State) {
-        let new = self.file.with_extension("new");
         let saved = serde_json::to_vec(&state.day)
             .map_err(std::io::Error::from)
-            .and_then(|raw| std::fs::write(&new, raw))
-            .and_then(|()| std::fs::rename(new, &self.file));
+            .and_then(|raw| write_whole(&self.file, &raw));
         state.unsaved = saved.is_err();
         if let Err(error) = saved {
             eprintln!("The amount spent today could not be saved: {error}");
         }
     }
 
-    pub fn pace(&self, reader: &str, kind: Kind) -> Result<()> {
+    pub fn pace(&self, visitor: &Visitor, kind: Kind) -> Result<()> {
         let mut state = self.state.lock().unwrap();
-        if state.readers.len() >= MOST_READERS && !state.readers.contains_key(reader) {
-            state
-                .readers
-                .retain(|_, r| r.spent > 0.0 || r.held > 0.0 || r.active());
-            if state.readers.len() >= MOST_READERS {
+        let State { day, now, .. } = &mut *state;
+        if now.len() >= MOST_NAMES {
+            now.retain(|_, n| n.active());
+        }
+        let (most, window) = kind.allowance();
+        let shares = day.shares_of(visitor);
+        let new = |full: bool, known: &dyn Fn(&str) -> bool| {
+            full && shares.iter().any(|s| !known(&s.name))
+        };
+        if new(now.len() >= MOST_NAMES, &|n| now.contains_key(n))
+            || new(day.shares.len() >= MOST_NAMES, &|n| {
+                day.shares.contains_key(n)
+            })
+        {
+            bail!(Stop::TooFast);
+        }
+        for share in &shares {
+            let own = now.entry(share.name.clone()).or_default();
+            let recent = own.recent.entry(kind).or_default();
+            while recent.front().is_some_and(|t| t.elapsed() > window) {
+                recent.pop_front();
+            }
+            if recent.len() >= most * share.times {
                 bail!(Stop::TooFast);
             }
         }
-        let (most, window) = kind.allowance();
-        let recent = state
-            .readers
-            .entry(reader.to_owned())
-            .or_default()
-            .recent
-            .entry(kind)
-            .or_default();
-        while recent.front().is_some_and(|t| t.elapsed() > window) {
-            recent.pop_front();
+        for share in shares {
+            let own = now.entry(share.name).or_default();
+            let recent = own.recent.entry(kind).or_default();
+            recent.push_back(Instant::now());
         }
-        if recent.len() >= most {
-            bail!(Stop::TooFast);
-        }
-        recent.push_back(Instant::now());
         Ok(())
     }
 
-    #[cfg(test)]
-    fn afford_on(&self, day: u64, reader: &str, listening: bool) -> Result<()> {
-        self.set_aside_on(day, reader, listening, 0.0)
-    }
-
-    fn set_aside_on(&self, day: u64, reader: &str, listening: bool, most: f64) -> Result<()> {
+    fn set_aside_on(
+        &self,
+        number: u64,
+        visitor: &Visitor,
+        listening: bool,
+        most: f64,
+    ) -> Result<[String; 2]> {
         let mut state = self.state.lock().unwrap();
-        if state.day.number != day {
-            *state = State {
-                day: Day {
-                    number: day,
-                    ..Day::default()
-                },
-                held: state.held,
-                held_listening: state.held_listening,
-                readers: HashMap::new(),
-                unsaved: state.unsaved,
-            };
+        if state.day.number != number {
+            state.day = Day::new(number);
+            state.now.clear();
         }
-        let Some(cap) = self.cap else { return Ok(()) };
+        let shares = state.day.shares_of(visitor);
+        let Some(cap) = self.cap else {
+            return Ok(shares.map(|s| s.name));
+        };
         if state.unsaved {
             self.save(&mut state);
         }
@@ -231,30 +318,37 @@ impl Limits {
         if listening && over(listened, cap * LISTENING_SHARE) {
             bail!(Stop::ListeningDone);
         }
-        let own = state.readers.get(reader).map_or(0.0, |r| r.spent + r.held);
-        if over(own, cap * READER_SHARE) {
-            bail!(Stop::ReaderDone);
+        for Share { name, part, .. } in &shares {
+            let spent = state.day.shares.get(name).copied().unwrap_or(0.0);
+            let held = state.now.get(name).map_or(0.0, |n| n.held);
+            if over(spent + held, cap * part) {
+                bail!(Stop::ReaderDone);
+            }
         }
         state.held += most;
         if listening {
             state.held_listening += most;
         }
-        state.readers.entry(reader.to_owned()).or_default().held += most;
-        Ok(())
+        let names = shares.map(|s| s.name);
+        for name in &names {
+            state.now.entry(name.clone()).or_default().held += most;
+        }
+        Ok(names)
     }
 
     /// Sets money aside for a call, so that calls made at the same time cannot pass the limit together.
-    pub fn hold(self: &Arc<Self>, reader: &str, listening: bool, most: f64) -> Result<Hold> {
-        self.set_aside_on(today(), reader, listening, most)?;
+    pub fn hold(self: &Arc<Self>, visitor: &Visitor, listening: bool, most: f64) -> Result<Hold> {
         Ok(Hold {
+            names: self.set_aside_on(today(), visitor, listening, most)?,
             limits: self.clone(),
-            reader: reader.to_owned(),
+            visitor: visitor.clone(),
+            sent: false,
             listening,
             most,
         })
     }
 
-    fn release(&self, reader: &str, listening: bool, most: f64) {
+    fn release(&self, names: &[String], listening: bool, most: f64) {
         if self.cap.is_none() {
             return;
         }
@@ -263,18 +357,24 @@ impl Limits {
         if listening {
             state.held_listening = (state.held_listening - most).max(0.0);
         }
-        if let Some(own) = state.readers.get_mut(reader) {
-            own.held = (own.held - most).max(0.0);
+        for name in names {
+            if let Some(own) = state.now.get_mut(name) {
+                own.held = (own.held - most).max(0.0);
+            }
         }
     }
 
-    pub fn spend(&self, reader: &str, rupees: f64, listening: bool) {
+    pub fn spend(&self, visitor: &Visitor, rupees: f64, listening: bool) {
         let mut state = self.state.lock().unwrap();
         state.day.spent += rupees;
         if listening {
             state.day.listening += rupees;
         }
-        state.readers.entry(reader.to_owned()).or_default().spent += rupees;
+        if self.cap.is_some() {
+            for share in state.day.shares_of(visitor) {
+                *state.day.shares.entry(share.name).or_default() += rupees;
+            }
+        }
         self.save(&mut state);
     }
 }
@@ -287,6 +387,22 @@ mod tests {
         result.err().map(|e| e.to_string())
     }
 
+    /// A reader at an address of their own.
+    fn at_home(reader: &str) -> Visitor {
+        from(reader, &format!("home of {reader}"))
+    }
+
+    fn from(reader: &str, address: &str) -> Visitor {
+        Visitor {
+            reader: reader.to_owned(),
+            address: address.to_owned(),
+        }
+    }
+
+    fn afford(limits: &Limits, day: u64, who: &Visitor, listening: bool) -> Result<()> {
+        limits.set_aside_on(day, who, listening, 0.0).map(drop)
+    }
+
     fn limits(cap: Option<f64>) -> (tempfile::TempDir, Limits) {
         let dir = tempfile::tempdir().unwrap();
         let limits = Limits::open(dir.path().join("spent.json"), cap).unwrap();
@@ -296,14 +412,14 @@ mod tests {
     #[test]
     fn one_reader_cannot_use_the_whole_day() {
         let (_dir, limits) = limits(Some(100.0));
-        limits.afford_on(5, "a", false).unwrap();
-        limits.spend("a", 25.0, false);
+        afford(&limits, 5, &at_home("a"), false).unwrap();
+        limits.spend(&at_home("a"), 25.0, false);
         assert_eq!(
-            stopped(limits.afford_on(5, "a", false)),
+            stopped(afford(&limits, 5, &at_home("a"), false)),
             Some(Stop::ReaderDone.to_string())
         );
-        assert!(limits.afford_on(5, "b", false).is_ok());
-        assert!(limits.afford_on(6, "a", false).is_ok());
+        assert!(afford(&limits, 5, &at_home("b"), false).is_ok());
+        assert!(afford(&limits, 6, &at_home("a"), false).is_ok());
     }
 
     #[test]
@@ -311,17 +427,17 @@ mod tests {
         let (_dir, limits) = limits(Some(100.0));
         let limits = Arc::new(limits);
         let holds: Vec<_> = (0..50)
-            .filter_map(|n| limits.hold(&format!("r{n}"), false, 10.0).ok())
+            .filter_map(|n| limits.hold(&at_home(&format!("r{n}")), false, 10.0).ok())
             .collect();
         assert_eq!(holds.len(), 10);
         drop(holds);
         let listening: Vec<_> = (0..50)
-            .filter_map(|n| limits.hold(&format!("r{n}"), true, 10.0).ok())
+            .filter_map(|n| limits.hold(&at_home(&format!("r{n}")), true, 10.0).ok())
             .collect();
         assert_eq!(listening.len(), 4);
-        assert!(limits.hold("r60", false, 10.0).is_ok());
+        assert!(limits.hold(&at_home("r60"), false, 10.0).is_ok());
         drop(listening);
-        assert!(limits.hold("r1", false, 10.0).is_ok());
+        assert!(limits.hold(&at_home("r1"), false, 10.0).is_ok());
     }
 
     #[test]
@@ -329,24 +445,30 @@ mod tests {
         let (_dir, limits) = limits(Some(20.0));
         let limits = Arc::new(limits);
         assert_eq!(
-            limits.hold("a", false, 50.0).err().map(|e| e.to_string()),
+            limits
+                .hold(&at_home("a"), false, 50.0)
+                .err()
+                .map(|e| e.to_string()),
             Some(Stop::DayDone.to_string())
         );
         assert_eq!(
-            limits.hold("a", false, 6.0).err().map(|e| e.to_string()),
+            limits
+                .hold(&at_home("a"), false, 6.0)
+                .err()
+                .map(|e| e.to_string()),
             Some(Stop::ReaderDone.to_string())
         );
-        assert!(limits.hold("a", false, 0.5).is_ok());
+        assert!(limits.hold(&at_home("a"), false, 0.5).is_ok());
     }
 
     #[test]
     fn the_day_cap_survives_a_restart() {
         let (dir, limits) = limits(Some(10.0));
-        limits.afford_on(5, "a", false).unwrap();
-        limits.spend("a", 10.0, false);
+        afford(&limits, 5, &at_home("a"), false).unwrap();
+        limits.spend(&at_home("a"), 10.0, false);
         let again = Limits::open(dir.path().join("spent.json"), Some(10.0)).unwrap();
         assert_eq!(
-            stopped(again.afford_on(5, "b", false)),
+            stopped(afford(&again, 5, &at_home("b"), false)),
             Some(Stop::DayDone.to_string())
         );
     }
@@ -368,42 +490,115 @@ mod tests {
         std::fs::remove_file(&file).unwrap();
 
         let limits = Limits::open(file.clone(), Some(100.0)).unwrap();
-        limits.afford_on(5, "a", false).unwrap();
+        afford(&limits, 5, &at_home("a"), false).unwrap();
         std::fs::create_dir(file.with_extension("new")).unwrap();
-        limits.spend("a", 1.0, false);
-        assert!(limits.afford_on(5, "b", false).is_err());
+        limits.spend(&at_home("a"), 1.0, false);
+        assert!(afford(&limits, 5, &at_home("b"), false).is_err());
         std::fs::remove_dir(file.with_extension("new")).unwrap();
-        assert!(limits.afford_on(5, "b", false).is_ok() && file.exists());
+        assert!(afford(&limits, 5, &at_home("b"), false).is_ok() && file.exists());
     }
 
     #[test]
     fn background_talk_cannot_use_up_reading() {
         let (_dir, limits) = limits(Some(100.0));
         for reader in ["a", "b"] {
-            limits.afford_on(5, reader, true).unwrap();
-            limits.spend(reader, 20.0, true);
+            afford(&limits, 5, &at_home(reader), true).unwrap();
+            limits.spend(&at_home(reader), 20.0, true);
         }
         assert_eq!(
-            stopped(limits.afford_on(5, "c", true)),
+            stopped(afford(&limits, 5, &at_home("c"), true)),
             Some(Stop::ListeningDone.to_string())
         );
-        assert!(limits.afford_on(5, "c", false).is_ok());
+        assert!(afford(&limits, 5, &at_home("c"), false).is_ok());
     }
 
     #[test]
     fn no_cap_means_no_money_limit() {
         let (_dir, limits) = limits(None);
-        limits.spend("a", 9000.0, true);
-        assert!(limits.afford_on(5, "a", true).is_ok());
+        limits.spend(&at_home("a"), 9000.0, true);
+        assert!(afford(&limits, 5, &at_home("a"), true).is_ok());
     }
 
     #[test]
     fn slows_down_a_flood() {
         let (_dir, limits) = limits(None);
         let passed = (0..50)
-            .filter(|_| limits.pace("a", Kind::Ask).is_ok())
+            .filter(|_| limits.pace(&at_home("a"), Kind::Ask).is_ok())
             .count();
         assert_eq!(passed, 30);
-        assert!(limits.pace("b", Kind::Ask).is_ok() && limits.pace("a", Kind::Read).is_ok());
+        assert!(
+            limits.pace(&at_home("b"), Kind::Ask).is_ok()
+                && limits.pace(&at_home("a"), Kind::Read).is_ok()
+        );
+    }
+
+    #[test]
+    fn new_names_from_one_address_do_not_help() {
+        let (dir, limits) = limits(Some(100.0));
+        let passed = (0..500)
+            .filter(|n| limits.pace(&from(&format!("r{n}"), "x"), Kind::Ask).is_ok())
+            .count();
+        assert_eq!(passed, 120);
+        assert!(limits.pace(&from("r1", "y"), Kind::Ask).is_ok());
+
+        for reader in ["a", "b"] {
+            afford(&limits, 5, &from(reader, "x"), false).unwrap();
+            limits.spend(&from(reader, "x"), 25.0, false);
+        }
+        let again = Limits::open(dir.path().join("spent.json"), Some(100.0)).unwrap();
+        for limits in [&limits, &again] {
+            let done = Some(Stop::ReaderDone.to_string());
+            assert_eq!(stopped(afford(limits, 5, &from("c", "x"), false)), done);
+            assert_eq!(stopped(afford(limits, 5, &from("a", "y"), false)), done);
+            assert!(afford(limits, 5, &from("c", "y"), false).is_ok());
+        }
+    }
+
+    #[test]
+    fn a_call_nobody_waited_for_is_still_paid() {
+        let (_dir, limits) = limits(Some(100.0));
+        let limits = Arc::new(limits);
+        let spent = || limits.state.lock().unwrap().day.spent;
+        drop(limits.hold(&at_home("a"), false, 2.0).unwrap());
+        assert_eq!(spent(), 0.0);
+        let mut left = limits.hold(&at_home("a"), false, 2.0).unwrap();
+        left.sent = true;
+        drop(left);
+        assert_eq!(spent(), 2.0);
+        let mut done = limits.hold(&at_home("a"), false, 2.0).unwrap();
+        done.sent = true;
+        done.settle(0.5);
+        assert_eq!(spent(), 2.5);
+        assert_eq!(limits.state.lock().unwrap().held, 0.0);
+    }
+
+    #[test]
+    fn a_refused_request_counts_for_nobody() {
+        let (_dir, limits) = limits(None);
+        for _ in 0..500 {
+            _ = limits.pace(&from("a", "x"), Kind::Ask);
+        }
+        assert!(limits.pace(&from("b", "x"), Kind::Ask).is_ok());
+    }
+
+    #[test]
+    fn the_file_does_not_say_who_was_here() {
+        let (dir, limits) = limits(Some(100.0));
+        let file = dir.path().join("spent.json");
+        std::fs::write(&file, r#"{"number":5,"spent":1.5,"listening":0.5}"#).unwrap();
+        let old = Limits::open(file.clone(), Some(100.0)).unwrap();
+        assert_eq!(old.state.lock().unwrap().day.spent, 1.5);
+        limits.spend(&from("0123456789abcdef", "203.0.113.7"), 1.0, false);
+        let raw = std::fs::read_to_string(file).unwrap();
+        assert!(!raw.contains("0123456789abcdef") && !raw.contains("203.0.113.7"));
+    }
+
+    #[test]
+    fn a_whole_home_counts_as_one_address() {
+        let near = |a: &str| neighbourhood(a.parse().unwrap());
+        assert_eq!(near("2001:db8:1:2::1"), near("2001:db8:1:2:ffff::9"));
+        assert_ne!(near("2001:db8:1:2::1"), near("2001:db8:1:3::1"));
+        assert_eq!(near("::ffff:203.0.113.7"), near("203.0.113.7"));
+        assert_ne!(near("203.0.113.7"), near("203.0.113.8"));
     }
 }

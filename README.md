@@ -96,11 +96,20 @@ Set `KITABOLO_CONTACT` to your email or website if you run Kitabolo for others. 
 
 See how long each step took and what it cost with `cargo run --release -- usage`. The notes are kept in `data/usage.jsonl` and never hold what was said or read.
 
+A request that was sent to Sarvam counts even if the visitor leaves before the answer. What it costs at most is set aside first, so many requests at once cannot pass the limit together.
+
 Reading a scanned page costs ₹0.50, once. Adding a scan reads only its first page, or up to three if it starts with blank ones. Pages of typed text cost nothing. A page with a large picture counts as scanned unless it has a full page of text with it. In a typed PDF of more than 1,000 pages, pages that are pictures are left out.
 
-Set `KITABOLO_DAILY_RUPEES` to stop calling Sarvam once that much is spent in a day. One visitor can use a quarter of it, and listening can use at most 40%. Use at least ₹5, because reading aloud sets ₹1.20 aside for each sentence and must fit in one visitor's quarter. Pages that were already opened keep working. Without it there is no spending limit, only a limit on requests per minute. With a limit set, Kitabolo also stops spending when it cannot save the record of what was spent (`data/spent.json`), and it does not start with a damaged one.
+Set `KITABOLO_DAILY_RUPEES` to stop calling Sarvam once that much is spent in a day. One visitor can use a quarter of it, everyone at one network address together half, and listening at most 40%. Use at least ₹5, because a long sentence sets up to ₹1.20 aside before it is read aloud, and that must fit in one visitor's quarter. Pages that were already translated or read aloud keep working while they are still saved. Without it there is no spending limit, only a limit on requests per minute.
 
-Kitabolo answers only at `localhost` and `127.0.0.1`. Set `KITABOLO_HOSTS=books.example.org` to run it under another name.
+What was spent is kept in `data/spent.json` and survives a restart. Visitors and addresses are in it only as scrambled names that change every day. With a limit set, Kitabolo also stops spending when it cannot save this file, and it does not start with a damaged one.
+
+Kitabolo answers only at `localhost` and `127.0.0.1`. To run it under another name, put a proxy with HTTPS in front of it on the same computer and set:
+
+- `KITABOLO_HOSTS=books.example.org`: the name. Kitabolo then starts only with a daily limit.
+- `KITABOLO_ADDRESS_HEADER=x-forwarded-for`: the header in which your proxy writes the visitor's address. The proxy must set it itself, or visitors can make up an address. Without it, all visitors count as one address.
+
+Beside the library, Kitabolo keeps at most about 5 GB: 2 GB of readers' own books, and 1 GB each of fetched books and articles, of numbers for finding pages by meaning, and of translations and voices. When the last part is full, what was not used for longest is removed and made again when someone asks.
 
 ## Sarvam models
 

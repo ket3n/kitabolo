@@ -102,10 +102,11 @@ pub fn feedback(steps: &[Value], screen: &Screen) -> Value {
     json!({"did": did, "undo": undo.filter(|u| !u.is_empty())})
 }
 
-/// The steps with every value inside its range, for the page to carry out.
+/// The steps with every setting inside its range. Page moves stay as they were asked, because only the
+/// page knows how to turn a leaf and to say that the book ends there.
 pub fn allowed(steps: &[Value], told: &Value) -> Vec<Value> {
     let keep = |(step, did): (&Value, &Value)| {
-        if did["limit"] == true && did["to"].is_number() {
+        if did["limit"] == true && did["to"].is_number() && step["do"] != "page" {
             json!({"do": step["do"], "to": did["to"]})
         } else {
             step.clone()
@@ -138,10 +139,13 @@ mod tests {
             Value::from(allowed(&steps, &told)),
             json!([
                 {"do": "speed", "to": 1.3}, {"do": "volume", "to": 100.0}, {"do": "letters", "by": 1},
-                {"do": "page", "to": 55.0}, {"do": "open", "text": "Kim"}, {"do": "page", "to": 900}
+                {"do": "page", "to": 900}, {"do": "open", "text": "Kim"}, {"do": "page", "to": 900}
             ])
         );
         assert_eq!(told["did"][5], steps[5]);
+        let faster = [json!({"do": "speed", "by": 0.1})];
+        let unsaid = Screen::default();
+        assert_eq!(allowed(&faster, &feedback(&faster, &unsaid)), faster);
     }
 
     fn screen() -> Screen {

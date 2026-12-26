@@ -167,7 +167,7 @@ pub struct Screen {
     pub now: Now,
 }
 
-#[derive(Default, Clone, Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(default)]
 pub struct Now {
     pub title: String,
@@ -179,6 +179,22 @@ pub struct Now {
     pub letters: f64,
     pub lights: bool,
     pub night: bool,
+}
+
+impl Default for Now {
+    fn default() -> Self {
+        Self {
+            title: String::new(),
+            page: 0,
+            of: 0,
+            language: String::new(),
+            speed: 1.0,
+            volume: 75.0,
+            letters: 0.0,
+            lights: true,
+            night: false,
+        }
+    }
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Serialize)]

@@ -116,7 +116,7 @@ Every reply with steps has `feedback`, so that the reader can see what was done:
 | Request | Reply |
 | --- | --- |
 | `GET /api/page/{id}` | `title`, `author`, `number`, `of`, `language`, `url`, `parts`, each a list of paragraphs, and `heads`, the numbers of the paragraphs that are headings, counted through all parts. The first page of an article also has `minutes` and `contents`, all its headings as `id`, `i` and `text`. The next page is `id + 1`. `scan` is true for a page of a scanned PDF, and `state` says whether its words are here. See [Scanned books](#scanned-books). |
-| `GET /api/page/{id}/translate?language=ta-IN` | one JSON line for each part as it is ready: `{"part": 0, "lines": ["…"]}`, or `error` and `code`. Parts can arrive in any order. |
+| `GET /api/page/{id}/translate?language=ta-IN` | one JSON line for each part as it is ready: `{"part": 0, "lines": ["…"]}`, or `error` and `code`. Parts can arrive in any order. Add `&ahead=true` for a page that the reader has not reached, so that it does not hold up others, and drop the request when the page is no longer wanted. |
 | `GET /api/page/{id}/part/{part}?language=ta-IN` | the lines of one part, to try again |
 | `GET /api/page/{id}/go/{to}` | `id` and `scene` of a chapter, where `to` is `start`, `next` or `back`, or null. Add `?scene=` with the paragraph the reader is at to find a chapter further down the same page. It is also null when a page on the way has not been read yet. |
 | `GET /api/page/{id}/contents?language=ta-IN` | the names of an article's parts in that language, in the order of `contents`. Ask with the first page. |

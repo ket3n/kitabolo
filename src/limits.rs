@@ -55,7 +55,7 @@ impl Kind {
         match self {
             Kind::Listen => (30, minute),
             Kind::Ask => (30, minute),
-            Kind::Read => (60, minute),
+            Kind::Read => (120, minute),
             Kind::Speak => (60, minute),
             Kind::Upload => (10, 60 * minute),
         }

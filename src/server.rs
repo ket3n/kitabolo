@@ -9,7 +9,7 @@ use crate::{
     import::{self, Opened},
     intent::{Act, Intent, Screen, call, names, understand, wakes},
     limits::{Kind, Limits, Stop, Visitor, neighbourhood},
-    sarvam::{Busy, Gone, Heard, Unsure},
+    sarvam::{Busy, Gone, Heard, Need, Unsure},
     shelf::{No, Shelf},
     sources::{self, Seen, Site},
     talk,
@@ -1204,10 +1204,18 @@ async fn contents(
     Ok(Json(desk.parts_named(&page, &q.language).await?))
 }
 
+#[derive(Deserialize)]
+struct Translate {
+    language: String,
+    /// The reader has not reached this page yet.
+    #[serde(default)]
+    ahead: bool,
+}
+
 async fn translate(
     desk: Desk,
     Param(id): Param<u32>,
-    Query(q): Query<In>,
+    Query(q): Query<Translate>,
 ) -> Result<Response, Fail> {
     desk.pace(Kind::Read)?;
     language(&q.language)?;
@@ -1215,10 +1223,13 @@ async fn translate(
     let clock = Instant::now();
     let work: FuturesUnordered<_> = (0..groups(&page.text).len())
         .map(|part| {
-            let (desk, page, code) = (desk.clone(), page.clone(), q.language.clone());
-            // Goes on when the reader leaves, because it is paid for and saved for the next time.
+            let (page, code, here) = (page.clone(), q.language.clone(), Arc::new(()));
+            let need = if q.ahead { Need::Ahead } else { Need::Page };
+            let desk = desk.needed_for(need, Arc::downgrade(&here));
+            // What was sent goes on when the reader leaves, because it is paid for and saved for the next time.
             let work = tokio::spawn(async move { desk.translated(&page, part, &code).await });
             async move {
+                let _here = here;
                 let line = match work.await.map_err(Into::into).flatten() {
                     Ok(lines) => json!({"part": part, "lines": lines, "ms": ms(clock)}),
                     Err(e) => {

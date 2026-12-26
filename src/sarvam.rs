@@ -7,18 +7,20 @@ use crate::{
 };
 use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, prelude::BASE64_STANDARD};
-use reqwest::{Client, RequestBuilder, StatusCode, multipart, redirect::Policy};
+use reqwest::{Client, RequestBuilder, Response, StatusCode, multipart, redirect::Policy};
 use serde_json::{Value, json};
 use std::{
-    collections::HashSet,
+    collections::{HashSet, VecDeque},
     fmt::Write,
-    sync::Arc,
+    sync::{Arc, Mutex, Weak},
     time::{Duration, Instant},
 };
 use tokio::{sync::Semaphore, time::sleep};
 
 const BASE: &str = "https://api.sarvam.ai";
 const PATIENCE: u64 = 12;
+const LONGEST_WAIT: Duration = Duration::from_secs(45);
+const MINUTE: Duration = Duration::from_secs(60);
 const DECIDE_LIMIT: Duration = Duration::from_millis(2500);
 const LONGEST_LOOK: Duration = Duration::from_secs(150);
 const GONE: &[StatusCode] = &[
@@ -37,8 +39,8 @@ pub const SEE_PRICE: f64 = 0.5;
 
 /// Rupees per token, character and second, from the Sarvam price list of December 2026.
 mod price {
-    pub const CHAT_IN: f64 = 10.0 / 1e6;
-    pub const CHAT_OUT: f64 = 25.0 / 1e6;
+    pub const CHAT: (f64, f64) = (10.0 / 1e6, 25.0 / 1e6);
+    pub const SECOND_CHAT: (f64, f64) = (35.0 / 1e6, 90.0 / 1e6);
     pub const EMBED: f64 = 2.0 / 1e6;
     pub const DECIDE_IN: f64 = 4.0 / 1e6;
     pub const SPEAK: f64 = 2.0 / 1e3;
@@ -55,6 +57,45 @@ impl std::fmt::Display for Busy {
 }
 
 impl std::error::Error for Busy {}
+
+/// This model has no room for a request, but another one may.
+#[derive(Debug)]
+struct Full;
+
+impl std::fmt::Display for Full {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        Busy.fmt(f)
+    }
+}
+
+impl std::error::Error for Full {}
+
+/// What an answer is for. When requests run short, talking goes before the open page, and the open
+/// page before one that the reader has not reached.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub enum Need {
+    #[default]
+    Talk,
+    Page,
+    Ahead,
+}
+
+impl Need {
+    fn share(self, most: usize) -> usize {
+        match self {
+            Self::Talk => most,
+            Self::Page => most * 4 / 5,
+            Self::Ahead => most * 2 / 5,
+        }
+    }
+
+    fn patience(self) -> Duration {
+        match self {
+            Self::Talk => Duration::from_secs(PATIENCE),
+            _ => LONGEST_WAIT,
+        }
+    }
+}
 
 /// Sarvam may have taken a page and lost the answer, so sending it again could cost twice.
 #[derive(Debug)]
@@ -84,12 +125,17 @@ impl std::error::Error for Gone {}
 pub struct Sarvam {
     line: Arc<Line>,
     payer: Option<(Arc<Limits>, Visitor)>,
+    need: Need,
+    /// Gone once nobody waits for the answer any more.
+    waiting: Option<Weak<()>>,
+    second_first: bool,
 }
 
 struct Line {
     http: Client,
     key: Option<String>,
-    chat: Room,
+    chat: Model,
+    second_chat: Model,
     decide: Room,
     embed: Room,
     hand_in: Room,
@@ -98,12 +144,63 @@ struct Line {
     speak: Room,
 }
 
+struct Model {
+    id: &'static str,
+    path: &'static str,
+    without_thinking: Value,
+    price: (f64, f64),
+    room: Room,
+}
+
+/// Keeps the requests of the last minute under what Sarvam allows for a model.
+struct Pace {
+    most: usize,
+    lately: Mutex<Lately>,
+}
+
+#[derive(Default)]
+struct Lately {
+    begun: VecDeque<Instant>,
+    closed_until: Option<Instant>,
+}
+
+impl Pace {
+    fn new(most: usize) -> Self {
+        Self {
+            most,
+            lately: Mutex::default(),
+        }
+    }
+
+    /// Counts one more request, or tells how long until there is room for it.
+    fn take(&self, need: Need, now: Instant) -> Result<(), Duration> {
+        let mut lately = self.lately.lock().unwrap();
+        if let Some(until) = lately.closed_until.filter(|&until| until > now) {
+            return Err(until - now);
+        }
+        while lately.begun.front().is_some_and(|&t| t + MINUTE <= now) {
+            lately.begun.pop_front();
+        }
+        let share = need.share(self.most);
+        if let Some(over) = lately.begun.len().checked_sub(share) {
+            return Err(lately.begun[over] + MINUTE - now);
+        }
+        lately.begun.push_back(now);
+        Ok(())
+    }
+
+    fn close(&self, time: Duration) {
+        self.lately.lock().unwrap().closed_until = Some(Instant::now() + time);
+    }
+}
+
 /// How many calls of one kind may run at once.
 struct Room {
     name: &'static str,
     /// Whether every call that arrives costs money, so it is paid before and never repeated blindly.
     once: bool,
     slots: Semaphore,
+    pace: Option<Pace>,
 }
 
 impl Room {
@@ -112,6 +209,14 @@ impl Room {
             name,
             once: false,
             slots: Semaphore::new(most),
+            pace: None,
+        }
+    }
+
+    fn paced(name: &'static str, most: usize, each_minute: usize) -> Self {
+        Self {
+            pace: Some(Pace::new(each_minute)),
+            ..Self::new(name, most)
         }
     }
 }
@@ -159,6 +264,11 @@ fn most_tokens(body: &Value) -> f64 {
     body.to_string().len() as f64 / 2.0
 }
 
+fn asked_to_wait(reply: &Response) -> Option<u64> {
+    let wait = reply.headers().get("retry-after")?;
+    wait.to_str().ok()?.parse().ok()
+}
+
 fn seconds_of(audio: &[u8]) -> f64 {
     let number = |at: usize| Some(u32::from_le_bytes(audio.get(at..at + 4)?.try_into().ok()?));
     // The rate and the size of a sample decide the length. The bytes for each second are only a note.
@@ -183,7 +293,21 @@ impl Sarvam {
             key: std::env::var("SARVAM_API_KEY")
                 .ok()
                 .filter(|k| !k.trim().is_empty()),
-            chat: Room::new("chat", 10),
+            // Sarvam allows 60 and 50 a minute. A few are left for what it counts differently.
+            chat: Model {
+                id: "sarvam-105b",
+                path: "/v1/chat/completions",
+                without_thinking: Value::Null,
+                price: price::CHAT,
+                room: Room::paced("chat", 12, 56),
+            },
+            second_chat: Model {
+                id: "gemma4",
+                path: "/v2/chat/completions",
+                without_thinking: "none".into(),
+                price: price::SECOND_CHAT,
+                room: Room::paced("second chat", 12, 46),
+            },
             decide: Room::new("decide", 10),
             embed: Room::new("embed", 4),
             hand_in: Room {
@@ -197,13 +321,33 @@ impl Sarvam {
         Ok(Self {
             line: Arc::new(line),
             payer: None,
+            need: Need::Talk,
+            waiting: None,
+            second_first: false,
         })
     }
 
     pub fn paid_by(&self, limits: &Arc<Limits>, visitor: &Visitor) -> Self {
         Self {
-            line: self.line.clone(),
             payer: Some((limits.clone(), visitor.clone())),
+            ..self.clone()
+        }
+    }
+
+    /// For work that is not begun once nobody holds `waiting` any more.
+    pub fn needed_for(&self, need: Need, waiting: Weak<()>) -> Self {
+        Self {
+            need,
+            waiting: Some(waiting),
+            ..self.clone()
+        }
+    }
+
+    /// Asks the second model first, for when the first one's answer was no good.
+    pub fn second_opinion(&self) -> Self {
+        Self {
+            second_first: true,
+            ..self.clone()
         }
     }
 
@@ -237,15 +381,15 @@ impl Sarvam {
         for attempt in 0..5 {
             let slot = room.slots.acquire().await?;
             let request = make().header("api-subscription-key", key);
-            let sent = |hold: &mut Option<Hold>, yes| {
+            let on_its_way = |hold: &mut Option<Hold>, yes| {
                 if let Some(hold) = hold {
                     hold.sent = yes;
                 }
             };
-            sent(&mut hold, true);
+            on_its_way(&mut hold, true);
             let reply = request.send().await;
-            if reply.as_ref().is_ok_and(|r| !r.status().is_success()) || reply.is_err() {
-                sent(&mut hold, false);
+            if !reply.as_ref().is_ok_and(|r| r.status().is_success()) {
+                on_its_way(&mut hold, false);
             }
             let reply = match reply {
                 Err(error) if room.once && !error.is_connect() => {
@@ -275,6 +419,15 @@ impl Sarvam {
                     .context(NO_ANSWER)?,
             };
             let status = reply.status();
+            if let Some(pace) = &room.pace
+                && (status == StatusCode::TOO_MANY_REQUESTS || status.is_server_error())
+            {
+                let wait = asked_to_wait(&reply).unwrap_or(3).clamp(1, 20);
+                eprintln!("Sarvam {status} for {}: closed for {wait} s", room.name);
+                pace.close(Duration::from_secs(wait));
+                self.failed(room, started);
+                bail!(Full);
+            }
             if status.is_success() {
                 let reply = match reply.json().await {
                     Err(error) if room.once => {
@@ -307,11 +460,7 @@ impl Sarvam {
                 }
                 bail!(NO_ANSWER);
             }
-            let wait = reply
-                .headers()
-                .get("retry-after")
-                .and_then(|v| v.to_str().ok()?.parse::<u64>().ok())
-                .unwrap_or(1 << attempt);
+            let wait = asked_to_wait(&reply).unwrap_or(1 << attempt);
             drop(slot);
             if started.elapsed().as_secs() + wait > PATIENCE {
                 break;
@@ -362,25 +511,71 @@ impl Sarvam {
         self.complete(messages.into(), 0.0, max).await
     }
 
+    /// The first model with room for one more request. Waits for one if both are full.
+    async fn model(&self, since: Instant) -> Result<&Model> {
+        let Line {
+            chat, second_chat, ..
+        } = &*self.line;
+        let models = if self.second_first {
+            [second_chat, chat]
+        } else {
+            [chat, second_chat]
+        };
+        // Pages ahead can wait, so they do not use up the second model.
+        let models = &models[..if self.need == Need::Ahead { 1 } else { 2 }];
+        loop {
+            let left = |waiting: &Weak<()>| waiting.strong_count() == 0;
+            ensure!(!self.waiting.as_ref().is_some_and(left), Busy);
+            ensure!(since.elapsed() < self.need.patience(), Busy);
+            let mut soonest = MINUTE;
+            for model in models {
+                let pace = model.room.pace.as_ref().context("no pace")?;
+                match pace.take(self.need, Instant::now()) {
+                    Ok(()) => return Ok(model),
+                    Err(wait) => soonest = soonest.min(wait),
+                }
+            }
+            ensure!(since.elapsed() + soonest < self.need.patience(), Busy);
+            sleep(soonest.min(LOOK_AGAIN)).await;
+        }
+    }
+
     async fn complete(&self, messages: Value, temperature: f32, max: u32) -> Result<String> {
+        let since = Instant::now();
+        loop {
+            let model = self.model(since).await?;
+            match self.ask(model, &messages, temperature, max).await {
+                Err(error) if error.is::<Full>() => {}
+                reply => return reply,
+            }
+        }
+    }
+
+    async fn ask(
+        &self,
+        model: &Model,
+        messages: &Value,
+        temperature: f32,
+        max: u32,
+    ) -> Result<String> {
         let body = json!({
-            "model": "sarvam-105b",
+            "model": model.id,
             "messages": messages,
             "temperature": temperature,
             "max_tokens": max,
-            "reasoning_effort": null,
+            "reasoning_effort": model.without_thinking,
         });
-        let url = format!("{BASE}/v1/chat/completions");
+        let url = format!("{BASE}{}", model.path);
         let limit = Duration::from_millis(3000 + u64::from(max) * 15);
-        let most = most_tokens(&body) * price::CHAT_IN + f64::from(max) * price::CHAT_OUT;
+        let (price_in, price_out) = model.price;
+        let most = most_tokens(&body) * price_in + f64::from(max) * price_out;
         let reply = self
             .send(
-                &self.line.chat,
+                &model.room,
                 most,
                 |r| {
                     let tokens = |kind: &str| r["usage"][kind].as_f64().unwrap_or_default();
-                    tokens("prompt_tokens") * price::CHAT_IN
-                        + tokens("completion_tokens") * price::CHAT_OUT
+                    tokens("prompt_tokens") * price_in + tokens("completion_tokens") * price_out
                 },
                 || self.line.http.post(&url).json(&body).timeout(limit),
             )
@@ -624,6 +819,38 @@ impl Sarvam {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keeps_room_for_talking_when_requests_run_short() {
+        let (pace, now) = (Pace::new(10), Instant::now());
+        let taken = |need, now| (0..20).take_while(|_| pace.take(need, now).is_ok()).count();
+        assert_eq!(taken(Need::Ahead, now), 4);
+        assert_eq!(taken(Need::Page, now), 4);
+        assert_eq!(taken(Need::Talk, now), 2);
+        assert_eq!(pace.take(Need::Talk, now), Err(MINUTE));
+        let later = now + MINUTE;
+        assert_eq!(taken(Need::Talk, later), 10);
+        pace.close(Duration::from_secs(5));
+        assert!(pace.take(Need::Talk, later + MINUTE).is_ok());
+        assert!(pace.take(Need::Talk, now).is_err());
+    }
+
+    #[tokio::test]
+    async fn gives_up_in_time_although_a_model_has_room() {
+        let sarvam = Sarvam::new().unwrap();
+        let long_ago = Instant::now() - Duration::from_secs(PATIENCE);
+        assert!(sarvam.model(long_ago).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn does_not_begin_what_nobody_waits_for() {
+        let here = Arc::new(());
+        let sarvam = Sarvam::new().unwrap();
+        let asked = sarvam.needed_for(Need::Page, Arc::downgrade(&here));
+        assert!(asked.model(Instant::now()).await.is_ok());
+        drop(here);
+        assert!(asked.model(Instant::now()).await.is_err());
+    }
 
     #[tokio::test]
     async fn refuses_a_clip_that_is_too_long() {

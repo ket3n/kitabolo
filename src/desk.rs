@@ -3,7 +3,7 @@ use crate::{
     library::{front_matter, is_heading, is_sign},
     limits::{Kind, Limits, Visitor},
     meaning::Meaning,
-    sarvam::Sarvam,
+    sarvam::{Need, Sarvam},
     scan::Scans,
     shelf::{No, Page, Shelf},
     sources::Sources,
@@ -19,7 +19,7 @@ use std::{
     collections::{HashMap, VecDeque},
     ops::Range,
     path::{Path, PathBuf},
-    sync::{Arc, LazyLock, Mutex},
+    sync::{Arc, LazyLock, Mutex, Weak},
     time::Duration,
 };
 use tokio::sync::{OnceCell, Semaphore};
@@ -175,7 +175,7 @@ pub fn groups(text: &str) -> Vec<Vec<&str>> {
     let mut out: Vec<Vec<&str>> = Vec::new();
     let mut size = 0;
     for para in text.lines() {
-        let limit = if out.len() <= 1 { 450 } else { 1100 };
+        let limit = if out.len() <= 1 { 700 } else { 1300 };
         if out.is_empty() || size + para.len() > limit {
             out.push(Vec::new());
             size = 0;
@@ -364,12 +364,19 @@ impl Desk {
                     "Translate this part of a book into natural, flowing {name}, written fully in the {name} script. Keep every detail. Use the right verb gender for each person. The title of the book comes first, only to tell you what the part is from. The paragraphs are numbered. Return the same numbers, each paragraph on one line. Output only the numbered lines."
                 );
                 let system = &system;
-                let lines = match self.numbered_lines(system, title, paras).await? {
+                let second = &self.sarvam.second_opinion();
+                let mut lines = self.numbered_lines(&self.sarvam, system, title, paras).await?;
+                if lines.is_none() {
+                    lines = self.numbered_lines(second, system, title, paras).await?;
+                }
+                let lines = match lines {
                     Some(lines) => lines,
                     None => {
                         try_join_all(paras.iter().map(|p| async move {
-                            for _ in 0..3 {
-                                if let Some(mut line) = self.numbered_lines(system, title, &[p]).await? {
+                            for sarvam in [&self.sarvam, second, &self.sarvam] {
+                                if let Some(mut line) =
+                                    self.numbered_lines(sarvam, system, title, &[p]).await?
+                                {
                                     return Ok(line.remove(0));
                                 }
                             }
@@ -388,6 +395,7 @@ impl Desk {
 
     async fn numbered_lines(
         &self,
+        sarvam: &Sarvam,
         system: &str,
         title: &str,
         paras: &[&str],
@@ -397,7 +405,7 @@ impl Desk {
             .map(|(n, p)| format!("{}. {p}\n", n + 1))
             .collect();
         let user = format!("Title: {}\n\n{list}", one_line(title));
-        let reply = self.sarvam.chat(system, &user, 3500).await?;
+        let reply = sarvam.chat(system, &user, 3500).await?;
         Ok(numbered(&reply, paras.len()).filter(|lines| faithful(paras, lines)))
     }
 
@@ -412,6 +420,14 @@ impl Desk {
             code,
         )
         .await
+    }
+
+    /// The same visitor, for work that stops waiting for its turn once `waiting` is gone.
+    pub fn needed_for(&self, need: Need, waiting: Weak<()>) -> Self {
+        Self {
+            sarvam: self.sarvam.needed_for(need, waiting),
+            ..self.clone()
+        }
     }
 
     async fn voice(&self, own_book: Option<u32>, text: &str, code: &str) -> Result<Sound> {

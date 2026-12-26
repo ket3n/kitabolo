@@ -120,6 +120,7 @@ Beside the library, Kitabolo keeps at most about 5 GB: 2 GB of readers' own book
 | Saaras (`saaras:v4`) | Speech to text |
 | Prism (`sarvam-prism`) | Decides if speech is for the app, what kind of request it is, and whether enough is known to search |
 | Sarvam-105B (`sarvam-105b`) | Turns speech into steps, talks back, recalls books, chooses what to search and offer, translates, answers questions |
+| Gemma 4 (`gemma4`), on Sarvam | Takes over the same work when Sarvam-105B has no room for more requests in this minute, or gave an unusable translation |
 | EmbeddingGemma 2 (`embeddinggemma-2`), on Sarvam | Finds pages by meaning across languages |
 | Sarvam Vision (`sarvam-vision-v1`) | Reads photos and scanned books |
 | Bulbul (`bulbul:v4-flash`) | Reads aloud |

@@ -1,6 +1,6 @@
 import { $, button, call, fly, get, make, memory, remember, still, t } from "./base.js";
 import { cover, line, where } from "./covers.js";
-import { setMood, tell, trouble } from "./mood.js";
+import { confirm, setMood, tell, trouble } from "./mood.js";
 import { enter, showsAs, forgetPlace } from "./trail.js";
 import { clear, view } from "./view.js";
 
@@ -45,7 +45,7 @@ export function draw() {
   }));
 }
 function row(item) {
-  const li = make("li"), open = button("", () => take(item, open), "open"), remove = button(t("remove"), () => drop(item), "remove");
+  const li = make("li"), open = button("", () => take(item, open), "open"), remove = button(t("remove"), () => item.own ? confirm(t("ask_delete", { title: item.title }), () => drop(item)) : drop(item), "remove");
   open.dataset.first = item.first;
   open.setAttribute("aria-label", `${item.title}, ${item.by}. ${where(item)}`);
   if (item.kind === "book") {
@@ -76,7 +76,7 @@ function keep(first) {
 }
 function erase({ first, own: id }) {
   keep(first);
-  const sent = call(`/api/library/${id}`, { method: "DELETE", keepalive: true }).then(() => { own = own.filter(book => book.first !== first); }, trouble).finally(() => deleting.delete(sent));
+  const sent = call(`/api/library/${id}`, { method: "DELETE", keepalive: true }).then(() => { own = own.filter(book => book.first !== first); }, error => { trouble(error); if (document.body.dataset.view === "shelf") drawAll(); }).finally(() => deleting.delete(sent));
   deleting.add(sent);
 }
 function eraseLater(item) {
@@ -103,7 +103,7 @@ export function drop(item) {
     tell(t("undone"), [], 1600);
     return true;
   };
-  tell(t("off_shelf", { title: item.title }), [[t("undo"), undo]], UNDO_TIME);
+  tell(t(item.own ? "deleted" : "off_shelf", { title: item.title }), [[t("undo"), undo]], UNDO_TIME);
   setMood("done");
   setTimeout(() => setMood("ready"), 1200);
   return undo;
@@ -140,6 +140,7 @@ export async function settleOn(item, from) {
   showShelf(true);
   const front = placeOf(item)?.querySelector(".cover");
   if (!front) return;
+  front.closest(".open").focus({ preventScroll: true });
   front.scrollIntoView({ block: "nearest", behavior: "instant" });
   front.style.visibility = "hidden";
   const ghost = await travel(item, from, front.getBoundingClientRect());

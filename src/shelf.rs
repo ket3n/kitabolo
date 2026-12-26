@@ -704,6 +704,34 @@ impl Shelf {
             })
     }
 
+    /// The title and author of a book here whose full title was said.
+    pub fn titled(&self, reader: &str, said: &str) -> Option<(String, String)> {
+        let spoken = |s: &str| {
+            let low = s.to_lowercase().replace(['\'', '’'], "");
+            let words = low.split(|c: char| !c.is_alphanumeric() && !index::letter(c));
+            let words: Vec<&str> = words.filter(|w| !w.is_empty()).collect();
+            format!(" {} ", words.join(" "))
+        };
+        let heard = spoken(said);
+        let own = self.own_books(reader);
+        let own = own.iter().map(|b| (&b.2.title, &b.2.author));
+        let all = self.library.books.iter().map(|b| (&b.title, &b.author));
+        own.chain(all)
+            .filter(|(title, author)| {
+                let main = title.split([';', ':', '\n']).next().unwrap_or(title);
+                let whole = title_words(main).len();
+                let writer = || {
+                    let names = spoken(author);
+                    names
+                        .split_whitespace()
+                        .any(|w| w.chars().count() > 3 && heard.contains(&format!(" {w} ")))
+                };
+                whole > 0 && heard.contains(&spoken(main)) && (whole > 1 || writer())
+            })
+            .max_by_key(|(title, _)| title.len())
+            .map(|(title, author)| (title.clone(), author.clone()))
+    }
+
     pub fn search(&self, query: &str, k: usize, within: Range<u32>) -> Vec<u32> {
         let hits = if within.start < ADDED {
             self.library.search(query, k + 4, within)
@@ -857,6 +885,9 @@ mod tests {
         assert!(
             shelf.book("asha", "Blue lamp", "").is_some() && shelf.page_for("ravi", 0).is_some()
         );
+        assert!(shelf.titled("asha", "find the blue lamp for me").is_some());
+        assert!(shelf.titled("asha", "a lamp that is blue").is_none());
+        assert!(shelf.titled("ravi", "find the blue lamp").is_none());
         assert_eq!(shelf.page(page + 1).unwrap().text, "दीया बुझ गया।");
         let range = shelf.own_books("asha")[0].1.range.clone();
         assert_eq!(shelf.search("बुझ", 1, range), [page + 1]);

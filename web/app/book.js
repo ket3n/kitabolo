@@ -14,7 +14,7 @@ export function follow(asked, went) { explain = asked; moved = went; }
 export function stop() { if (book.leaf) drop(); book.turning++; }
 export function empty() {
   book.turning++;
-  Object.assign(book, { leaf: null, flow: null, blocks: [], rows: [], columns: [], at: 0, chapter: "" });
+  Object.assign(book, { leaf: null, flow: null, blocks: [], rows: [], columns: [], at: 0, chapter: "", top: null });
   box.replaceChildren();
 }
 
@@ -69,6 +69,8 @@ function lay(fresh = 0) {
     ? block.paras.map((words, i) => ({ id: block.id, i, el: Object.assign(make("p", words, block.heads.has(i) ? "head" : ""), block.heads.has(i) && { role: "heading", ariaLevel: 3 }) })).filter(row => row.el.firstChild)
     : [{ id: block.id, i: 0, el: wordless(block, retry), plain: true }]);
   if (fresh) book.rows.find(row => row.id === fresh)?.el.classList.add("fresh");
+  const begins = book.top && book.rows.findIndex(row => row.id === book.top.id && row.i === book.top.i);
+  if (begins > 0) book.rows[book.rows[begins - 1].el.role === "heading" ? begins - 1 : begins].el.classList.add("top");
   flow.append(...book.rows.map(row => row.el));
   box.replaceChildren(flow);
   const top = flow.getBoundingClientRect().top;
@@ -162,7 +164,9 @@ export async function build(to, blocks) {
   const run = ++book.turning;
   blocks ??= [await load(to.id)];
   if (run !== book.turning || !reading()) return false;
-  Object.assign(book, { leaf: null, blocks, fresh: 0, odd: 0 });
+  // A place at the start of a paragraph begins its own page, so that nothing before it is read by mistake.
+  const top = to.i > 0 && !to.offset ? { id: to.id, i: to.i } : blocks.some(block => block.id === book.top?.id) ? book.top : null;
+  Object.assign(book, { leaf: null, blocks, fresh: 0, odd: 0, top });
   measure();
   lay();
   show(to);
@@ -171,6 +175,7 @@ export async function build(to, blocks) {
 }
 function show(to) {
   const row = rowOf(to), column = columnOf(row, row.i === to.i ? to.offset ?? 0 : 0);
+  if (book.top?.id === row.id && book.top.i === row.i) book.odd = book.single ? 0 : column % 2;
   book.at = column - (book.single ? 0 : (column - book.odd) % 2);
   draw();
   seen();
@@ -274,11 +279,12 @@ async function reach(way) {
     draw();
     return true;
   }
+  const here = place();
   book.blocks.unshift(block);
   if (book.blocks.length > MOST_LOADED) book.blocks.pop();
   book.fresh = end;
   lay(end);
-  const column = columnOf(book.rows.find(row => row.id === end), 0);
+  const column = columnOf(rowOf(here), here.offset);
   Object.assign(book, { at: column, odd: column % 2 });
   draw();
   return true;

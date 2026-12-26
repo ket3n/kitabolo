@@ -24,6 +24,7 @@ export async function home() {
   const known = GREETINGS.findIndex(([code]) => code === memory.language);
   if (!greeting && known > 0) greeting = known;
   if (document.body.dataset.ear === "dozing") return void Object.assign(line, { className: "small", lang: memory.language, textContent: t("dozing") });
+  if (document.body.dataset.ear !== "on") return void Object.assign(line, { className: "lit", lang: memory.language, textContent: t("hello_quiet") });
   while (mine === run) {
     const [code, words] = GREETINGS[greeting++ % GREETINGS.length];
     Object.assign(line, { className: "lit", lang: code, textContent: words });

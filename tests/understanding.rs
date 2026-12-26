@@ -3,7 +3,7 @@ use kitabolo::{
     agent::{plan, respond},
     desk::language_name,
     import::language_of,
-    intent::{Act, Intent, Screen, understand},
+    intent::{Act, Intent, Screen, call, understand},
     sarvam::Sarvam,
 };
 use serde_json::Value;
@@ -222,4 +222,55 @@ async fn leaves_family_talk_alone() {
     let right = results.iter().filter(|r| r.0).count();
     println!("{right} of {} right", results.len());
     assert!(right as f32 >= 0.93 * results.len() as f32);
+}
+
+async fn spoken_to(set: &str, needed: f32) {
+    let data: Value =
+        serde_json::from_str(&std::fs::read_to_string("tests/spoken_to.json").unwrap()).unwrap();
+    let screens: HashMap<String, Screen> = serde_json::from_value(data["screens"].clone()).unwrap();
+    let phrases = data["phrases"].as_array().unwrap();
+    let phrases: Vec<&Value> = phrases.iter().filter(|p| p["set"] == set).collect();
+    let sarvam = Sarvam::new().unwrap();
+    let results: Vec<(bool, String)> = stream::iter(&phrases)
+        .map(|p| {
+            let (sarvam, screen) = (&sarvam, &screens[p["screen"].as_str().unwrap()]);
+            async move {
+                let said = p["say"].as_str().unwrap();
+                let got = calm(sarvam, said, screen).await.unwrap();
+                let act = got.act(screen.open.is_some(), screen.aloud);
+                let called = call(said).unwrap_or_default();
+                let want = p["want"].as_str().unwrap();
+                let right = match want {
+                    "ignored" => act == Act::Ignore,
+                    "sleep" => called == "sleep" || act == Act::Do && got.kind == "sleep",
+                    _ => called.is_empty() && act == Act::Do && want.contains(&got.kind),
+                };
+                let line = format!(
+                    "{want} | {said} | {act:?} {} {:.2} meant {:.2} | {called}",
+                    got.kind, got.sure, got.meant
+                );
+                (right, line)
+            }
+        })
+        .buffered(4)
+        .collect()
+        .await;
+    for (right, line) in &results {
+        println!("{} {line}", if *right { "ok   " } else { "WRONG" });
+    }
+    let right = results.iter().filter(|r| r.0).count();
+    println!("{right} of {} right", results.len());
+    assert!(right as f32 >= needed * results.len() as f32);
+}
+
+#[tokio::test]
+#[ignore = "calls Sarvam"]
+async fn knows_when_it_is_spoken_to() {
+    spoken_to("known", 0.9).await;
+}
+
+#[tokio::test]
+#[ignore = "calls Sarvam"]
+async fn knows_when_it_is_spoken_to_in_words_nobody_tuned_for() {
+    spoken_to("unseen", 0.85).await;
 }

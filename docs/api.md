@@ -77,18 +77,20 @@ The reply always has `act` and `intent`:
 | `do` | Use whichever of the fields below are there. |
 
 - `steps`: carry these out in order.
-- `question` and `answers`: ask the reader this and offer the answers.
+- `question` and `answers`: say this to the reader and offer the answers. It may be small talk, and `answers` may be empty. Send what the reader says next with `chat`, at most the last 4 exchanges. After small talk (`intent.kind` `none` or `chat`), send it as a new request instead, with the exchange in `screen.talk`.
 - `cards`: pages of books. `scene` is the paragraph to open at, and `why` is a reason when there is one.
 - `pieces`: articles and links. One with a `site` opens with `/api/article`, and `minutes` is about how long it takes to read. Any other opens its `url` on its own website.
 - `read`: true when the reader also asked to hear what is found, such as "tell me the story in which…".
 - `silent`: true when the sites for articles did not answer, so an empty list does not mean that there is nothing.
-- `missing`: a book that is not here. If `add` is a number, `/api/bring` can fetch it.
-- `exact`: false when only the book was found, not the page.
+- `missing`: a list of books that are not here. If `add` is a number, `/api/bring` can fetch that one. If it is null, no free copy is known, and `buy` lists shops as `{"shop": "Amazon", "url": "…"}`. Each `url` is the search page of that shop for this title and writer.
+- `exact`: false when only the book was found, not the page. With `intent.kind` `book` it means that the scene was not found and these are similar books.
+- `beyond`: `asked` and `of`, with `act` `check` and `intent.kind` `beyond`, when the open book has no such page. The step opens its last page.
+- `unread`: scanned books of the reader that were searched only in part, with `scan.read` and `scan.pages`.
 - none of these: `intent.kind` is the answer, such as `yes`, `no`, `pick` with `intent.item`, or `question`.
 
 #### Steps
 
-`page`, `chapter`, `speed`, `volume` and `letters` carry `to` or `by`. Speed is 0.7 to 1.3, volume 10 to 100 and letters -3 to 6, and the server keeps values inside that. `page` can also carry `part`, a percentage, or `last`, the pages before the last one. `language`, `lights`, `night` and `pick` carry `to`. `find`, `open` and `explain` carry `text`, and so does `remove`, where null means the open book. The rest are plain: `read`, `again`, `stop`, `myself` (pages to read by oneself), `bookmark`, `original`, `library`, `finished`, `home`, `goback` (the screen before), `more` (further results), `searches` (what was asked before), `add` (a book of their own), `help`, `close`, `done`, `sleep`, `mute`, `undo`.
+`page`, `chapter`, `speed`, `volume` and `letters` carry `to` or `by`. Speed is 0.7 to 1.3, volume 10 to 100 and letters -3 to 6, and the server keeps values inside that. `page` can also carry `part`, a percentage, or `last`, the pages before the last one. `language`, `lights`, `night` and `pick` carry `to`. `find`, `open` and `explain` carry `text`, and so does `remove`, where null means the open book. `define` carries `text`, a word on the open page: send it to `/api/answer` with its `sentence`. The rest are plain: `read`, `again`, `stop`, `myself` (pages to read by oneself), `bookmark`, `original`, `library`, `finished`, `home`, `goback` (the screen before), `more` (further results), `searches` (what was asked before), `add` (a book of their own), `help`, `close`, `done`, `sleep`, `mute`, `undo`.
 
 #### Feedback
 
@@ -105,6 +107,7 @@ Every reply with steps has `feedback`, so that the reader can see what was done:
 ```
 
 - `limit` is true when it could not go as far as was asked, such as past the last page.
+- One page forward or back with `now.held` has `"unit": "leaf"` and no `from` or `to`, because only the page knows how much text a leaf holds.
 - `undo` holds the steps that put everything back. It is null when nothing changed or when a step left the page, such as `find`, `open` or `chapter`. For those, the page keeps what it showed before.
 - The values come from `screen.now`, so send it with every request.
 
@@ -120,7 +123,7 @@ Every reply with steps has `feedback`, so that the reader can see what was done:
 | `GET /api/page/{id}/chapter?scene=4` | `title` of the chapter that paragraph is in, and `next`, the page where the next one starts. Either can be null. |
 | `POST /api/more` with `text`, `language`, `kind`, `plan`, `seen` | further `cards`, `pieces` and a list of `missing` books for an earlier search. `kind` is its `intent.kind`, `plan` comes from its reply, and `seen` has the `pages`, `titles` and `urls` already shown, at most 100 of each. All empty means that there is no more. |
 | `POST /api/article` with `site`, `language`, `title` from a piece | the first page of the article |
-| `POST /api/bring` with `id`, `text`, `language`, `plan`, `wanted` | fetches a missing book: `cards` and `exact`. `id` is `missing.add`, `plan` comes from the reply and `wanted` is its `intent.kind`. |
+| `POST /api/bring` with `id`, `text`, `language`, `plan`, `wanted` | fetches a missing book: `cards` and `exact`. `id` is the `add` of a missing book, `plan` comes from the reply and `wanted` is its `intent.kind`. |
 | `POST /api/answer` with `page`, `text`, `language` | `text`, an answer from the page. Add `sentence` to get the meaning of a word in it. |
 | `GET /api/library`, `POST /api/library?name=file.pdf`, `DELETE /api/library/{id}` | the reader's own books: list, add, remove. Each has `book`, `title`, `author`, `language`, `pages`, `first`, `id` and `scene`, and `scan` for a scanned PDF. Open it at `id`, and remove it with `book`. A file can have 30 MB, and a reader 30 books and 60 MB in total. |
 | `GET /api/info`, `GET /api/labels?language=ta-IN` | the languages, and all words of the page in that language. `{title}` and the like stand for a value. |

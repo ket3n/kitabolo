@@ -1,8 +1,8 @@
 # Kitabolo
 
-**Say what you want to read, in your own language.**
+**Your personal librarian. Talk to it, and it finds your next book, keeps your shelf and reads to you in your own language.**
 
-Kitabolo is a voice librarian for people who want to read more in their own Indian language. Ask for a topic, a story, a writer or a book, or describe a scene you half remember, such as "a cat that disappears until only its smile is left". Speak Hindi, Tamil, Marathi or any mix. It finds something real to read, shows it in your language and reads it aloud with you.
+Kitabolo is for people who want to read more in their own Indian language. Say hello, tell it what you feel like reading, or say that you do not know, and it helps you choose, as a librarian would. It finds books by title, writer or subject, or by a scene you half remember, such as "a cat that disappears until only its smile is left". It brings free books in while you wait, keeps them on your shelf with your own books, remembers where you stopped, and reads aloud in one of nine languages while you control everything by voice.
 
 Built for the Sarvam Year-End Hackathon, in the Read More Books track.
 
@@ -28,14 +28,16 @@ To find scenes better from the first request, also run `cargo run --release -- p
 
 ## What works
 
-- Ask for anything to read:
-  - **a topic or a question**: articles from Wikipedia, guides from Wikibooks and Wikivoyage, and links to other websites
-  - **a story, a poem or a writer**: Indian originals from Wikisource, such as Premchand's "ईदगाह", and books from Project Gutenberg
-  - **a scene you remember**: the page of the book where it happens
-  - **nothing in particular**: it asks you a short question first
+- Talk with it. It answers a greeting, asks a short question when your wish is still open, chooses for you when you do not know, and says so kindly when you ask for something a librarian cannot do.
+- Ask for anything to read. Books come first:
+  - **a title, a writer, a kind of story or a subject**: books that are here, and free ones from Project Gutenberg that it can bring in
+  - **a scene you remember**: the books it may be from, each opening at the page where it happens
+  - **an article, news or a question about the world**: articles from Wikipedia, guides from Wikibooks and Wikivoyage, and links to other websites
+  - **a book with no free copy that it knows of**: links that search for it at Amazon and Flipkart, where you can buy it
+- When no book fits, it looks for articles and for Indian originals on Wikisource, such as Premchand's "ईदगाह".
 - Read it in one of nine languages. Articles are often fetched in English, where there is more to read, and translated. Works first written in an Indian language are offered in the original when it is found.
 - Change the language you speak at any time. Kitabolo notices and answers in it, without being told. An open book stays in its language until you ask to change it.
-- Send it to sleep with "Kitabolo, stop" or "Kitabolo, bandh ho jao", and wake it with "Kitabolo, suno". The word "Listening" at the bottom does the same when you tap it. These few calls are matched by their sound, without a language model.
+- Send it to sleep with "Kitabolo, stop" or "Kitabolo, bandh ho jao", and wake it with "Kitabolo, suno", in any of the nine languages. The word "Listening" at the bottom does the same when you tap it. The usual calls are matched by their sound, without a language model.
 - Choose how to read. "Read myself" is a book in your hands, with pages that turn, a bookmark and underlines. "Read to me" reads aloud and follows the voice with a line under the words. An article is one long page with its parts listed beside it and the minutes that are left.
 - Tap a word for its meaning, or ask about the page.
 - Take back what Kitabolo just did, by voice or with "Undo".
@@ -45,7 +47,6 @@ To find scenes better from the first request, also run `cargo run --release -- p
 - Keep reading while the room talks. Kitabolo tries to ignore speech that is not meant for it, and asks when it is unsure. So far this is tested with typed phrases, not with real voices in a noisy room.
 - Add your own EPUB, PDF or text books, a scanned PDF of up to 1,000 pages, or a photo of a printed page. A scan opens as soon as its first page is read. Kitabolo reads the next two pages while you read, and other pages when you open them. The page numbers are those of the PDF. In a scan you can search only the pages read so far. In all your books you can ask for a scene in one language and find it in a book in another. Only your browser can open your books.
 - Find the books and articles you opened, and the books you added, on one shelf, each with how far you are.
-- If a book is missing and free to share, it is fetched while you wait. Otherwise you see where to find it.
 
 ## Your voice and your searches
 
@@ -73,11 +74,12 @@ When a scene is hard to place, a plain English version of it is searched on Wiki
 1. Saaras writes down what you said.
 2. Prism decides whether it was meant for the app and how sure it is, so other talk can be ignored.
 3. At the same time, Sarvam-105B turns your words into steps for the page, using what is on the screen and what you said before.
-4. For a topic, a story or a writer, Sarvam-105B chooses the sites and the search words, all of them are searched at once, and it picks what suits you.
-5. For a scene, Sarvam-105B names the likely book and words from that page.
-6. A full-text index, kept on disk and read through memory mapping, searches every page by its words. EmbeddingGemma finds pages by their meaning, in any of the languages, in the books that are prepared.
-7. Sarvam-105B picks the page that shows the scene and translates it.
-8. Bulbul reads it aloud.
+4. If your wish is still open, or you are only chatting, Sarvam-105B answers and asks what you would like. Prism decides when enough is known to search.
+5. For a title, a writer or a subject, Sarvam-105B names books, and Kitabolo checks which are here, which are free to bring in and which are for sale. For an article, it chooses the sites and the search words, searches them all at once and picks what suits you.
+6. For a scene, Sarvam-105B names the likely book and words from that page.
+7. A full-text index, kept on disk and read through memory mapping, searches every page by its words. EmbeddingGemma finds pages by their meaning, in any of the languages, in the books that are prepared.
+8. Sarvam-105B picks the page that shows the scene and translates it.
+9. Bulbul reads it aloud.
 
 ## Web search (optional)
 
@@ -116,7 +118,7 @@ Beside the library, Kitabolo keeps at most about 5 GB: 2 GB of readers' own book
 | Model | Job |
 | --- | --- |
 | Saaras (`saaras:v4`) | Speech to text |
-| Prism (`sarvam-prism`) | Decides if speech is for the app, and what kind of request it is |
+| Prism (`sarvam-prism`) | Decides if speech is for the app, what kind of request it is, and whether enough is known to search |
 | Sarvam-105B (`sarvam-105b`) | Turns speech into steps, talks back, recalls books, chooses what to search and offer, translates, answers questions |
 | EmbeddingGemma 2 (`embeddinggemma-2`), on Sarvam | Finds pages by meaning across languages |
 | Sarvam Vision (`sarvam-vision-v1`) | Reads photos and scanned books |

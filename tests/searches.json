@@ -161,7 +161,7 @@
   {
    "say": "एक ऐसी जगह की कविता जहाँ मन में कोई डर न हो",
    "screen": "first",
-   "want": "scene"
+   "want": "scene book"
   },
   {
    "say": "ek ladka jo kabhi bada nahi hona chahta, uski parchhai kho jaati hai",
@@ -236,7 +236,7 @@
   {
    "say": "चाँद के बारे में कुछ पढ़ना है",
    "screen": "first",
-   "want": "material"
+   "want": "book"
   },
   {
    "say": "climate change ke baare mein article dikhao",
@@ -251,12 +251,12 @@
   {
    "say": "மகாத்மா காந்தி பற்றி படிக்க வேண்டும்",
    "screen": "first",
-   "want": "material"
+   "want": "book"
   },
   {
    "say": "cricket ka itihaas",
    "screen": "first",
-   "want": "material"
+   "want": "book"
   },
   {
    "say": "मधमाश्या मध कसा बनवतात",
@@ -296,7 +296,7 @@
   {
    "say": "kabir ke dohe",
    "screen": "first",
-   "want": "material book"
+   "want": "book"
   },
   {
    "say": "an article about yoga for beginners",
@@ -306,12 +306,12 @@
   {
    "say": "ਭਗਤ ਸਿੰਘ ਬਾਰੇ ਪੜ੍ਹਨਾ ਹੈ",
    "screen": "first",
-   "want": "material"
+   "want": "book"
   },
   {
    "say": "kerala ghoomne ki jagah",
    "screen": "first",
-   "want": "material"
+   "want": "material book"
   },
   {
    "say": "শীতকালে পাখিরা কোথায় যায়",
@@ -331,27 +331,112 @@
   {
    "say": "ಕರ್ನಾಟಕದ ಇತಿಹಾಸ",
    "screen": "first",
-   "want": "material"
+   "want": "book"
   },
   {
    "say": "rani lakshmibai ki jeevani",
    "screen": "first",
-   "want": "material book"
+   "want": "book"
   },
   {
    "say": "ईदगाह कहानी",
    "screen": "first",
-   "want": "material book"
+   "want": "book"
   },
   {
    "say": "panchatantra ki kahaniyan",
    "screen": "first",
-   "want": "material book"
+   "want": "book"
   },
   {
    "say": "Tagore ki kavita",
    "screen": "first",
-   "want": "material book"
+   "want": "book"
+  },
+  {
+   "say": "kuch padhna hai",
+   "screen": "first",
+   "want": "unsure"
+  },
+  {
+   "say": "कोई किताब दिखाओ",
+   "screen": "first",
+   "want": "unsure"
+  },
+  {
+   "say": "koi acchi kahani sunao",
+   "screen": "first",
+   "want": "unsure"
+  },
+  {
+   "say": "something interesting please",
+   "screen": "first",
+   "want": "unsure"
+  },
+  {
+   "say": "मला काहीतरी वाच",
+   "screen": "first",
+   "want": "unsure"
+  },
+  {
+   "say": "எனக்கு ஏதாவது படிக்கணும்",
+   "screen": "first",
+   "want": "unsure"
+  },
+  {
+   "say": "একটা ভালো বই দাও",
+   "screen": "first",
+   "want": "unsure"
+  },
+  {
+   "say": "I want to learn about history",
+   "screen": "first",
+   "want": "book"
+  },
+  {
+   "say": "space ke baare mein kuch",
+   "screen": "first",
+   "want": "book"
+  },
+  {
+   "say": "dosti ke baare mein kuch padhna hai",
+   "screen": "first",
+   "want": "book"
+  },
+  {
+   "say": "something for my kids at bedtime",
+   "screen": "first",
+   "want": "book"
+  },
+  {
+   "say": "motivation chahiye",
+   "screen": "first",
+   "want": "book unsure"
+  },
+  {
+   "say": "mythology",
+   "screen": "first",
+   "want": "book"
+  },
+  {
+   "say": "समुद्र के बारे में",
+   "screen": "first",
+   "want": "book"
+  },
+  {
+   "say": "find me an article about black holes",
+   "screen": "first",
+   "want": "material"
+  },
+  {
+   "say": "Wikipedia par Taj Mahal dikhao",
+   "screen": "first",
+   "want": "material"
+  },
+  {
+   "say": "aasman neela kyun hota hai",
+   "screen": "first",
+   "want": "material"
   }
  ]
 }

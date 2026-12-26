@@ -70,14 +70,24 @@ pub fn feedback(steps: &[Value], screen: &Screen) -> Value {
                 }
                 _ => {
                     moved |= moves(step) || name == "chapter";
-                    if !["read", "again", "stop", "help", "explain"].contains(&name) {
+                    if !["read", "again", "stop", "help", "explain", "define"].contains(&name) {
                         undo = None;
                     }
                     return step.clone();
                 }
             }
             if name == "page" && moved {
+                undo = None;
                 return step.clone();
+            }
+            let leaf = step["by"].as_f64().filter(|by| by.abs() == 1.0);
+            // Only the page knows how much text one leaf holds, so its new place is left for it to tell.
+            if let Some(by) = leaf.filter(|_| name == "page" && screen.now.held && of >= 1.0) {
+                moved = true;
+                if let Some(undo) = &mut undo {
+                    undo.push(json!({"do": name, "by": -by}));
+                }
+                return json!({"do": name, "by": by, "unit": "leaf"});
             }
             if name == "page" && of < 1.0 {
                 return json!({"do": name, "limit": true});
@@ -171,6 +181,23 @@ mod tests {
         );
         assert_eq!(told["undo"][0], json!({"do": "language", "to": "hi-IN"}));
         assert_eq!(told["undo"][2], json!({"do": "page", "to": 27.0}));
+    }
+
+    #[test]
+    fn leaves_the_place_after_one_leaf_to_the_page() {
+        let mut held = screen();
+        held.now.held = true;
+        let told = feedback(&[json!({"do": "page", "by": 1})], &held);
+        assert_eq!(
+            told["did"][0],
+            json!({"do": "page", "by": 1.0, "unit": "leaf"})
+        );
+        assert_eq!(told["undo"], json!([{"do": "page", "by": -1.0}]));
+        let two = [
+            json!({"do": "page", "by": 1}),
+            json!({"do": "page", "to": 9}),
+        ];
+        assert_eq!(feedback(&two, &held)["undo"], Value::Null);
     }
 
     #[test]

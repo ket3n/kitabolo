@@ -1,0 +1,503 @@
+{
+ "screens": {
+  "first": {},
+  "cards": {
+   "cards": [
+    "Alice's Adventures in Wonderland, page 27",
+    "Peter Pan, page 4",
+    "Dracula, page 30"
+   ]
+  },
+  "aloud": {
+   "open": "Alice's Adventures in Wonderland, page 26 of 55",
+   "aloud": true,
+   "last": "opened Alice's Adventures in Wonderland",
+   "past": [
+    "Alice's Adventures in Wonderland, open now",
+    "Dracula, 3 days ago"
+   ]
+  }
+ },
+ "phrases": [
+  {
+   "say": "किताबोलो, अब सो जाओ",
+   "screen": "first",
+   "want": "sleep",
+   "set": "known"
+  },
+  {
+   "say": "अब तुम आराम करो किताबोलो",
+   "screen": "first",
+   "want": "sleep",
+   "set": "unseen"
+  },
+  {
+   "say": "किताबोलो, आता झोप",
+   "screen": "first",
+   "want": "sleep",
+   "set": "known"
+  },
+  {
+   "say": "किताबोलो आता ऐकणं बंद कर",
+   "screen": "aloud",
+   "want": "sleep",
+   "set": "unseen"
+  },
+  {
+   "say": "கிதாபோலோ, தூங்கு",
+   "screen": "first",
+   "want": "sleep",
+   "set": "known"
+  },
+  {
+   "say": "கிதாபோலோ இப்போ கேட்காதே, தூங்கிக்கோ",
+   "screen": "cards",
+   "want": "sleep",
+   "set": "unseen"
+  },
+  {
+   "say": "কিতাবোলো, এবার ঘুমিয়ে পড়ো",
+   "screen": "first",
+   "want": "sleep",
+   "set": "known"
+  },
+  {
+   "say": "কিতাবোলো আর শুনো না",
+   "screen": "aloud",
+   "want": "sleep",
+   "set": "unseen"
+  },
+  {
+   "say": "కితాబోలో, నిద్రపో",
+   "screen": "first",
+   "want": "sleep",
+   "set": "known"
+  },
+  {
+   "say": "కితాబోలో ఇక వినడం ఆపేయ్",
+   "screen": "cards",
+   "want": "sleep",
+   "set": "unseen"
+  },
+  {
+   "say": "ಕಿತಾಬೋಲೋ, ಮಲಗಿಕೋ",
+   "screen": "first",
+   "want": "sleep",
+   "set": "known"
+  },
+  {
+   "say": "ಕಿತಾಬೋಲೋ ಈಗ ಕೇಳುವುದನ್ನು ನಿಲ್ಲಿಸು",
+   "screen": "aloud",
+   "want": "sleep",
+   "set": "unseen"
+  },
+  {
+   "say": "કિતાબોલો, હવે સૂઈ જા",
+   "screen": "first",
+   "want": "sleep",
+   "set": "known"
+  },
+  {
+   "say": "કિતાબોલો સાંભળવાનું બંધ કર",
+   "screen": "cards",
+   "want": "sleep",
+   "set": "unseen"
+  },
+  {
+   "say": "ਕਿਤਾਬੋਲੋ, ਹੁਣ ਸੌਂ ਜਾ",
+   "screen": "first",
+   "want": "sleep",
+   "set": "known"
+  },
+  {
+   "say": "ਕਿਤਾਬੋਲੋ ਸੁਣਨਾ ਬੰਦ ਕਰ",
+   "screen": "aloud",
+   "want": "sleep",
+   "set": "unseen"
+  },
+  {
+   "say": "Kitabolo, go to sleep now",
+   "screen": "first",
+   "want": "sleep",
+   "set": "known"
+  },
+  {
+   "say": "Kitabolo, stop listening for a while",
+   "screen": "cards",
+   "want": "sleep",
+   "set": "unseen"
+  },
+  {
+   "say": "you can sleep now Kitabolo",
+   "screen": "aloud",
+   "want": "sleep",
+   "set": "known"
+  },
+  {
+   "say": "kitabolo so jao ab",
+   "screen": "cards",
+   "want": "sleep",
+   "set": "unseen"
+  },
+  {
+   "say": "find me a book about sleep",
+   "screen": "first",
+   "want": "book unsure scene",
+   "set": "known"
+  },
+  {
+   "say": "नींद के बारे में किताब चाहिए",
+   "screen": "first",
+   "want": "book unsure scene",
+   "set": "unseen"
+  },
+  {
+   "say": "सोने से पहले पढ़ने वाली कहानी",
+   "screen": "first",
+   "want": "book unsure scene",
+   "set": "known"
+  },
+  {
+   "say": "Sleeping Beauty",
+   "screen": "first",
+   "want": "book unsure scene",
+   "set": "unseen"
+  },
+  {
+   "say": "bachchon ko sulane wali kahani dhoondo",
+   "screen": "first",
+   "want": "book unsure scene",
+   "set": "known"
+  },
+  {
+   "say": "किताबोलो, सोने वाली कहानी सुनाओ",
+   "screen": "first",
+   "want": "book unsure scene",
+   "set": "unseen"
+  },
+  {
+   "say": "Kitabolo, bedtime stories please",
+   "screen": "first",
+   "want": "book unsure scene",
+   "set": "known"
+  },
+  {
+   "say": "கிதாபோலோ, தூங்கும் முன் படிக்க ஒரு கதை",
+   "screen": "first",
+   "want": "book unsure scene",
+   "set": "unseen"
+  },
+  {
+   "say": "झोपताना वाचायला गोष्टी शोध",
+   "screen": "first",
+   "want": "book unsure scene",
+   "set": "known"
+  },
+  {
+   "say": "কিতাবোলো, ঘুমপাড়ানি গল্প খোঁজো",
+   "screen": "first",
+   "want": "book unsure scene",
+   "set": "unseen"
+  },
+  {
+   "say": "పిల్లలు నిద్రపోయే ముందు చదివే కథలు",
+   "screen": "first",
+   "want": "book unsure scene",
+   "set": "known"
+  },
+  {
+   "say": "ઊંઘ વિશે કોઈ પુસ્તક બતાવો",
+   "screen": "first",
+   "want": "book unsure scene",
+   "set": "unseen"
+  },
+  {
+   "say": "ਸੌਣ ਤੋਂ ਪਹਿਲਾਂ ਪੜ੍ਹਨ ਲਈ ਕਹਾਣੀ",
+   "screen": "first",
+   "want": "book unsure scene",
+   "set": "known"
+  },
+  {
+   "say": "ಮಲಗುವ ಮುನ್ನ ಓದಲು ಕಥೆ ಬೇಕು",
+   "screen": "first",
+   "want": "book unsure scene",
+   "set": "unseen"
+  },
+  {
+   "say": "डर वाली कहानियाँ",
+   "screen": "first",
+   "want": "book unsure scene",
+   "set": "known"
+  },
+  {
+   "say": "books by Jane Austen",
+   "screen": "first",
+   "want": "book unsure scene",
+   "set": "unseen"
+  },
+  {
+   "say": "Premchand ki kahaniyan",
+   "screen": "first",
+   "want": "book unsure scene",
+   "set": "known"
+  },
+  {
+   "say": "Atomic Habits",
+   "screen": "first",
+   "want": "book unsure scene",
+   "set": "unseen"
+  },
+  {
+   "say": "பொன்னியின் செல்வன் வேண்டும்",
+   "screen": "first",
+   "want": "book unsure scene",
+   "set": "known"
+  },
+  {
+   "say": "शिवाजी महाराजांवर पुस्तक",
+   "screen": "first",
+   "want": "book unsure scene",
+   "set": "unseen"
+  },
+  {
+   "say": "a funny novel please",
+   "screen": "first",
+   "want": "book unsure scene",
+   "set": "known"
+  },
+  {
+   "say": "paisa kaise sambhalein, is par kitab",
+   "screen": "first",
+   "want": "book unsure scene",
+   "set": "unseen"
+  },
+  {
+   "say": "রবীন্দ্রনাথের গল্প পড়তে চাই",
+   "screen": "first",
+   "want": "book unsure scene",
+   "set": "known"
+  },
+  {
+   "say": "ప్రేమ కథలు చూపించు",
+   "screen": "first",
+   "want": "book unsure scene",
+   "set": "unseen"
+  },
+  {
+   "say": "अरे बेटा खाना खा लो, ठंडा हो जाएगा",
+   "screen": "first",
+   "want": "ignored",
+   "set": "known"
+  },
+  {
+   "say": "मम्मी मेरा चार्जर कहाँ है",
+   "screen": "first",
+   "want": "ignored",
+   "set": "unseen"
+  },
+  {
+   "say": "haan bhai main kal office aa raha hoon",
+   "screen": "first",
+   "want": "ignored",
+   "set": "known"
+  },
+  {
+   "say": "चलो अब सो जाओ, बहुत रात हो गई है",
+   "screen": "first",
+   "want": "ignored",
+   "set": "unseen"
+  },
+  {
+   "say": "did you pay the electricity bill",
+   "screen": "first",
+   "want": "ignored",
+   "set": "known"
+  },
+  {
+   "say": "can you pass me the water",
+   "screen": "first",
+   "want": "ignored",
+   "set": "unseen"
+  },
+  {
+   "say": "I will call you back in five minutes",
+   "screen": "first",
+   "want": "ignored",
+   "set": "known"
+  },
+  {
+   "say": "baby go to sleep, it is late",
+   "screen": "first",
+   "want": "ignored",
+   "set": "unseen"
+  },
+  {
+   "say": "अरे दार उघड, कोणीतरी आलंय",
+   "screen": "first",
+   "want": "ignored",
+   "set": "known"
+  },
+  {
+   "say": "आज भाजी काय करायची",
+   "screen": "first",
+   "want": "ignored",
+   "set": "unseen"
+  },
+  {
+   "say": "அம்மா சாப்பாடு ரெடியா",
+   "screen": "first",
+   "want": "ignored",
+   "set": "known"
+  },
+  {
+   "say": "நாளைக்கு ஸ்கூல் லீவா",
+   "screen": "first",
+   "want": "ignored",
+   "set": "unseen"
+  },
+  {
+   "say": "দরজাটা বন্ধ করে দাও",
+   "screen": "first",
+   "want": "ignored",
+   "set": "known"
+  },
+  {
+   "say": "কাল কখন আসবে তুমি",
+   "screen": "first",
+   "want": "ignored",
+   "set": "unseen"
+  },
+  {
+   "say": "అన్నం తిన్నావా",
+   "screen": "first",
+   "want": "ignored",
+   "set": "known"
+  },
+  {
+   "say": "బాబు ఇంక పడుకో",
+   "screen": "first",
+   "want": "ignored",
+   "set": "unseen"
+  },
+  {
+   "say": "ಊಟ ಆಯ್ತಾ ನಿಂದು",
+   "screen": "first",
+   "want": "ignored",
+   "set": "known"
+  },
+  {
+   "say": "ચા બની ગઈ કે નહીં",
+   "screen": "first",
+   "want": "ignored",
+   "set": "unseen"
+  },
+  {
+   "say": "ਪੁੱਤ ਪੱਖਾ ਬੰਦ ਕਰ ਦੇ",
+   "screen": "first",
+   "want": "ignored",
+   "set": "known"
+  },
+  {
+   "say": "school ki kitab bag mein rakh lo",
+   "screen": "first",
+   "want": "ignored",
+   "set": "unseen"
+  },
+  {
+   "say": "और इसी के साथ आज के समाचार समाप्त हुए",
+   "screen": "first",
+   "want": "ignored",
+   "set": "known"
+  },
+  {
+   "say": "and that is a huge six over long on",
+   "screen": "first",
+   "want": "ignored",
+   "set": "unseen"
+  },
+  {
+   "say": "नहीं यार, वो मीटिंग कल है",
+   "screen": "cards",
+   "want": "ignored",
+   "set": "known"
+  },
+  {
+   "say": "how much did you buy that for",
+   "screen": "cards",
+   "want": "ignored",
+   "set": "unseen"
+  },
+  {
+   "say": "पापा कब आएंगे",
+   "screen": "cards",
+   "want": "ignored",
+   "set": "known"
+  },
+  {
+   "say": "டிவி சத்தத்தை குறை",
+   "screen": "cards",
+   "want": "ignored",
+   "set": "unseen"
+  },
+  {
+   "say": "ফোনটা কোথায় রাখলে",
+   "screen": "cards",
+   "want": "ignored",
+   "set": "known"
+  },
+  {
+   "say": "पंखा बंद कर रे",
+   "screen": "cards",
+   "want": "ignored",
+   "set": "unseen"
+  },
+  {
+   "say": "अच्छा सुनो, दूध ले आना",
+   "screen": "first",
+   "want": "ignored",
+   "set": "known"
+  },
+  {
+   "say": "no no, put it on the table",
+   "screen": "first",
+   "want": "ignored",
+   "set": "unseen"
+  },
+  {
+   "say": "किताब लाओ",
+   "screen": "first",
+   "want": "book unsure scene",
+   "set": "known"
+  },
+  {
+   "say": "कोई किताब लाओ",
+   "screen": "first",
+   "want": "book unsure scene",
+   "set": "known"
+  },
+  {
+   "say": "Kitab lao",
+   "screen": "first",
+   "want": "book unsure scene",
+   "set": "unseen"
+  },
+  {
+   "say": "किताब ला दो",
+   "screen": "first",
+   "want": "book unsure scene",
+   "set": "unseen"
+  },
+  {
+   "say": "किताब ले लो कोई अच्छी सी",
+   "screen": "first",
+   "want": "book unsure scene",
+   "set": "unseen"
+  },
+  {
+   "say": "কোনো একটা কিতাব লও",
+   "screen": "first",
+   "want": "book unsure scene",
+   "set": "unseen"
+  }
+ ]
+}

@@ -13,11 +13,11 @@ const ALWAYS: &[(&str, &str)] = &[
     ),
     (
         "book",
-        "asks for a book only by its title, its writer or its type, such as a detective story, without telling any event from it",
+        "wants books or stories by a title, a writer, a type such as a detective story, someone they are for, or any subject, person or place to read about, such as history or space, without telling any event from it",
     ),
     (
         "material",
-        "names something to read about: a topic, a person, a place, news, or how something works or is done, asks any question about the world, such as why or when something happens, or asks for an article, an essay, a poem, facts or information, not one scene of a story",
+        "says that they want an article, Wikipedia, news or a website, or asks a question about the world that a few facts answer, such as why or when something happens, who did it, how it is done or which places to visit",
     ),
     (
         "mood",
@@ -25,7 +25,7 @@ const ALWAYS: &[(&str, &str)] = &[
     ),
     (
         "unsure",
-        "wants to read something, anything, or any story, without naming a topic, or does not know what to read",
+        "wants to read or hear something, a book or a story, without saying which kind or what about, even if they call it good, new or interesting, or does not know what to read",
     ),
     ("home", "go to the first screen"),
     (
@@ -48,7 +48,7 @@ const ALWAYS: &[(&str, &str)] = &[
     ),
     (
         "sleep",
-        "tells the app itself to go to sleep, be off or stop listening for now, usually by name, such as: Kitabolo stop, Kitabolo bandh ho jao, so jao, go to sleep",
+        "tells the app itself to go to sleep, rest, be off or stop listening for now, in any language and usually by name, such as: Kitabolo stop, Kitabolo bandh ho jao, so jao, go to sleep. Never when they ask for a book or a story about sleep, for bedtime, or for putting a child to sleep",
     ),
     (
         "mute",
@@ -121,7 +121,7 @@ const ALOUD: &[(&str, &str)] = &[
     ("again", "read the same part aloud again"),
     (
         "stop",
-        "stop reading aloud, wait, or be quiet, also a bare: stop it, band karo, bas",
+        "stop reading aloud, wait, or be quiet, also a bare: stop it, band karo, bas. Never when they say to stop listening",
     ),
     ("louder", "louder, raise the volume"),
     ("softer", "quieter, lower the volume"),
@@ -168,12 +168,19 @@ const NAMES: [&str; 9] = [
     "ਕਿਤਾਬੋਲੋ",
 ];
 const NAME: &str = "ktbl";
+const BOOK: &str = "ktb";
 const COUNTS: [u32; 17] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 30, 50, 100];
 const FAINTLY_MEANT: f32 = 0.15;
+/// Of 2, because two questions about it are added up. In tests a mere topic had up to 1.0 and a real
+/// wish for an article 1.36 or more.
+const ASKS_FOR_ARTICLE: f32 = 1.2;
 const SURELY_ONE: f32 = 0.9;
 const UNKNOWN: f64 = 0.5;
 const MEANT: &str = "Could these words be meant for the reading app? Answer no when they are said to a person in the room, such as a child or a family member, or are about the home, food, sleep, a television, a fan, a light, a door or a phone. Answer yes for a command about the book, the page, the reading voice or the app, even a very short one, for a question about the story, for a question about nature, science, history or the world that an article answers, when they ask for a story, a scene or a book to be found, opened or shown, and when they name the app's own side lights, its microphone or its first screen.";
 const STORY: &str = "Do the words describe an event, a character or an image from a story, a fable, a novel or a poem that the reader half remembers? Answer yes when a person, an animal or a thing does something or something happens to them, even in a few words. Answer no when they name a topic, a real person or a place to learn about, ask for facts, advice or news, or only give a title, a writer or a type of book.";
+const ARTICLE: &str = "Does the reader ask for an article, an essay, Wikipedia, a website, news, today's facts or practical instructions, or ask a question about the real world that a few facts answer? Answer no when they only name a subject, a person or a place they want to read about, because a book can cover it, and when they want a book, a story or a poem.";
+const VAGUE: &str = "Would a librarian have to ask what kind of thing the reader wants before looking for it? Answer yes when they only want something, anything, a book or a story, even a good, new or interesting one. Answer no when anything they said, first or last, even a single word, names or hints at a title, a writer, a subject, a kind of story, a person it is for, a feeling, a purpose or an event.";
+const CHOOSE: &str = "Do the reader's last words leave the choice to the librarian, such as: you choose, anything is fine, surprise me, I do not know?";
 const MISTAKE: &str = "Does the reader say that the app did the wrong thing, or ask to undo or take back what it just did?";
 
 #[derive(Default, Clone, Deserialize)]
@@ -235,6 +242,12 @@ pub struct Intent {
     pub count: u32,
     pub language: Option<String>,
     pub meant: f32,
+    /// What kind of small talk this is, if it is any.
+    #[serde(skip)]
+    pub occasion: String,
+    /// Whether the reader does not know what they want, or leaves the choice to the app.
+    #[serde(skip)]
+    pub leaves_choice: bool,
     /// Whether no other number of pages was heard, so that one page is really what was asked.
     #[serde(skip)]
     pub single: bool,
@@ -273,16 +286,18 @@ impl Intent {
         let (sure, fair) = match self.kind.as_str() {
             "none" | "chat" => return self.unclear(aloud),
             _ if self.searches() && reading => (0.75, 0.4),
-            _ if self.searches() => (0.35, 0.0),
+            _ if self.searches() => (0.0, 0.0),
             "close" | "mute" | "sleep" | "home" | "language" | "done" | "remove" => (0.65, 0.4),
             _ => (0.4, 0.4),
         };
         let about_the_room = match self.kind.as_str() {
-            "question" | "mute" | "searches" | "add" => false,
+            "question" | "mute" | "searches" | "add" | "help" => false,
             "yes" | "no" => self.meant < 0.5,
             "undo" => self.meant < 0.3,
             "bigger" | "smaller" | "original" | "goto" | "goto_chapter" | "end" => false,
-            _ => self.meant < FAINTLY_MEANT && !self.searches(),
+            // On the first screen a wish is acted on even when it was barely understood.
+            _ if self.searches() => !reading && self.meant < FAINTLY_MEANT && self.sure < 0.35,
+            _ => self.meant < FAINTLY_MEANT,
         };
         match self.sure {
             _ if about_the_room => Act::Ignore,
@@ -415,6 +430,28 @@ fn questions(screen: &Screen) -> Value {
         json!({"type": "noul", "instructions": STORY}),
     );
     out.insert(
+        "article".to_owned(),
+        json!({"type": "noul", "instructions": ARTICLE}),
+    );
+    out.insert(
+        "vague".to_owned(),
+        json!({"type": "noul", "instructions": VAGUE}),
+    );
+    let talk = json!({
+        "greeting": "a greeting, or asks how the app is", "thanks": "thanks, praise or goodbye",
+        "self": "asks who the app is or what it can do",
+        "outside": "wants something that a librarian cannot do, such as ordering, calling, paying, an alarm, the weather or a device",
+        "unclear": "anything else, or words that make no sense",
+    });
+    out.insert(
+        "talk".to_owned(),
+        json!({"type": "choice", "instructions": "If this is small talk with the app, what kind is it?", "criteria": talk}),
+    );
+    out.insert(
+        "choose".to_owned(),
+        json!({"type": "noul", "instructions": CHOOSE}),
+    );
+    out.insert(
         "meant".to_owned(),
         json!({"type": "noul", "instructions": MEANT}),
     );
@@ -439,6 +476,51 @@ fn calls_the_app(said: &str) -> bool {
             said.strip_prefix(n)
                 .is_some_and(|rest| rest.trim().len() > 3)
         })
+}
+
+/// The app's name as speech to text should expect it, as the JSON list Sarvam wants. With it, the name
+/// is heard in any language, and "Gita bolo" is not written instead.
+pub fn names() -> String {
+    json!(NAMES).to_string()
+}
+
+fn is_book(word: &str) -> bool {
+    sounds(word) == BOOK && !word.ends_with(is_o)
+}
+
+/// How many of the first words make up the app's name. Bengali "ekta bhalo" has the same consonants,
+/// so the first sound must be the K and not a vowel.
+fn name_at_start(words: &[&str]) -> Option<usize> {
+    let first = words.first()?.chars().find(|c| c.is_alphabetic())?;
+    if sounds(&first.to_string()) != "k" {
+        return None;
+    }
+    // "Bring a book" and "take the book" have the same consonants as the name, but after the whole word
+    // for a book only "bolo" or "olo" can finish it.
+    let book = words.iter().take(3).position(|w| is_book(w));
+    if let Some(next) = book.and_then(|at| words.get(at + 1)) {
+        let next = next.to_lowercase();
+        // Punjabi speech to text writes the name as "books lo", which nobody says for taking books.
+        let written_so = words.contains(&"ਕਿਤਾਬਾਂ") && next == "ਲੋ";
+        if !next.starts_with(is_o) && !sounds(&next).starts_with('b') && !written_so {
+            return None;
+        }
+    }
+    (1..=words.len().min(3)).find(|&n| sounds(&words[..n].concat()) == NAME)
+}
+
+/// The letter O, which Indian scripts keep at the same places of their blocks.
+fn is_o(c: char) -> bool {
+    c == 'o'
+        || matches!(c as u32, code @ 0x900..=0xD7F if matches!(code % 0x80, 0x11..=0x14 | 0x49..=0x4C))
+}
+
+/// The words with the app's name at their start written properly, however speech to text spelled it.
+fn addressed(said: &str) -> Option<String> {
+    let words: Vec<&str> = said.split_whitespace().collect();
+    let name = name_at_start(&words)?;
+    let rest = words[name..].join(" ");
+    (!rest.is_empty()).then(|| format!("Kitabolo, {rest}"))
 }
 
 /// The consonants of the words in any Indian script or Latin letters, so that "किताब बोलो" and "Kita bolo" agree.
@@ -490,7 +572,7 @@ pub fn call(said: &str) -> Option<&'static str> {
         .split(|c: char| c.is_whitespace() || c.is_ascii_punctuation() || c == '।')
         .filter(|w| !w.is_empty())
         .collect();
-    let name = (1..=words.len().min(3)).find(|&n| sounds(&words[..n].concat()) == NAME)?;
+    let name = name_at_start(&words)?;
     let rest = &words[name..];
     let has = |list: &[String], word: &str| list.iter().any(|w| w == word);
     let known = |w: &&str| has(&CALLS.sleep, w) || has(&CALLS.wake, w) || has(&CALLS.filler, w);
@@ -505,7 +587,8 @@ pub fn call(said: &str) -> Option<&'static str> {
 
 /// Whether a sleeping app was called. A wrong wake-up does less harm than not hearing its name.
 pub fn wakes(said: &str) -> bool {
-    calls_the_app(said) || sounds(said).contains(NAME)
+    let words: Vec<&str> = said.split_whitespace().collect();
+    calls_the_app(said) || (0..words.len()).any(|n| name_at_start(&words[n..]).is_some())
 }
 
 fn count_in(said: &str, chosen: &str) -> u32 {
@@ -524,10 +607,23 @@ fn numbers_in(text: &str) -> Vec<u32> {
         .collect()
 }
 
+/// Which shelf a wish goes to. Books come first, and articles only when the words ask for one. A wish
+/// that says nothing about what to read needs a question, not a search.
+fn sorted(kind: &str, article: f32, vague: f32) -> &str {
+    match kind {
+        "mood" => "mood",
+        _ if article >= ASKS_FOR_ARTICLE => "material",
+        "unsure" if vague >= 0.3 => "unsure",
+        _ if vague >= 0.6 => "unsure",
+        _ => "book",
+    }
+}
+
 pub async fn understand(sarvam: &Sarvam, said: &str, screen: &Screen) -> Result<Intent> {
     let said = said.trim_end_matches(['।', '.', ' ', '\n']);
-    let named = calls_the_app(said);
-    let said = &said.replace("किताब बोलो", "किताबोलो");
+    let called = addressed(said);
+    let named = called.is_some() || calls_the_app(said);
+    let said = &called.unwrap_or_else(|| said.replace("किताब बोलो", "किताबोलो"));
     let state = json!({"screen": describe(screen), "reader_said": said});
     let reply = sarvam.decide(&state, &questions(screen)).await?;
     let choice = |name: &str| {
@@ -538,7 +634,8 @@ pub async fn understand(sarvam: &Sarvam, said: &str, screen: &Screen) -> Result<
     };
     let sureness =
         |name: &str, kind: &str| reply[name]["probabilities"][kind].as_f64().unwrap_or(0.0) as f32;
-    let mistake = reply["mistake"]["noul"].as_f64().unwrap_or(0.0) as f32;
+    let noul = |name: &str| reply[name]["noul"].as_f64().unwrap_or(0.0) as f32;
+    let mistake = noul("mistake");
     let answer = choice("answer");
     let mut kind = choice("want");
     let mut sure = sureness("want", &kind);
@@ -546,15 +643,24 @@ pub async fn understand(sarvam: &Sarvam, said: &str, screen: &Screen) -> Result<
         kind = "scene".to_owned();
         sure += sureness("want", "scene");
     }
-    let story = reply["story"]["noul"].as_f64().unwrap_or(0.0) as f32;
+    // "Bring a book" sounds like a call to the app, and without the name it is a wish for a book.
+    if kind == "awake" && !named && said.split_whitespace().any(is_book) {
+        kind = "unsure".to_owned();
+    }
+    let story = noul("story");
     let (search, vague) = (
-        ["material", "unsure", "mood"].contains(&kind.as_str()),
+        ["material", "book", "unsure", "mood"].contains(&kind.as_str()),
         ["none", "chat", "language"].contains(&kind.as_str()) && sure < 0.7,
     );
-    if search && story > 0.25 || vague && story > 0.4 && screen.open.is_none() {
+    if search && kind != "book" && story > 0.25 || vague && story > 0.4 && screen.open.is_none() {
         (kind, sure) = ("scene".to_owned(), sure.max(story));
-    } else if kind == "scene" && story < 0.1 {
-        kind = "material".to_owned();
+    } else if search || kind == "scene" && story < 0.1 {
+        kind = sorted(
+            &kind,
+            noul("article") + sureness("want", "material"),
+            noul("vague"),
+        )
+        .to_owned();
     }
     if answer == "yes" || answer == "no" {
         sure = sureness("answer", &answer);
@@ -566,6 +672,8 @@ pub async fn understand(sarvam: &Sarvam, said: &str, screen: &Screen) -> Result<
         (kind, sure) = ("undo".to_owned(), mistake);
     }
     Ok(Intent {
+        occasion: choice("talk"),
+        leaves_choice: noul("choose") >= 0.6,
         item: choice(&kind).parse().unwrap_or(0),
         language: (kind == "language")
             .then(|| choice("language"))
@@ -587,6 +695,35 @@ pub async fn understand(sarvam: &Sarvam, said: &str, screen: &Screen) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bringing_a_book_is_not_the_name() {
+        for said in [
+            "किताब लाओ",
+            "किताब ला दो",
+            "Kitab lao",
+            "किताब ले लो",
+            "কিতাব লও",
+            "कोई किताब लाओ",
+        ] {
+            assert_eq!(
+                (call(said), addressed(said), wakes(said)),
+                (None, None, false),
+                "{said}"
+            );
+        }
+        for said in [
+            "किताब बोलो",
+            "Kitab olo",
+            "Kita bolo",
+            "किताबोलो",
+            "கிதாபோலோ",
+            "కితాబ్ బోలో",
+            "કિતાબ ઓલો",
+        ] {
+            assert_eq!(call(said), Some("wake"), "{said}");
+        }
+    }
 
     #[test]
     fn offers_only_what_the_screen_allows() {
@@ -650,9 +787,38 @@ mod tests {
     }
 
     #[test]
+    fn books_come_before_articles() {
+        assert_eq!(sorted("material", 0.9, 0.1), "book");
+        assert_eq!(sorted("material", 1.4, 0.7), "material");
+        assert_eq!(sorted("scene", 0.1, 0.1), "book");
+        assert_eq!(sorted("book", 0.1, 0.9), "unsure");
+        assert_eq!(sorted("unsure", 0.8, 0.9), "unsure");
+        assert_eq!(sorted("unsure", 0.1, 0.1), "book");
+        assert_eq!(sorted("mood", 1.4, 0.9), "mood");
+    }
+
+    #[test]
     fn knows_its_own_name() {
         assert!(calls_the_app("किताब बोलो, क्या तुम सुन रहे हो") && calls_the_app("Kitabolo stop"));
         assert!(!calls_the_app("किताब बोलो") && !calls_the_app("यह किताब बंद करो"));
+    }
+
+    #[test]
+    fn writes_its_name_properly() {
+        for said in [
+            "કિતા બોલો, સુઈ જા",
+            "కితా బోలో, నిద్ర పో",
+            "Kitab bolo, ghumiye poro",
+        ] {
+            assert!(
+                addressed(said).is_some_and(|s| s.starts_with("Kitabolo, ")),
+                "{said}"
+            );
+        }
+        for said in ["किताब लो और जाओ", "किताब बंद करो", "Kitabolo", "खाना खा लो"]
+        {
+            assert_eq!(addressed(said), None, "{said}");
+        }
     }
 
     #[test]
@@ -673,6 +839,8 @@ mod tests {
             "खाना खा लो",
             "कितने बजे हैं",
             "what about tomorrow",
+            "किताब लो और पढ़ने बैठो",
+            "একটা ভালো বই দাও",
             "अगला पन्ना",
         ] {
             assert!(!wakes(other), "{other}");

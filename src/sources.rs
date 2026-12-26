@@ -204,10 +204,12 @@ impl Sources {
         site: Site,
         language: &str,
         words: &str,
-        most: &str,
+        most: u32,
     ) -> Result<Vec<Piece>> {
         let url = format!("https://{}/w/api.php", site.host(language));
         let any = words.split_whitespace().collect::<Vec<_>>().join(" OR ");
+        // The two lists differ a little each time, so the one that is only checked is longer.
+        let (twice, most) = ((most * 2).to_string(), most.to_string());
         let mut hits = Vec::new();
         // These sites want every word on the page, so an extra name can leave nothing.
         for words in [words, &any] {
@@ -215,13 +217,22 @@ impl Sources {
                 ("action", "query"),
                 ("list", "search"),
                 ("format", "json"),
-                ("srlimit", most),
+                ("srlimit", &most),
                 ("srnamespace", "0"),
                 ("srsearch", words),
+                // The same search as a list of pages, because only pages say that they are lists of names.
+                ("generator", "search"),
+                ("gsrlimit", &twice),
+                ("gsrnamespace", "0"),
+                ("gsrsearch", words),
+                ("prop", "pageprops"),
+                ("ppprop", "disambiguation"),
             ];
             let mut reply = self.search(&url, &query).await?;
+            let names = lists_of_names(&reply);
             if let Value::Array(found) = reply["query"]["search"].take() {
                 hits = found;
+                hits.retain(|h| !names.contains(&h["title"]));
             }
             if !hits.is_empty() || !any.contains(' ') {
                 break;
@@ -230,12 +241,6 @@ impl Sources {
         Ok(hits
             .iter()
             .filter(|h| h["wordcount"].as_u64().unwrap_or(0) >= FEWEST_WORDS)
-            // Lists of pages with the same name are not something to read.
-            .filter(|h| {
-                !h["snippet"]
-                    .as_str()
-                    .is_some_and(|s| s.contains("may refer to"))
-            })
             .filter_map(|h| {
                 let title = h["title"].as_str()?.to_owned();
                 Some(Piece {
@@ -367,7 +372,7 @@ impl Sources {
             places.extend(sites.iter().filter(own_site).map(|&s| (s, language, &own)));
         }
         let first = seen.urls.is_empty() && seen.titles.is_empty();
-        let most = if first { "6" } else { "20" };
+        let most = if first { 6 } else { 20 };
         let open = join_all(
             places
                 .into_iter()
@@ -471,6 +476,17 @@ impl Sources {
             text,
         })
     }
+}
+
+/// Pages that only list others with the same name, which are not something to read.
+fn lists_of_names(reply: &Value) -> Vec<Value> {
+    let pages = reply["query"]["pages"].as_object();
+    pages
+        .into_iter()
+        .flat_map(|pages| pages.values())
+        .filter(|p| !p["pageprops"]["disambiguation"].is_null())
+        .map(|p| p["title"].clone())
+        .collect()
 }
 
 /// Pages elsewhere. The open sites are searched on their own, so their pages are left out here.
@@ -628,6 +644,15 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["एक", "कहानी", "अंत"]
         );
+    }
+
+    #[test]
+    fn knows_lists_of_names_in_any_language() {
+        let reply = json!({"query": {"pages": {
+            "1": {"title": "Dreams", "pageprops": {"disambiguation": ""}}, "2": {"title": "Dream"},
+        }}});
+        assert_eq!(lists_of_names(&reply), ["Dreams"]);
+        assert!(lists_of_names(&json!({})).is_empty());
     }
 
     #[test]

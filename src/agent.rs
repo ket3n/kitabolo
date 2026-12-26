@@ -20,7 +20,7 @@ const PLAIN: [&str; 19] = [
     "myself", "bookmark", "goback", "more", "searches", "add", "original", "read", "again", "stop",
     "library", "finished", "home", "help", "close", "done", "mute", "sleep", "undo",
 ];
-const PLACEHOLDERS: [&str; 3] = ["TITLE", "WORDS", "QUESTION"];
+const PLACEHOLDERS: [&str; 4] = ["TITLE", "WORDS", "WORD", "QUESTION"];
 const SHOTS: [(&str, &str); 10] = [
     (
         "The book \"Emma\" is being read aloud, at page 30 of 120, shown in Hindi. Its pace is 1.1, loudness 50, letter size 1, side lights lit, day colours. Earlier books: none.\nAlready done: Reader: अक्षर बड़े करो. Steps: letters +1. Reader: तेज़ पढ़ो. Steps: speed +0.1. Reader: यह कौन है. Steps: explain यह कौन है.\nReader: दो पन्ने आगे",
@@ -65,7 +65,7 @@ const SHOTS: [(&str, &str); 10] = [
 ];
 
 impl Plan {
-    fn only(&self, name: &str) -> bool {
+    pub fn only(&self, name: &str) -> bool {
         self.steps.len() == 1 && self.steps[0]["do"] == name
     }
 
@@ -117,6 +117,15 @@ impl Plan {
             && self.steps.iter().all(|s| searches(s) || s["do"] == "read")
     }
 
+    /// The page that was asked for, when the open book has no such page.
+    pub fn beyond(&self, of: u32) -> Option<f64> {
+        let [step] = self.steps.as_slice() else {
+            return None;
+        };
+        let page = step["to"].as_f64().filter(|_| step["do"] == "page")?;
+        (of > 0 && page > f64::from(of)).then_some(page)
+    }
+
     pub fn has(&self, name: &str) -> bool {
         self.steps.iter().any(|s| s["do"] == name)
     }
@@ -161,7 +170,7 @@ fn step(line: &str) -> Option<Value> {
         "lights" | "night" => ["on", "off"]
             .contains(&rest)
             .then(|| json!({"do": name, "to": rest == "on"})),
-        "find" | "open" | "explain" | "say" => {
+        "find" | "open" | "explain" | "define" | "say" => {
             let text = rest.trim_matches(['"', '“', '”']);
             (!text.is_empty() && !PLACEHOLDERS.contains(&text))
                 .then(|| json!({"do": name, "text": text}))
@@ -242,7 +251,7 @@ fn read(reply: &str, screen: &Screen) -> Plan {
             continue;
         }
         // With no book open there is nothing to explain, so a question is a wish to read about it.
-        if step["do"] == "explain" && screen.open.is_none() {
+        if (step["do"] == "explain" || step["do"] == "define") && screen.open.is_none() {
             step["do"] = "find".into();
         }
         if step["do"] == "say" {

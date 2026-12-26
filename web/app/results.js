@@ -18,11 +18,11 @@ export function itemsOf(found) {
   for (const card of found.cards ?? []) items.push({ kind: "book", title: card.title, by: card.author, first: card.id - card.number + 1, id: card.id, i: card.scene, at: card.number, of: card.of, part: card.part, why: card.why || "", scan: card.scan });
   for (const lost of [missing].flat().filter(Boolean)) {
     const away = lost.add ? "bring" : "link", about = encodeURIComponent(`${lost.title} ${lost.author}`);
-    const item = { kind: "book", title: lost.title, by: lost.author, away, add: lost.add, why: t(lost.add ? "can_bring" : "not_free"), url: lost.add ? null : `https://openlibrary.org/search?q=${about}` };
+    const item = { kind: "book", title: lost.title, by: lost.author, away, add: lost.add, why: "", shop: lost.buy?.[0]?.shop, url: lost.add ? null : lost.buy?.[0]?.url ?? `https://openlibrary.org/search?q=${about}` };
     items.push(item);
   }
   for (const piece of found.pieces ?? []) items.push({ kind: "article", title: piece.name, name: piece.title, by: piece.from, site: piece.site, language: piece.language, minutes: piece.minutes, why: piece.about, away: piece.site ? null : "link", url: piece.url });
-  return items;
+  return items.map(item => ({ ...item, whyIn: memory.language }));
 }
 const sameItem = (one, other) => one.first !== undefined ? one.id === other.id : one.url && one.url === other.url || one.title === other.title && one.by === other.by && one.kind === other.kind;
 
@@ -32,12 +32,15 @@ function rowOf(item, i, from) {
   li.style.setProperty("--i", i - from);
   const owned = item.first !== undefined && all().some(one => one.first === item.first);
   const place = item.away ? "" : item.kind === "article" ? item.minutes ? t("time_read", { time: minutes(item.minutes) }) : "" : item.at > 1 ? t("page_n", { page: item.at }) : t("pages", { n: item.of });
-  const why = make("small", item.why, "why");
+  // A reason in another language is replaced by the first words of the page, and an article keeps its own words.
+  const kept = item.kind === "book" && !item.away && (item.whyIn ?? memory.language) !== memory.language ? "" : item.why;
+  const why = make("small", item.away && item.kind === "book" ? t(item.away === "bring" ? "can_bring" : "not_free") : kept, "why");
+  why.lang = kept ? item.whyIn ?? memory.language : memory.language;
   words.append(make("b", item.title), make("small", [item.by, place, owned && t("on_shelf")].filter(Boolean).join(", ")), why);
   open.append(make("span", String(i + 1), "n"), small(item), words);
-  if (item.away) { li.classList.add("away"); open.append(make("span", t(away ? "visit" : "bring_it"), "bring act lined")); }
+  if (item.away) { li.classList.add("away"); open.append(make("span", item.shop ? t("buy_at", { shop: item.shop }) : t(away ? "visit" : "bring_it"), "bring act lined")); }
   li.append(open);
-  if (!item.why && item.id !== undefined) taste(item, why);
+  if (!kept && !item.away && item.id !== undefined) taste(item, why);
   return li;
 }
 // Without a reason to show, the first words of the page itself say why it was found.
@@ -47,6 +50,7 @@ async function taste(item, line) {
     const lines = page.language === memory.language ? page.parts[item.part ?? 0] : await get(`/api/page/${item.id}/part/${item.part ?? 0}?language=${memory.language}`);
     const words = lines[item.i - before] ?? lines[0] ?? "";
     item.why = words.length > TASTE ? `${words.slice(0, words.lastIndexOf(" ", TASTE))}…` : words;
+    item.whyIn = memory.language;
     line.textContent = item.why;
     remember();
   } catch { /* the title is enough */ }
@@ -90,6 +94,17 @@ export async function explore() {
   setMood("ready");
 }
 
+// Which of the reader's scanned books were searched only in part.
+export const partly = found => (found.unread ?? []).filter(book => book.scan).map(book => t("searched_part", { title: book.title, read: book.scan.read, pages: book.scan.pages })).join(" ");
+// Writes the results that are on the screen in the language chosen now.
+export function redress() {
+  const list = $("cards"), was = list.scrollTop, focused = [...list.children].findIndex(li => li.contains(document.activeElement));
+  Object.assign($("main"), { className: "small", lang: memory.language, textContent: t("found") });
+  rows(current, current.found.length);
+  list.scrollTop = was;
+  if (focused >= 0) list.children[focused]?.querySelector("button, a")?.focus({ preventScroll: true });
+}
+
 // Shows new results and says so. A search is kept with its answers, so choosing it later shows them at once.
 export function results(words, request, found, spoken) {
   const old = memory.searches.findIndex(one => one.words.toLowerCase() === words.toLowerCase());
@@ -105,12 +120,13 @@ export function results(words, request, found, spoken) {
   Object.assign($("said"), { className: "", textContent: words });
   enter("results", current);
   rows(current);
-  const partly = found.unread?.length ? t("searched_part", { title: found.unread[0].title }) : "";
-  if (partly) tell(partly, [], 8000);
+  const missed = partly(found);
+  if (missed) tell(missed, [], 12000);
   else if (found.silent) tell(t("sites_silent"), [], 8000);
-  return answer(t(items.length === 1 && items[0].id !== undefined ? "one" : found.exact === false ? "near" : "found"), spoken);
+  return answer(t(items.length === 1 && items[0].id !== undefined ? "one" : found.exact === false ? found.intent.kind === "book" ? "similar" : "near" : "found"), spoken);
 }
 export function showResults(search, from) {
+  const byKeys = $("past").contains(document.activeElement) || $("asked").contains(document.activeElement);
   halt();
   hush();
   settleDown();
@@ -122,6 +138,7 @@ export function showResults(search, from) {
   Object.assign($("main"), { className: "small", lang: memory.language, textContent: t("found") });
   rows(search);
   if (from) fly($("said"), from);
+  if (byKeys) $("cards").querySelector("button, a")?.focus({ preventScroll: true });
   setMood("ready");
 }
 showsAs("results", showResults);
@@ -129,6 +146,8 @@ export function backToRow(item, from) {
   const at = current.found.findIndex(one => one.first !== undefined ? one.first === item.first : one.url && one.url === item.url), name = $("cards").children[at]?.querySelector("b");
   name?.closest("li").scrollIntoView({ block: "nearest" });
   if (name) fly(name, from);
+  const focused = document.activeElement;
+  if ([$("goback"), document.body].includes(focused) || !focused.checkVisibility()) name?.closest("button, a").focus({ preventScroll: true });
 }
 export const passOthers = row => { for (const li of $("cards").children) if (li !== row) li.classList.add("passed"); };
 

@@ -5,13 +5,14 @@ use crate::{
         page_json, word_times,
     },
     feedback::{allowed, feedback},
-    finder::{Plan, books_for, english, recall},
+    finder::{Plan, books_asked, books_for, english, recall},
     import::{self, Opened},
-    intent::{Act, Intent, Screen, call, understand, wakes},
+    intent::{Act, Intent, Screen, call, names, understand, wakes},
     limits::{Kind, Limits, Stop, Visitor, neighbourhood},
     sarvam::{Busy, Gone, Heard, Unsure},
     shelf::{No, Shelf},
     sources::{self, Seen, Site},
+    talk,
     told::{self, Refused},
 };
 use anyhow::{Context, Result, ensure};
@@ -41,7 +42,10 @@ use std::{
 };
 use tokio::sync::OwnedSemaphorePermit;
 
+/// After this many replies the librarian chooses by herself.
+const MOST_QUESTIONS: usize = 2;
 const BARE_NO: usize = 2;
+const FAIRLY_SURE: f32 = 0.35;
 const LONGEST_SAID: usize = 600;
 /// Letters of a page that go with a question about it. Usual pages have about 3,000.
 const LONGEST_PAGE: usize = 12_000;
@@ -358,11 +362,12 @@ struct Speech {
 
 const SHORT: u32 = 3000;
 const CLEAR: u32 = 1700;
+const CERTAIN: f64 = 0.9;
 
 /// Whether the reader has changed language. A very short clip must agree with the one before it.
 fn changed(speech: &Speech, heard: &Heard) -> bool {
     heard.language != speech.language
-        && heard.sure >= 0.9
+        && heard.sure >= CERTAIN
         && LANGUAGES.iter().any(|l| l.0 == heard.language)
         && (speech.long >= CLEAR || heard.language == speech.hint)
 }
@@ -387,27 +392,35 @@ async fn hear(
         .unwrap_or("audio/webm");
     let terms = desk::terms(&speech.language).filter(|_| speech.long < SHORT);
     if speech.asleep {
-        let code = terms.as_ref().map_or("unknown", |_| &speech.language);
         let heard = desk
             .sarvam
-            .listen(audio.to_vec(), mime, code, terms.as_deref())
+            .listen(audio.to_vec(), mime, "unknown", Some(&names()))
             .await?;
         let text = if wakes(&heard.text) { &heard.text } else { "" };
         return Ok(Json(json!({"text": text, "call": call(text)})));
     }
-    let free = desk.sarvam.listen(audio.to_vec(), mime, "unknown", None);
+    let names = names();
+    let free = desk
+        .sarvam
+        .listen(audio.to_vec(), mime, "unknown", Some(&names));
     let (heard, told, hint) = if let Some(terms) = &terms {
         let usual = desk
             .sarvam
             .listen(audio.to_vec(), mime, &speech.language, Some(terms));
         let (free, usual) = tokio::join!(free, usual);
-        let named = [&usual, &free]
-            .into_iter()
-            .flatten()
-            .find(|h| wakes(&h.text));
-        let (called, told) = (named.is_some(), named.and_then(|h| call(&h.text)));
+        let both = || [&usual, &free].into_iter().flatten();
+        let called = both().any(|h| wakes(&h.text));
+        let told = both().find_map(|h| call(&h.text));
+        // Forced into the usual language, a short call in another one turns into words without a meaning.
+        let elsewhere = |free: &Heard| {
+            if called {
+                wakes(&free.text) && free.language != speech.language && free.sure >= CERTAIN
+            } else {
+                changed(&speech, free)
+            }
+        };
         match free {
-            Ok(free) if usual.is_err() || !called && changed(&speech, &free) => (free, told, None),
+            Ok(free) if usual.is_err() || elsewhere(&free) => (free, told, None),
             free => (usual?, told, free.ok().map(|f| f.language)),
         }
     } else {
@@ -490,6 +503,21 @@ fn bare(said: &str) -> bool {
     words.len() <= BARE_NO
 }
 
+/// What the reader said before and what was answered, oldest first, without the last words.
+fn conversation(ask: &Ask) -> Vec<(String, String)> {
+    if ask.chat.is_empty() {
+        let last = ask.screen.talk.as_deref().and_then(|t| {
+            let (reader, answer) = t.strip_prefix("Reader: ")?.split_once(" Kitabolo: ")?;
+            Some((reader.to_owned(), answer.to_owned()))
+        });
+        return last.into_iter().collect();
+    }
+    let answers = ask.chat.iter().map(|(_, answer)| answer);
+    let said = std::iter::once(&ask.text).chain(answers);
+    let questions = ask.chat.iter().map(|(question, _)| question);
+    said.cloned().zip(questions.cloned()).collect()
+}
+
 async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
     desk.pace(Kind::Ask)?;
     ask.check()?;
@@ -501,6 +529,7 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
         .map(|(q, a)| format!("Librarian: {q}\nReader: {a}\n"))
         .collect();
     let request = format!("{}\n{talk}", ask.text);
+    let before = conversation(&ask);
     let said = ask.chat.last().map_or(&ask.text, |(_, answer)| answer);
     let own = desk.app.shelf.own_books(&desk.reader);
     let screen = Screen {
@@ -519,7 +548,7 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
             Some(kind) if kind == "find" => {
                 let mut found = understand(&desk.sarvam, &request, &Screen::default()).await?;
                 if !found.searches() {
-                    found.kind = "material".to_owned();
+                    found.kind = "book".to_owned();
                 }
                 (found.sure, found.meant) = (1.0, 1.0);
                 Ok(found)
@@ -553,10 +582,17 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
     });
     let mut intent = sorted?;
     let understood = ms(clock);
-    if !ask.voice && intent.kind == "none" {
-        intent.kind = "material".to_owned();
+    if !ask.chat.is_empty() && intent.leaves_choice {
+        (intent.kind, intent.sure, intent.meant) = ("book".to_owned(), 1.0, 1.0);
     }
-    let act = if intent.kind == "chat" && !ask.voice {
+    if !ask.voice && intent.kind == "none" {
+        intent.kind = "book".to_owned();
+    }
+    // A wish that was barely understood gets a question about it, not a search for the wrong thing.
+    if ask.voice && !reading && intent.searches() && intent.sure < FAIRLY_SURE {
+        intent.kind = "unsure".to_owned();
+    }
+    let mut act = if intent.kind == "chat" && !ask.voice {
         Act::Reply
     } else if ask.voice {
         intent.act(reading, screen.aloud)
@@ -588,11 +624,50 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
                     p
                 })
                 .filter(|p| p.say.is_none() && !p.steps.is_empty())
+                .filter(|p| intent.kind != "unsure" || !p.only("library"))
                 .filter(|p| !p.only_searches() || p.has("read") && !intent.searches())
                 .filter(|_| intent.kind != "no" || !bare(said))
                 // The page holds what the reader is agreeing to, so a new plan would only ask again.
                 .filter(|_| intent.kind != "yes");
         }
+    }
+    // Small talk and open wishes are a conversation, until it is clear what to look for.
+    let open_wish = act == Act::Do && ["mood", "unsure"].contains(&intent.kind.as_str());
+    let small_talk = act == Act::Reply && ["none", "chat"].contains(&intent.kind.as_str());
+    let does = |p: &agent::Plan| {
+        p.steps
+            .iter()
+            .any(|s| s["do"] != "find" && s["do"] != "read")
+    };
+    // What was not recognised as a wish may still be one that the planner understood.
+    let understood_late =
+        small_talk && intent.occasion == "unclear" && plan.as_ref().is_some_and(|p| p.has("find"));
+    let talks = open_wish || small_talk && !reading && !understood_late;
+    if talks && !plan.as_ref().is_some_and(does) {
+        plan = None;
+        let enough = open_wish && ask.chat.len() >= MOST_QUESTIONS;
+        let occasion = if open_wish {
+            &intent.kind
+        } else {
+            &intent.occasion
+        };
+        let reply = if enough {
+            None
+        } else {
+            talk::reply(&desk.sarvam, &before, said, occasion, spoken).await?
+        };
+        if let Some((text, choices)) = reply {
+            desk.said(&text, None);
+            let ms = json!({"understand": understood, "talk": ms(clock) - understood});
+            // On the results a chat leaves everything where it is, and elsewhere it fills the screen.
+            return Ok(Json(if small_talk && !screen.cards.is_empty() {
+                json!({"act": Act::Reply, "intent": intent, "steps": [], "wrote": "", "text": text, "ms": ms})
+            } else {
+                json!({"act": Act::Do, "intent": intent, "question": text, "answers": choices, "ms": ms})
+            }));
+        }
+        act = Act::Do;
+        intent.kind = "book".to_owned();
     }
     if let Some(mut plan) = plan {
         let nothing = plan.steps.is_empty() && plan.say.is_none();
@@ -605,6 +680,13 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
         let ms = json!({"understand": understood, "plan": ms(clock) - understood});
         let told = feedback(&plan.steps, &screen);
         let steps = allowed(&plan.steps, &told);
+        if let Some(asked) = plan.beyond(screen.now.of) {
+            intent.kind = "beyond".to_owned();
+            return Ok(Json(json!({
+                "act": Act::Check, "intent": intent, "steps": [{"do": "page", "last": 0}], "wrote": "page =last",
+                "beyond": {"asked": asked, "of": screen.now.of}, "ms": ms,
+            })));
+        }
         if let Some(step) = plan.unasked(&intent) {
             intent.kind = step.to_owned();
             return Ok(Json(json!({
@@ -631,19 +713,6 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
             "act": act, "intent": intent, "book": book.and_then(|b| own_json(&desk, b.0)), "ms": {"understand": understood},
         })));
     }
-    if intent.kind == "mood" || intent.kind == "unsure" {
-        let limit = if intent.kind == "mood" { 1 } else { 2 };
-        if ask.chat.len() < limit
-            && let Some((question, answers)) = finder.guide(&request).await?
-        {
-            desk.said(&question, None);
-            return Ok(Json(json!({
-                "act": act, "intent": intent, "question": question, "answers": answers, "ms": {"understand": understood},
-            })));
-        }
-        intent.kind = "book".to_owned();
-    }
-
     let looking = Instant::now();
     let unseen = Seen::default();
     let look = || {
@@ -653,12 +722,13 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
     if intent.kind == "material" {
         let pieces = look().await?;
         return Ok(Json(json!({
-            "act": act, "intent": intent, "cards": [], "pieces": pieces, "missing": null, "exact": true, "read": aloud,
+            "act": act, "intent": intent, "cards": [], "pieces": pieces, "missing": [], "exact": true, "read": aloud,
             "ms": {"understand": understood, "find": ms(looking)},
         })));
     }
-    let (plan, answer) = if intent.kind == "book" {
-        let plan = books_for(&desk.sarvam, &request).await?;
+    let (mut plan, mut answer) = if intent.kind == "book" {
+        let here = desk.app.shelf.titled(&desk.reader, said);
+        let plan = books_asked(&desk.sarvam, &request, here).await?;
         let answer = finder.suggest(&request, &plan).await?;
         (plan, answer)
     } else {
@@ -679,16 +749,23 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
         desk.prepare(named.map(|b| b.range).collect());
         (plan, answer)
     };
+    let scene = intent.kind == "scene";
+    if scene && answer.picks.is_empty() && answer.missing.is_empty() {
+        intent.kind = "book".to_owned();
+        plan = books_for(&desk.sarvam, &request).await?;
+        answer = finder.suggest(&request, &plan).await?;
+        answer.exact = false;
+    }
     let cards: Vec<Value> = answer.picks.iter().filter_map(|p| desk.card(p)).collect();
     let unread: Vec<Value> = own
         .iter()
-        .filter(|b| intent.kind == "scene" && !desk.app.shelf.whole(b.1.range.start))
+        .filter(|b| scene && !desk.app.shelf.whole(b.1.range.start))
         .map(|b| json!({"book": b.0, "title": b.2.title, "scan": desk.progress(b.0)}))
         .collect();
-    let nowhere = answer
-        .missing
-        .as_ref()
-        .map_or(cards.is_empty(), |m| m["add"].is_null());
+    let free = answer.missing.iter().any(|m| !m["add"].is_null());
+    // The original of a book without a free copy here may still be on a free reading site.
+    let elsewhere = (scene || plan.named) && !answer.missing.is_empty();
+    let nowhere = !free && (cards.is_empty() || elsewhere);
     let looked = if nowhere {
         look().await
     } else {
@@ -720,6 +797,7 @@ fn check_plan(plan: &Plan) -> Result<()> {
         scene,
         books,
         words,
+        ..
     } = plan;
     require(
         books.len() <= 10 && words.chars().count() <= 4 * LONGEST_SAID,
@@ -1301,6 +1379,19 @@ mod tests {
         let refused = Refused("Too long".to_owned()).into();
         let (status, _, text) = reason(&refused);
         assert_eq!((status, &*text), (StatusCode::BAD_REQUEST, "Too long"));
+    }
+
+    #[test]
+    fn a_conversation_is_told_in_order() {
+        let ask = |body| conversation(&serde_json::from_value::<Ask>(body).unwrap());
+        let pair = |a: &str, b: &str| (a.to_owned(), b.to_owned());
+        let chat = json!([["What kind?", "funny"], ["For whom?", "my son"]]);
+        let long = json!({"text": "a book", "language": "en-IN", "chat": chat});
+        let told = [pair("a book", "What kind?"), pair("funny", "For whom?")];
+        assert_eq!(ask(long), told);
+        let screen = json!({"talk": "Reader: hello Kitabolo: Hi! What shall we read?"});
+        let short = json!({"text": "x", "language": "en-IN", "screen": screen});
+        assert_eq!(ask(short), [pair("hello", "Hi! What shall we read?")]);
     }
 
     #[test]

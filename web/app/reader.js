@@ -245,6 +245,7 @@ export function finished() {
   setTimeout(() => setMood("ready"), 1200);
 }
 export const wordsHere = () => !reading() ? "" : held() ? paper.wordsHere() : scroll.wordsHere();
+export const pageHere = () => held() ? paper.wordsHere() : scroll.pageHere();
 addEventListener("pagehide", () => { if (reading() && open.item) moved(placeNow()); });
 let sized = 0;
 addEventListener("resize", () => { clearTimeout(sized); sized = setTimeout(() => relay().catch(trouble), 150); });

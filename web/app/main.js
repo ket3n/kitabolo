@@ -21,8 +21,11 @@ const byHand = act => (...given) => { cancel(); return Promise.resolve(act(...gi
 // Turning again while a page is still on its way would only pile up requests.
 const inTurn = act => (...given) => changing() ? undefined : byHand(act)(...given);
 
+let dressing = 0;
 async function dress(code) {
-  state.labels = await get(`/api/labels?language=${code}`);
+  const mine = ++dressing, labels = await get(`/api/labels?language=${code}`);
+  if (mine !== dressing) return false;
+  state.labels = labels;
   memory.language = $("language").value = document.documentElement.lang = code;
   remember();
   document.querySelectorAll("[data-t]").forEach(el => { el.textContent = t(el.dataset.t); });

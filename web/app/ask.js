@@ -132,7 +132,7 @@ async function followLanguage(code) {
 }
 export async function changeLanguage(code) {
   const item = reading() ? open.item : null;
-  try { await dress(code); } catch (error) { $("language").value = memory.language; throw error; }
+  try { if (await dress(code) === false) return; } catch (error) { $("language").value = memory.language; throw error; }
   if (item) Object.assign(item, { shown: code }).first === open.item.first && (open.original = false);
   if (reading()) await reload().catch(error => trouble(error, [[t("retry"), () => { hush(); return reload().catch(trouble); }]], 0));
   else if (onScreen().length) redress();

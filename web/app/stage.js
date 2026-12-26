@@ -4,15 +4,20 @@ import { speak } from "./voice.js";
 import { enter, showsAs } from "./trail.js";
 import { clear, view } from "./view.js";
 
+// What to do in every language, first while it is listening and then while the microphone is off.
 const GREETINGS = [
-  ["en-IN", "Hey, I’m your librarian. Just start talking."], ["hi-IN", "नमस्ते, मैं किताबोलो हूँ। बस बोलना शुरू कीजिए।"],
-  ["ta-IN", "வணக்கம், நான் கிதாபோலோ. பேசத் தொடங்குங்கள்."], ["bn-IN", "নমস্কার, আমি কিতাবোলো। কথা বলা শুরু করুন।"],
-  ["mr-IN", "नमस्कार, मी किताबोलो. फक्त बोलायला सुरुवात करा."], ["te-IN", "నమస్తే, నేను కితాబోలో. మాట్లాడటం మొదలుపెట్టండి."],
-  ["gu-IN", "નમસ્તે, હું કિતાબોલો છું. બસ બોલવાનું શરૂ કરો."], ["kn-IN", "ನಮಸ್ಕಾರ, ನಾನು ಕಿತಾಬೋಲೋ. ಮಾತನಾಡಲು ಶುರು ಮಾಡಿ."],
-  ["pa-IN", "ਸਤ ਸ੍ਰੀ ਅਕਾਲ, ਮੈਂ ਕਿਤਾਬੋਲੋ ਹਾਂ। ਬੱਸ ਬੋਲਣਾ ਸ਼ੁਰੂ ਕਰੋ।"],
+  ["en-IN", "Hey, I’m your librarian. Just start talking.", "I’m your librarian. Tap below to talk, or type."],
+  ["hi-IN", "नमस्ते, मैं किताबोलो हूँ। बस बोलना शुरू कीजिए।", "मैं आपकी लाइब्रेरियन हूँ। बोलने के लिए नीचे छुएँ, या लिखें।"],
+  ["ta-IN", "வணக்கம், நான் கிதாபோலோ. பேசத் தொடங்குங்கள்.", "நான் உங்கள் நூலகர். பேச கீழே தட்டுங்கள், அல்லது எழுதுங்கள்."],
+  ["bn-IN", "নমস্কার, আমি কিতাবোলো। কথা বলা শুরু করুন।", "আমি আপনার গ্রন্থাগারিক। কথা বলতে নিচে ছুঁন, অথবা লিখুন।"],
+  ["mr-IN", "नमस्कार, मी किताबोलो. फक्त बोलायला सुरुवात करा.", "मी तुमची ग्रंथपाल आहे. बोलण्यासाठी खाली टॅप करा, किंवा लिहा."],
+  ["te-IN", "నమస్తే, నేను కితాబోలో. మాట్లాడటం మొదలుపెట్టండి.", "నేను మీ లైబ్రేరియన్‌ని. మాట్లాడటానికి కింద తాకండి, లేదా రాయండి."],
+  ["gu-IN", "નમસ્તે, હું કિતાબોલો છું. બસ બોલવાનું શરૂ કરો.", "હું તમારી ગ્રંથપાલ છું. બોલવા માટે નીચે અડો, અથવા લખો."],
+  ["kn-IN", "ನಮಸ್ಕಾರ, ನಾನು ಕಿತಾಬೋಲೋ. ಮಾತನಾಡಲು ಶುರು ಮಾಡಿ.", "ನಾನು ನಿಮ್ಮ ಗ್ರಂಥಪಾಲಕಿ. ಮಾತನಾಡಲು ಕೆಳಗೆ ಒತ್ತಿ, ಅಥವಾ ಬರೆಯಿರಿ."],
+  ["pa-IN", "ਸਤ ਸ੍ਰੀ ਅਕਾਲ, ਮੈਂ ਕਿਤਾਬੋਲੋ ਹਾਂ। ਬੱਸ ਬੋਲਣਾ ਸ਼ੁਰੂ ਕਰੋ।", "ਮੈਂ ਤੁਹਾਡੀ ਲਾਇਬ੍ਰੇਰੀਅਨ ਹਾਂ। ਬੋਲਣ ਲਈ ਹੇਠਾਂ ਛੂਹੋ, ਜਾਂ ਲਿਖੋ।"],
 ];
 const STAYS = 4400, LEAVES = 560;
-let greeting = 0, run = 0;
+let run = 0;
 export const settleDown = () => { run++; };
 
 export async function home() {
@@ -21,13 +26,11 @@ export async function home() {
   enter("home");
   setMood("ready");
   const mine = ++run, line = $("main");
-  const known = GREETINGS.findIndex(([code]) => code === memory.language);
-  if (!greeting && known > 0) greeting = known;
+  let greeting = Math.max(0, GREETINGS.findIndex(([code]) => code === memory.language));
   if (document.body.dataset.ear === "dozing") return void Object.assign(line, { className: "small", lang: memory.language, textContent: t("dozing") });
-  if (document.body.dataset.ear !== "on") return void Object.assign(line, { className: "lit", lang: memory.language, textContent: t("hello_quiet") });
   while (mine === run) {
-    const [code, words] = GREETINGS[greeting++ % GREETINGS.length];
-    Object.assign(line, { className: "lit", lang: code, textContent: words });
+    const [code, listening, quiet] = GREETINGS[greeting++ % GREETINGS.length];
+    Object.assign(line, { className: "lit", lang: code, textContent: document.body.dataset.ear === "on" ? listening : quiet });
     await nap(STAYS);
     if (mine !== run) return;
     line.className = "unlit";

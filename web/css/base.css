@@ -42,8 +42,11 @@ header > *, footer { transition: opacity .5s; }
 #title { font-size: 19px; font-weight: 560; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transform-origin: 0 0; }
 #where { font-size: 14px; line-height: 1.2; color: var(--soft); }
 nav { grid-column: 3; justify-self: end; display: flex; align-items: center; gap: 22px; }
-nav select { min-height: 44px; appearance: none; text-align: right; }
-nav select:hover { color: var(--you); }
+#tongue { position: relative; }
+#tongue span { position: absolute; left: 0; top: 50%; translate: 0 -52%; display: flex; align-items: baseline; gap: 1px; font-size: 13px; font-weight: 560; pointer-events: none; }
+#tongue b { font-size: 18px; font-weight: 560; }
+#tongue select { min-height: 44px; padding-left: 32px; appearance: none; field-sizing: content; }
+#tongue:hover { color: var(--you); }
 
 footer { position: absolute; z-index: 2; inset: auto 0 64px; display: flex; flex-direction: column; align-items: center; gap: 12px; pointer-events: none; }
 footer > * { pointer-events: auto; }
@@ -123,3 +126,6 @@ body:not([data-view=read]) :is(#named, #dock .book) { display: none; }
   [data-view=read][data-mode=own]:not([data-kind=article]) footer { bottom: 14px; }
 }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@media (max-width: 380px) {
+  #tongue select { width: 44px; padding-left: 44px; }
+}

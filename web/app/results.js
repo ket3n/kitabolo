@@ -1,7 +1,7 @@
-import { $, Trouble, button, fly, forgetOld, get, make, memory, minutes, nap, progress, remember, send, still, t } from "./base.js";
+import { $, Trouble, button, fly, forgetOld, get, make, memory, minutes, progress, remember, send, still, t } from "./base.js";
 import { offer } from "./adding.js";
 import { small } from "./covers.js";
-import { busy, hush, setMood, tell, trouble } from "./mood.js";
+import { busy, hush, moment, setMood, tell, trouble } from "./mood.js";
 import { all } from "./shelf.js";
 import { answer, settleDown } from "./stage.js";
 import { draw as drawTalk } from "./talk.js";
@@ -95,9 +95,7 @@ export async function explore() {
   list.scrollTop = was;
   const first = list.children[had];
   list.scrollTo({ top: first.offsetTop - list.offsetTop - list.clientHeight * .3, behavior: still.matches ? "instant" : "smooth" });
-  setMood("done");
-  await nap(900);
-  setMood("ready");
+  await moment("done", 900);
 }
 
 // Which of the reader's scanned books were searched only in part.
@@ -173,10 +171,8 @@ export async function bring(item, row) {
   line.style.setProperty("--read", 1);
   Object.assign(item, itemsOf({ cards: [card] })[0], { away: null, add: null, why: card.why || t("brought") });
   remember();
-  setMood("done");
-  await nap(700);
+  await moment("done", 700);
   if (row.isConnected) { const next = rowOf(item, search.found.indexOf(item), search.found.length); next.classList.add("settled"); row.replaceWith(next); }
-  setMood("ready");
   return item;
 }
 export async function fetchArticle(item) {

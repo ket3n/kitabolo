@@ -1,7 +1,7 @@
 import { $, button, held, isArticle, make, memory, own, reading, remember, state, still, t } from "./base.js";
 import { can } from "./book.js";
 import { aboutCredits } from "./credits.js";
-import { aloud, setMood, stay } from "./mood.js";
+import { aloud, moment, stay } from "./mood.js";
 import { current, onScreen } from "./results.js";
 import { open as opened, shown } from "./text.js";
 import { backTo, way } from "./trail.js";
@@ -68,8 +68,7 @@ export async function takeBack(entry) {
   Object.assign(entry, { status: "undone", did: t("talk_undone", { x: mine.then || entry.did }), full: "" });
   memory.history.push({ when: Date.now(), heard: t("undo"), act: "do", kind: "undo", steps: "undo" });
   remember();
-  setMood("done");
-  setTimeout(() => setMood("ready"), 1200);
+  moment("done", 1200);
   draw();
   return true;
 }

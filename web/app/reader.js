@@ -1,6 +1,6 @@
 import { $, between, fly, get, grow, held, isArticle, memory, nap, own, reading, remember, still, t } from "./base.js";
 import * as paper from "./book.js";
-import { aloud, hush, moodNow, setMood, tell, trouble } from "./mood.js";
+import { aloud, hush, moment, moodNow, setMood, tell, trouble } from "./mood.js";
 import { bring, fetchArticle, passOthers } from "./results.js";
 import * as scroll from "./scroll.js";
 import { draw, joinRecent, known, onTake, settleOn, touch, travel } from "./shelf.js";
@@ -247,9 +247,8 @@ export function finished() {
   open.item.done = true;
   remember();
   draw();
-  setMood("done");
+  moment("done", 1200);
   tell(t("finished_one"), [], 3000);
-  setTimeout(() => setMood("ready"), 1200);
 }
 export const wordsHere = () => !reading() ? "" : held() ? paper.wordsHere() : scroll.wordsHere();
 export const pageHere = () => held() ? paper.wordsHere() : scroll.pageHere();

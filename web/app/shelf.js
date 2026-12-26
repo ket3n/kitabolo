@@ -1,6 +1,6 @@
 import { $, button, call, fly, get, make, memory, remember, still, t } from "./base.js";
 import { cover, line, where } from "./covers.js";
-import { confirm, setMood, tell, trouble } from "./mood.js";
+import { confirm, moment, setMood, tell, trouble } from "./mood.js";
 import { enter, showsAs, forgetPlace } from "./trail.js";
 import { clear, view } from "./view.js";
 
@@ -104,8 +104,7 @@ export function drop(item) {
     return true;
   };
   tell(t(item.own ? "deleted" : "off_shelf", { title: item.title }), [[t("undo"), undo]], UNDO_TIME);
-  setMood("done");
-  setTimeout(() => setMood("ready"), 1200);
+  moment("done", 1200);
   return undo;
 }
 addEventListener("pagehide", () => [...leaving.values()].forEach(({ item }) => erase(item)));

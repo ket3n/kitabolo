@@ -1,6 +1,6 @@
-import { $, button, call, nap, t } from "./base.js";
+import { $, button, call, t } from "./base.js";
 import { cover } from "./covers.js";
-import { busy, reason, setMood, tell, trouble } from "./mood.js";
+import { busy, moment, reason, setMood, tell, trouble } from "./mood.js";
 import { drawPlaces } from "./places.js";
 import { added, all, draw, settleOn, showShelf, whileAdding } from "./shelf.js";
 import { settleDown } from "./stage.js";
@@ -43,7 +43,7 @@ export function offer(title = "") {
   fill(0);
   stage("empty", () => [t("add_own"), `${t(matchMedia("(hover: none)").matches ? "choose_kinds" : "drop_kinds")} ${t("up_to", { size: LARGEST / 2 ** 20 })}`, [[t("choose_file"), choose]]]);
 }
-const problem = (title, words) => { stage("problem", () => [title(), words(), [[t("choose_another"), choose]]]); setMood("unsure"); setTimeout(() => setMood("ready"), 1600); };
+const problem = (title, words) => { stage("problem", () => [title(), words(), [[t("choose_another"), choose]]]); moment("unsure", 1600); };
 
 async function take(file) {
   halt();
@@ -72,10 +72,9 @@ async function take(file) {
   if (!here) return tell(t("now_on_shelf", { title: item.title }));
   fill(1);
   blank.replaceChildren(cover(item));
-  setMood("done");
+  const shown = moment("done", 1600);
   stage("ready", () => [t("now_on_shelf", { title: item.title }), t(item.scan ? "scanned_pages" : "ready_pages", { n: item.of }), [[t("open_it"), () => open(item, blank)], [t("see_shelf"), () => settleOn(item, blank.getBoundingClientRect())]]]);
-  await nap(1600);
-  setMood("ready");
+  await shown;
 }
 
 $("file").onchange = e => { const [file] = e.target.files; e.target.value = ""; if (file) take(file); };

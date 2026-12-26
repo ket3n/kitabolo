@@ -3,7 +3,7 @@ import * as paper from "./book.js";
 import { offer, redraw } from "./adding.js";
 import { doze, earState, ignored, mute, silence, toggle, understood } from "./ear.js";
 import { Light } from "./light.js";
-import { aloud, busy, confirm, hush, moodNow, reason, setMood, tell, trouble } from "./mood.js";
+import { aloud, busy, confirm, hush, moment, moodNow, reason, setMood, tell, trouble } from "./mood.js";
 import { chooseWay, dressReader, finished, goBack, goHome, listen, moveChapters, movePages, openFound, opening, original, pageHere, pause, placeNow, relay, reload, setMode, take, waiting } from "./reader.js";
 import { explore, onScreen, current, partly, redress, results, showHistory, showResults } from "./results.js";
 import { all, drop, showShelf } from "./shelf.js";
@@ -380,10 +380,9 @@ function keepPlace(job) {
   if (isArticle()) { job.way.did = t("always_kept"); tell(t("always_kept"), [], 3000); return true; }
   if (!held()) return setMode("own").then(() => keepPlace(job));
   const { on, undo: back } = paper.mark();
-  setMood("done");
+  moment("done", 1200);
   const page = { x: numberOf(paper.place().id) };
   Object.assign(job.way, { act: back, did: t(on ? "talk_marked" : "talk_unmarked", page), name: t(on ? "talk_unmark" : "talk_remark"), then: t(on ? "talk_unmarked" : "talk_marked", page) });
-  setTimeout(() => setMood("ready"), 1200);
   return true;
 }
 function remove({ text }, job) {

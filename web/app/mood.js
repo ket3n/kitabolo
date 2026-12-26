@@ -1,8 +1,8 @@
-import { $, Trouble, button, grow, isArticle, make, own, reading, state, t } from "./base.js";
+import { $, Trouble, button, grow, isArticle, make, nap, own, reading, state, t } from "./base.js";
 import { Light } from "./light.js";
 
 const body = document.body, WORKING = ["thinking", "listening", "speaking"], READABLE = 3000;
-let mood = "ready", leaving = 0, clearing = 0, working = "";
+let mood = "ready", leaving = 0, clearing = 0, moments = 0, working = "";
 let news = null, shown = 0, again = 0;
 export const aloud = { on: false };
 export const moodNow = () => mood;
@@ -15,6 +15,13 @@ export function setMood(next) {
   if (!["listening", "speaking", "reading"].includes(next)) Light.level(0);
   label();
   newsLater();
+}
+// A mood that passes by itself, unless something else has begun meanwhile.
+export async function moment(next, time) {
+  const mine = ++moments;
+  setMood(next);
+  await nap(time);
+  if (mine === moments && mood === next) setMood("ready");
 }
 export function busy(name = "") { working = name; label(); }
 
@@ -83,7 +90,6 @@ export function reason(error) {
 }
 export function trouble(error, actions = [], time = 7000) {
   if (error.name === "AbortError") return;
-  setMood("unsure");
+  moment("unsure", 1600);
   tell(reason(error), actions, time);
-  setTimeout(() => { if (mood === "unsure") setMood("ready"); }, 1600);
 }

@@ -1,7 +1,7 @@
 import { $, SPENT, between, fly, get, grow, held, isArticle, memory, nap, own, reading, remember, still, t } from "./base.js";
 import * as paper from "./book.js";
 import { aloud, hush, moment, moodNow, setMood, tell, trouble } from "./mood.js";
-import { bring, fetchArticle, passOthers } from "./results.js";
+import { bring, fetchArticle, passOthers, rowFor } from "./results.js";
 import * as scroll from "./scroll.js";
 import { draw, joinRecent, known, onTake, settleOn, touch, travel } from "./shelf.js";
 import { askWay, choseWay, home, settleDown } from "./stage.js";
@@ -130,21 +130,23 @@ export async function openFound(item, row, options = {}) {
   if (item.away === "bring") {
     try { await bring(item, row); }
     catch (error) {
-      if (run !== visit || !row.isConnected) return false;
-      const again = () => { hush(); if (row.isConnected) openFound(item, row, options).catch(trouble); };
+      if (run !== visit || !rowFor(item)) return false;
+      const again = () => { hush(); if (rowFor(item)) openFound(item, rowFor(item), options).catch(trouble); };
       options.failed?.(error);
       if (SPENT.includes(error.code)) trouble(error);
       else trouble(error, [[t("retry"), again]], 0);
       return false;
     }
-    if (run !== visit || !row.isConnected) return false;
+    // The rows may have been written again in another language.
+    row = rowFor(item);
+    if (run !== visit || !row) return false;
   }
   const from = row?.querySelector("b").getBoundingClientRect();
   if (row) passOthers(row);
   setMood("done");
   if (item.site && item.first === undefined || item.kind === "article" && !item.heads) await fetchArticle(item);
   await nap(still.matches ? 0 : 300);
-  if (run !== visit || row && !row.isConnected) return false;
+  if (run !== visit || row && !rowFor(item)) return false;
   remember();
   await begin(item.kind === "book" ? { ...item, chosen: true } : item, from, options);
   return true;

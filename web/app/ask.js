@@ -142,8 +142,8 @@ async function followLanguage({ language, tongue }, found) {
 }
 export async function changeLanguage(code) {
   const item = reading() ? open.item : null;
-  if (!item && code === memory.language) return;
-  try { if (await dress(code) === false) return; } catch (error) { $("language").value = memory.language; throw error; }
+  const same = !item && code === memory.language;
+  try { if (await dress(code) === false || same) return; } catch (error) { $("language").value = memory.language; throw error; }
   if (item) Object.assign(item, { shown: code }).first === open.item.first && (open.original = false);
   if (reading()) await reload().catch(error => trouble(error, [[t("retry"), () => { hush(); return reload().catch(trouble); }]], 0));
   else if (onScreen().length) redress();
@@ -371,14 +371,16 @@ export function changeSpeed(to) { memory.speed = Math.round(between(.7, to, 1.3)
 export async function changeLetters(to) { memory.letters = between(-3, Math.round(to), 6); look(); await relay(); }
 export function changePaper(to) { memory.paper = to; look(); }
 
-const wordsOf = text => plainly(text).split(/\s+/).filter(word => word && !["the", "a", "an"].includes(word));
-// The row whose title has most of the words that were said, if no other row fits as well.
+const SMALL = ["the", "a", "an", "of", "and", "in"];
+const wordsOf = text => plainly(text).split(/\s+/).filter(word => word && !SMALL.includes(word));
+// The row whose title is in what was said, or the other way round, if no other row fits as well.
 function rowNamed(text) {
-  const asked = wordsOf(text), fits = onScreen().map((item, at) => {
-    const both = [item.title, item.name].filter(Boolean).map(title => { const has = wordsOf(title), same = asked.filter(word => has.includes(word)).length; return same / Math.max(1, Math.min(asked.length, has.length)) * .9 + same / Math.max(1, asked.length, has.length) * .1; });
-    return { at, fit: Math.max(0, ...both) };
-  }).sort((one, other) => other.fit - one.fit);
-  return fits[0]?.fit >= .6 && fits[0].fit > (fits[1]?.fit ?? 0) ? fits[0].at : -1;
+  const asked = wordsOf(text), fit = title => {
+    const has = wordsOf(title), [few, many] = has.length < asked.length ? [has, asked] : [asked, has];
+    return few.length && few.every(word => many.includes(word)) ? few.length / many.length : 0;
+  };
+  const fits = onScreen().map(({ title, name }, at) => ({ at, fit: Math.max(fit(title), fit(name ?? "")) })).sort((one, other) => other.fit - one.fit);
+  return fits[0]?.fit > (fits[1]?.fit ?? 0) ? fits[0].at : -1;
 }
 const named = text => { const alike = title => title && (plainly(title).includes(plainly(text)) || plainly(text).includes(plainly(title))); return one => alike(one.title) || alike(one.name); };
 async function openNamed({ text }, job, read) {

@@ -24,7 +24,10 @@ const inTurn = act => (...given) => changing() ? undefined : byHand(act)(...give
 
 let dressing = 0;
 async function dress(code) {
-  const mine = ++dressing, labels = await get(`/api/labels?language=${code}`);
+  const mine = ++dressing;
+  // Choosing the language that is still shown calls off a change that is on its way.
+  if (state.labels && document.documentElement.lang === code) { memory.language = $("language").value = code; return remember(); }
+  const labels = await get(`/api/labels?language=${code}`);
   if (mine !== dressing) return false;
   state.labels = labels;
   memory.language = $("language").value = document.documentElement.lang = code;

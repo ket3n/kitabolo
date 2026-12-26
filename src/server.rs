@@ -1,5 +1,6 @@
 use crate::{
     agent,
+    catalogue::title_words,
     desk::{
         self, App, Desk, LANGUAGES, Unread, WEB, groups, language, language_name, one_line,
         page_json, word_times,
@@ -561,6 +562,15 @@ fn changed_wish(search: &str, said: &str) -> String {
     format!("{}{CHANGES}{changes}", cut(wish, LONGEST_WISH))
 }
 
+/// Whether an article is about a book that was asked for by name. The name may be in the script of the
+/// reader while the model writes it in English letters.
+fn bears_name(article: &str, names: &[&str], said: &str) -> bool {
+    let (whole, heard) = (title_words(article), title_words(said));
+    let article = article.to_lowercase();
+    names.iter().any(|n| article.contains(&n.to_lowercase()))
+        || !whole.is_empty() && whole.iter().all(|w| heard.contains(w))
+}
+
 fn articles(cards: &[Value], missing: &[Value], scene: bool, named: Option<&str>) -> bool {
     if missing.is_empty() {
         return cards.is_empty();
@@ -883,8 +893,9 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
     let mut pieces = looked.unwrap_or_default();
     // Beside a book that was asked for by name, only what bears that name is of use.
     if let Some(title) = plan.named_title().filter(|_| !scene) {
-        let names = [Some(title), titled.as_deref()].map(|t| t.unwrap_or(title).to_lowercase());
-        pieces.retain(|p| names.iter().any(|n| p.name.to_lowercase().contains(n)));
+        let names = [Some(title), titled.as_deref()];
+        let names: Vec<&str> = names.into_iter().flatten().collect();
+        pieces.retain(|p| bears_name(&p.name, &names, said));
     }
     Ok(Json(json!({
         "act": act, "intent": intent, "cards": cards, "pieces": pieces, "missing": answer.missing, "exact": answer.exact, "unread": unread, "silent": silent, "read": aloud, "asked_for": asked_for,
@@ -1640,6 +1651,20 @@ mod tests {
         let refused = Refused("Too long".to_owned()).into();
         let (status, _, text) = reason(&refused);
         assert_eq!((status, &*text), (StatusCode::BAD_REQUEST, "Too long"));
+    }
+
+    #[test]
+    fn keeps_the_original_of_a_book_named_in_another_script() {
+        let bears = |article: &str, said: &str| bears_name(article, &["Eidgah"], said);
+        assert!(bears("ईदगाह", "ईदगाह ढूँढो") && bears("Eidgah (story)", "ईदगाह ढूँढो"));
+        assert!(!bears("ईद", "ईदगाह ढूँढो") && !bears("Mosque", "ईदगाह ढूँढो"));
+        assert!(!bears("The", "find the eidgah"));
+        for name in ["पूस की रात", "बड़े घर की बेटी", "पंच परमेश्वर"]
+        {
+            assert!(bears(name, &format!("{name} खोलो और पढ़कर सुनाओ")));
+            assert!(bears(name, &format!("प्रेमचंद की कहानी {name} ढूँढो")));
+        }
+        assert!(!bears("पूस की रात", "रात की कोई कहानी ढूँढो"));
     }
 
     #[test]

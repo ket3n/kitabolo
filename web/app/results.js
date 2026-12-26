@@ -180,6 +180,7 @@ export function backToRow(item, from) {
   const focused = document.activeElement;
   if ([$("goback"), document.body].includes(focused) || !focused.checkVisibility()) name?.closest("button, a").focus({ preventScroll: true });
 }
+export const rowFor = item => onScreen().includes(item) ? $("cards").children[current.found.indexOf(item)] : null;
 export const passOthers = row => { for (const li of $("cards").children) if (li !== row) li.classList.add("passed"); };
 
 const bringing = new WeakMap();

@@ -48,6 +48,8 @@ const EXTRA_WAIT: Duration = Duration::from_secs(4);
 const MOST_SUGGESTED: usize = 5;
 const MOST_FOR_SALE: usize = 2;
 const MOST_PAGES: usize = 3;
+/// So few words may be the title of many books.
+const SHORT_TITLE: usize = 2;
 /// With fewer books than this to open, the catalogue is searched too.
 const FEW: usize = 2;
 /// How many books from the catalogue the model chooses from.
@@ -583,8 +585,9 @@ impl Finder<'_> {
         };
         // A model that knows the title is right about the writer, who may be a newer one.
         let knows = title_words(title) == title_words(heard);
+        let telling = heard.split_whitespace().count() > SHORT_TITLE;
         let entry = self.shelf.catalogue.titled(heard, knows.then_some(author));
-        if let Some(entry) = entry {
+        if let Some(entry) = entry.filter(|_| knows || telling) {
             plan.books[0] = (entry.title.clone(), entry.author.clone());
         }
     }

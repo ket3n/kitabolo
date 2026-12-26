@@ -70,15 +70,14 @@ export async function chooseWay(mode) {
 
 const flyTo = (id, from) => $(id) && fly($(id), from);
 let visit = 0, pending = null;
-export function waitToOpen(reply) {
-  if (pending) pending.reply = reply;
+// `decided` settles once it is known what a new request means for a book that is still opening.
+export function waitToOpen(decided) { pending?.requests.push(decided); }
+export function readOnceOpen() {
+  if (pending) pending.options.read = true;
+  return Boolean(pending);
 }
 async function stillHere(run) {
-  while (run === visit && pending?.reply) {
-    const reply = pending.reply;
-    pending.reply = null;
-    await reply.catch(() => {});
-  }
+  while (run === visit && pending?.requests.length) await Promise.all(pending.requests.splice(0));
   return run === visit;
 }
 // Whatever is still on its way must not open over a screen the reader has gone to since.
@@ -142,7 +141,7 @@ export async function openFound(item, row, options = {}) {
   halt();
   if (item.away === "link") return false;
   const run = ++visit;
-  pending = {};
+  pending = { requests: [], options };
   if (item.away === "bring") {
     try { await bring(item, row); }
     catch (error) {

@@ -5,7 +5,7 @@ import { doze, earState, ignored, mute, silence, toggle, understood } from "./ea
 import { languageName } from "./locale.js";
 import { Light } from "./light.js";
 import { aloud, busy, confirm, hush, moment, moodNow, reason, setMood, tell, trouble } from "./mood.js";
-import { chooseWay, finished, goBack, goHome, listen, moveChapters, movePages, openFound, opening, original, pageHere, pause, placeNow, relay, reload, setMode, take, waiting, waitToOpen } from "./reader.js";
+import { chooseWay, finished, goBack, goHome, listen, moveChapters, movePages, openFound, opening, original, pageHere, pause, placeNow, readOnceOpen, relay, reload, setMode, take, waiting, waitToOpen } from "./reader.js";
 import { explore, itemsOf, onScreen, current, partly, redress, results, showHistory, showResults } from "./results.js";
 import { all, drop, showShelf } from "./shelf.js";
 import { begin, close, draw as drawTalk, finish, follow, goOnWith, interrupt, latest, show as showTalk, takeBack } from "./talk.js";
@@ -89,7 +89,8 @@ async function run(job) {
   if (!job.voice) note(job);
   busyWith = setTimeout(() => { if ((flight === job || !job.voice) && moodNow() !== "listening" && !playing()) setMood("thinking"); }, job.voice ? SHOW_SEARCH : 0);
   job.reply = send("/api/ask", { text: job.request, language: job.tongue, chat: conversation(), taste: memory.taste, voice: job.voice, screen: screen(job.text), agreed: job.agreed ?? null });
-  waitToOpen(job.reply);
+  const { promise, resolve: decided } = Promise.withResolvers();
+  waitToOpen(promise);
   try {
     let found = await job.reply;
     if (!isCommand(found)) await silence();
@@ -97,7 +98,8 @@ async function run(job) {
     if (found.act === "ignore" && job.older) { job = job.older; found = await job.reply; }
     if (flight === job) flight = null;
     if (found.act === "ignore") { ignored(); return calm(); }
-    if (onScreen().length && (!found.steps?.length || found.steps.some(step => step.do !== "language"))) changed();
+    if (onScreen().length && movesOn(found.steps)) changed();
+    decided();
     understood();
     if (job.language) await followLanguage(job, found);
     if (turn < settled) return drawTalk();
@@ -119,7 +121,7 @@ async function run(job) {
     if (job.entry) finish(job.entry, reason(error), { status: "failed", again: { name: t("retry"), act: again } });
     const over = SPENT.includes(error.code);
     if (over || !job.voice || !playing()) trouble(error, over ? [] : [[t("retry"), again]], over ? 7000 : 0);
-  } finally { if (turn === turns) calm(); }
+  } finally { decided(); if (turn === turns) calm(); }
 }
 
 // Notes what the reader said about their taste, for choosing books later.
@@ -291,6 +293,9 @@ function settle(job, steps, way) {
 
 const PASSING = ["read", "again", "stop", "help", "explain", "define", "mute", "sleep", "undo", "more"];
 const STEADY = ["speed", "volume", "lights", "night", "mute"];
+// These leave a book that is still opening alone.
+const QUIET = [...STEADY, "letters", "language", "read"];
+const movesOn = steps => !steps?.length || steps.some(step => !QUIET.includes(step.do));
 const LEAVES = ["stop", "sleep", "close", "home", "library", "finished", "help", "find", "open", "pick", "undo", "myself", "goback", "searches", "add", "remove"];
 
 async function act(found, job, turn) {
@@ -324,7 +329,7 @@ function record({ entry }, step) {
 // Something that was tapped is carried out at once, without asking the server what it means.
 export function tapped(key, text, step) {
   cancel();
-  if (onScreen().length) changed();
+  if (onScreen().length && movesOn(step && [step])) changed();
   if (key === "wake") return toggle();
   if (key === "find" && text === t("short_find")) return invite();
   if (!step) return run({ text, voice: false, source: "tap" });
@@ -347,8 +352,12 @@ async function perform(steps, was, job) {
   let went = true;
   const done = [];
   for (const step of steps) {
-    const ok = does[step.do] && await does[step.do](step, job, read) !== false;
-    if (resuming !== mine) return done;
+    const result = does[step.do] ? await does[step.do](step, job, read) : false, ok = result !== false;
+    if (resuming !== mine) {
+      // Another request came in between, but the book it waited for did open.
+      if (result === true && !job.sorry) { record(job, step); done.push(step); }
+      return done;
+    }
     if (ok && !job.sorry) { record(job, step); done.push(step); }
     else went = false;
     // What was asked for next was meant for the book that did not open.
@@ -459,7 +468,7 @@ const does = {
   language: ({ to }, job) => { memory.spoken ||= memory.language; return changeLanguage(to, job.replacing); },
   pick: ({ to }, job, read) => pick(to, job, read),
   original: inBook(() => original(true)),
-  read: (step, job) => asking() || reading() ? true : sorry("no_book", job),
+  read: (step, job) => asking() || reading() || readOnceOpen() ? true : sorry("no_book", job),
   again: inBook(() => true),
   stop: () => { if (reading()) pause(); },
   myself: (step, job) => asking() ? chooseWay("own") : reading() ? setMode("own") : sorry("no_book", job),

@@ -506,7 +506,7 @@ function meant(said) {
 async function question(text, job, about = null) {
   halt();
   const run = voice.run, id = placeNow().id;
-  busy("think");
+  busy();
   setMood("thinking");
   try {
     const got = await send("/api/answer", { page: id, text: about?.word ?? text, ...about && { sentence: about.sentence }, language: memory.language });

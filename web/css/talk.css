@@ -33,8 +33,6 @@ footer:is(:has(#caption:not(:empty)),:has(#typing:not([hidden])),:has(#options:n
 .asked-for { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .asked-for>span { color: var(--soft); margin-right: 3px; }
 .asked-for b { font-size: 17px; font-weight: 500; color: var(--you); }
-.asked-for b::before,.first b::before { content: "“"; }
-.asked-for b::after,.first b::after { content: "”"; }
 #lately .word { min-height: 28px; }
 /* At rest the controls grow quiet but can still be read and used. */
 .calm footer,.calm #last { opacity: 1; }
@@ -76,14 +74,6 @@ body[data-mode=tome]:not(:has(#play path[d^="M8.5"])) #text p { color: inherit; 
 #talked ul .word,#talked .idle { font-size: 18px; font-weight: 450; text-align: left; }
 #talked .idle,#talked small { color: var(--soft); }
 #talked small { flex: none; font-size: 15px; }
-#talked ol li { padding: 14px 0 12px; border-top: 1px solid var(--rule); }
-#talked ol li:first-child { border: 0; }
-.first { display: flex; align-items: baseline; gap: 8px; font-size: 17px; line-height: 1.41; }
-.first>span,#talked ol p>span { flex: none; color: var(--soft); font-size: 15px; }
-.first b { flex: 1; font-weight: 500; color: var(--you); }
-.first time { flex: none; font-size: 15px; color: var(--soft); }
-#talked ol p { margin-top: 3px; font-size: 17px; line-height: 1.47; }
-#talked ol p>span { margin-right: 8px; }
 .doing { display: flex; flex-wrap: wrap; gap: 0 24px; }
 #goon { display: flex; align-items: center; justify-content: space-between; padding-top: 8px; border-top: 1px solid var(--rule); color: var(--soft); }
 /* No room at the sides: hints, controls, then a row with the last request and the microphone. */
@@ -148,5 +138,42 @@ footer:has(#options:not([hidden])) #caption { display: none; }
 #credits { position: absolute; z-index: 1; right: 74px; bottom: 62px; display: grid; gap: 6px; min-width: 120px; color: var(--soft); font-size: 15px; text-align: right; pointer-events: none; }
 [data-view=read][data-mode=own][data-kind=book] #credits { bottom: 18px; }
 .stack #credits { display: none; }
-#talked .credits { display: grid; gap: 7px; padding: 2px 0 16px; border-bottom: 1px solid var(--rule); }
-#talked .credits b { font-size: 16px; font-weight: 560; }
+.asked-for b { font-size: 16px; }
+.outcome { display: flex; align-items: center; gap: 5px; min-width: 0; color: var(--soft); }
+.outcome span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:is(.outcome,#live p,#talked ol p) i { flex: none; display: grid; }
+:is(.outcome,#live p,#talked ol p) i svg { width: 16px; height: 16px; stroke: var(--done); stroke-width: 2.2; }
+body:not(.stack) #lately { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 0 12px; align-items: center; }
+body:not(.stack) .asked-for { grid-column: 1/-1; }
+.living #lately { visibility: hidden; }
+#live { display: grid; justify-items: center; align-content: center; min-height: 44px; max-width: min(680px,90vw); padding: 0 14px; background: var(--bg); text-align: center; animation: come .25s both; }
+#live[hidden],footer:has(#caption:not(:empty)) #live:not([data-status=working]) { display: none; }
+footer:has(#live[data-status=working]:not([hidden])) #caption { display: none; }
+#live b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--you); font-size: 19px; font-weight: 520; line-height: 1.3; }
+#live p { display: flex; align-items: center; gap: 6px; max-width: 100%; height: 20px; color: var(--soft); font-size: 15px; line-height: 20px; }
+#live p>span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#live .word { position: relative; min-height: 20px; margin-left: 10px; font-size: 15px; line-height: 20px; text-underline-offset: 3px; }
+#live .word::after { content: ""; position: absolute; inset: -12px -8px; }
+#live[data-status=working] p span { width: 72px; height: 2px; text-indent: 100px; background: linear-gradient(var(--done),var(--done)) 0/34% 100% no-repeat var(--rule); animation: runs 1.3s ease-in-out infinite alternate; }
+@keyframes runs { to { background-position: 100% 0; } }
+.living #tries { display: none; }
+#talked ol { display: grid; gap: 20px; }
+#talked ol li { display: grid; gap: 7px; }
+#talked .when { justify-self: center; margin-top: 8px; color: var(--soft); font-size: 14px; }
+.mine { justify-self: end; max-width: 86%; padding-right: 12px; border-right: 2px solid var(--done); text-align: right; text-wrap: pretty; }
+.mine b { color: var(--you); font-size: 18px; font-weight: 520; line-height: 1.4; }
+.mine.tapped { border-color: var(--rule); }
+.mine.tapped b { color: var(--ink); font-size: 16px; font-weight: 450; }
+.mine>span:not(.sr) { margin-right: 6px; color: var(--soft); font-size: 14px; }
+.told,.did { justify-self: start; max-width: 92%; line-height: 1.5; }
+.told { font-size: 17px; }
+.did { display: flex; align-items: flex-start; gap: 6px; color: var(--soft); font-size: 16px; }
+.did i { margin-top: 4px; }
+.doing .word { min-height: 32px; font-size: 16px; }
+#spent { padding-top: 12px; border-top: 1px solid var(--rule); }
+#spent .credits { display: grid; gap: 6px; }
+#spent b { font-size: 15px; font-weight: 500; }
+#spent small { color: var(--soft); font-size: 14px; }
+@media(max-width:760px) { #live b { font-size: 18px; } }
+@media(prefers-reduced-motion:reduce) { #live[data-status=working] p span { width: auto; height: auto; text-indent: 0; background: none; animation: none; } }
+[data-view=read][data-mode=own][data-kind=book] #live { background: none; }

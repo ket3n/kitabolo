@@ -1,4 +1,4 @@
-import { $, button, held, isArticle, make, memory, own, reading, remember, state, still, t } from "./base.js";
+import { $, button, dayOf, fly, held, isArticle, make, memory, own, reading, remember, state, still, t } from "./base.js";
 import { can } from "./book.js";
 import { aboutCredits } from "./credits.js";
 import { aloud, moment, stay } from "./mood.js";
@@ -30,6 +30,7 @@ const HERE = {
 };
 const ALSO = { own: ["ask", "tome", "bigger"], tome: ["ask", "mine"], paused: ["mine", "ask"], article: ["ask", "bigger"], articleTome: ["ask"], articlePaused: ["ask"] };
 const NAMES = { shelf: "shelf", add: "upload", prev: "back", turn: "next", mine: "read_myself", tome: "listen" };
+const LIVES = 4200, APART = 600_000;
 const SLOWEST = .7, WIDE = 1180, NARROW = 760, WORD = /[\p{L}\p{M}]{5,}/gu;
 
 const body = document.body, app = $("app"), panel = $("talk"), tries = $("tries"), last = $("last"), box = $("talked");
@@ -48,6 +49,7 @@ export function begin(heard, source, code) {
   const entry = { when: Date.now(), heard, source, voice: source === "voice", code, status: "working" };
   for (const other of memory.history) if (other.status === "working") stopped(other);
   memory.history.push(entry);
+  if (source !== "tap") goLive(entry);
   draw();
   return entry;
 }
@@ -60,6 +62,7 @@ export function finish(entry, did, { full = "", status = "done", undo = null, na
   ways.set(entry, { undo, name, then, about, again });
   remember();
   draw();
+  if (live === entry) leaving = setTimeout(settle, LIVES);
 }
 export async function takeBack(entry) {
   const mine = ways.get(entry), { undo } = mine;
@@ -145,6 +148,41 @@ function fit() {
   if (now !== was) { drawLast(); if (reading() && held()) dispatchEvent(new Event("resize")); }
 }
 
+// A request that was spoken or typed is shown in the middle while it is carried out, and then moves to the last request.
+let live = null, leaving = 0;
+function goLive(entry) { clearTimeout(leaving); live = entry; }
+function settle() {
+  const from = $("live").querySelector("b")?.getBoundingClientRect();
+  clearTimeout(leaving);
+  live = null;
+  draw();
+  const to = $("lately").querySelector(".asked-for b");
+  if (from?.width && to && !still.matches) fly(to, from);
+}
+const plain = text => text.replace(/\s+/g, " ").trim();
+function drawLive() {
+  const box = $("live"), large = live && ["main", "said"].some(id => plain($(id).textContent) === plain(live.heard));
+  box.hidden = !live || large;
+  body.classList.toggle("living", !box.hidden);
+  if (box.hidden) return box.replaceChildren();
+  const quote = make("b", live.heard), line = make("p"), undo = undoOf(live) && undoWord(live);
+  quote.lang = live.code ?? memory.language;
+  line.append(...outcome(live));
+  if (undo) line.append(undo);
+  box.dataset.status = live.status;
+  box.replaceChildren(quote, line);
+}
+const TICK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+const spoke = entry => entry.act === "reply" || entry.kind === "question" || Boolean(entry.full) || /[?？]$/.test(entry.did);
+// Something that was done has a tick, and something that was said has none.
+function outcome(entry) {
+  const words = make("span", entry.status === "working" ? t("one_moment") : entry.did);
+  if (entry.status !== "done" || spoke(entry)) return [words];
+  const tick = make("i");
+  tick.innerHTML = TICK;
+  return [tick, words];
+}
+
 const undoWord = entry => button(ways.get(entry).name, () => takeBack(entry), "word");
 const who = entry => t(entry.source === "voice" ? "short_you" : entry.source === "tap" ? "talk_tap" : "talk_typed");
 function drawLast() {
@@ -152,11 +190,14 @@ function drawLast() {
   $("open").firstElementChild.textContent = t("short_talk");
   $("last").setAttribute("aria-label", t("short_talk"));
   last.hidden = !entry;
+  drawLive();
   if (!entry) return lines.replaceChildren();
-  const line = make("p", "", "asked-for"), quote = make("b", entry.heard), did = entry.status === "working" ? t("think") : entry.did;
+  const line = make("p", "", "asked-for"), quote = make("b", entry.heard), did = entry.status === "working" ? t("one_moment") : entry.did, result = make("p", "", "outcome");
   quote.lang = entry.code ?? memory.language;
-  line.append(make("span", who(entry)), " ", quote);
-  lines.replaceChildren(line, make("p", did, "outcome"));
+  if (entry.source === "tap") line.append(make("span", who(entry)), " ");
+  line.append(quote);
+  result.append(...outcome(entry));
+  lines.replaceChildren(line, result);
   const undo = undoOf(entry);
   if (undo) {
     const word = undoWord(entry);
@@ -208,20 +249,23 @@ function tasted() {
 }
 function fillSaid() {
   const all = listed();
-  if (!all.length) return box.replaceChildren(aboutCredits(), ...tasted(), make("p", t("talk_empty"), "lead"), button(t("talk_can"), () => show("can"), "word"));
+  if (!all.length) return box.replaceChildren(...tasted(), make("p", t("talk_empty"), "lead"), button(t("talk_can"), () => show("can"), "word"));
   const low = box.scrollHeight - box.scrollTop - box.clientHeight < 60, top = box.scrollTop, ol = make("ol");
-  ol.append(...all.map(entry => {
-    const li = make("li"), head = make("div", "", "first"), quote = make("b", entry.heard), answer = make("p"), doing = make("div", "", "doing"), again = ways.get(entry)?.again;
+  let before = 0;
+  ol.append(...all.flatMap(entry => {
+    const li = make("li"), mine = make("p", "", entry.source === "tap" ? "mine tapped" : "mine"), quote = make("b", entry.heard), answer = make("p", "", spoke(entry) ? "told" : "did"), doing = make("div", "", "doing"), again = ways.get(entry)?.again;
     quote.lang = entry.code ?? memory.language;
-    head.append(make("span", who(entry)), quote, make("time", new Date(entry.when).toLocaleTimeString(memory.language, { hour: "numeric", minute: "2-digit" })));
-    answer.append(make("span", "Kitabolo"), entry.status === "working" ? t("think") : entry.full || entry.did);
+    mine.append(make("span", who(entry), entry.source === "voice" ? "sr" : ""), quote);
+    answer.append(make("span", "Kitabolo", "sr"), ...entry.full ? [make("span", entry.full)] : outcome(entry));
     if (undoOf(entry)) doing.append(undoWord(entry));
     if (again) doing.append(button(again.name, () => { close(true); again.act(); }, "word"));
-    li.append(head, answer);
+    li.append(mine, answer);
     if (doing.children.length) li.append(doing);
-    return li;
+    const day = dayOf(entry.when), heads = entry.when - before > APART || day !== dayOf(before);
+    before = entry.when;
+    return heads ? [make("li", `${day}, ${new Date(entry.when).toLocaleTimeString(memory.language, { hour: "numeric", minute: "2-digit" })}`, "when"), li] : [li];
   }));
-  box.replaceChildren(aboutCredits(), ...tasted(), ol);
+  box.replaceChildren(...tasted(), ol);
   box.scrollTop = low || !top ? box.scrollHeight : top;
 }
 function fill() {
@@ -232,6 +276,7 @@ function fill() {
     if (on) box.setAttribute("aria-labelledby", el.id);
   }
   $("goon").hidden = !paused;
+  $("spent").replaceChildren(aboutCredits());
   tab === "can" ? fillExamples() : fillSaid();
 }
 
@@ -283,4 +328,6 @@ document.fonts.ready.then(fit);
 let waiting = 0;
 const watch = new MutationObserver(() => { if (!waiting) waiting = requestAnimationFrame(() => { waiting = 0; if (state.labels.short_help) hint(); }); });
 watch.observe(body, { attributes: true, attributeFilter: ["data-view", "data-mode", "data-mood", "data-ear", "data-kind"] });
+const large = new MutationObserver(() => { if (live) drawLive(); });
+for (const id of ["main", "said"]) large.observe($(id), { childList: true, characterData: true, subtree: true });
 for (const id of ["number", "cards", "goback"]) watch.observe($(id), { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });

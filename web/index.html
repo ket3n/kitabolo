@@ -74,11 +74,13 @@
   <aside id="talk" role="dialog" aria-modal="true" data-name="short_talk" hidden>
     <div class="top"><div role="tablist"><button type="button" role="tab" id="tabsaid" data-tab="said" data-t="short_talk" aria-controls="talked"></button><button type="button" role="tab" id="tabcan" data-tab="can" data-t="talk_can" aria-controls="talked"></button></div><button type="button" id="hush" data-t="close"></button></div>
     <div id="talked" role="tabpanel" tabindex="0"></div>
+    <div id="spent"></div>
     <div id="goon" hidden><span data-t="talk_held"></span><button type="button" class="word" data-t="talk_goon"></button></div>
   </aside>
 
   <footer>
     <div id="tries"></div>
+    <div id="live" hidden></div>
     <div id="caption" role="status"></div>
     <div id="dock">
       <span class="book"><button type="button" id="back"><svg viewBox="0 0 24 24"><path d="M14.5 5.5 8 12l6.5 6.5"/></svg></button><span id="number"></span><button type="button" id="next"><svg viewBox="0 0 24 24"><path d="M9.5 5.5 16 12l-6.5 6.5"/></svg></button></span>

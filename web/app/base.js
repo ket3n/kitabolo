@@ -80,6 +80,11 @@ export function fly(el, from, time = 620) {
   if (still.matches || !from?.width || !to.width) return;
   el.animate([{ transformOrigin: "0 0", transform: `translate(${from.left - to.left}px,${from.top - to.top}px) scale(${from.height / to.height})` }, { transformOrigin: "0 0", transform: "none" }], { duration: time, easing: GLIDE });
 }
+const DAY = 86_400_000;
+export function dayOf(when) {
+  const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(when).setHours(0, 0, 0, 0)) / DAY);
+  return days < 2 ? new Intl.RelativeTimeFormat(memory.language, { numeric: "auto" }).format(-days, "day") : new Date(when).toLocaleDateString(memory.language, { day: "numeric", month: "long" });
+}
 export function grow(change) {
   const dock = $("dock"), before = dock.offsetWidth;
   change();

@@ -4,7 +4,7 @@ use crate::{
         self, App, Desk, LANGUAGES, Unread, WEB, groups, language, language_name, page_json,
         word_times,
     },
-    feedback::feedback,
+    feedback::{allowed, feedback},
     finder::{Plan, books_for, english, recall},
     import::{self, Opened},
     intent::{Act, Intent, Screen, call, understand, wakes},
@@ -431,10 +431,10 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
             Some(kind) => Ok(Intent {
                 kind: kind.clone(),
                 sure: 1.0,
-                item: 0,
                 count: 1,
-                language: None,
                 meant: 1.0,
+                single: true,
+                ..Intent::default()
             }),
             None => understand(&desk.sarvam, &request, &screen).await,
         }
@@ -501,10 +501,12 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
             plan.open_instead(book.split(": ").next().unwrap_or(book));
         }
         let ms = json!({"understand": understood, "plan": ms(clock) - understood});
+        let told = feedback(&plan.steps, &screen);
+        let steps = allowed(&plan.steps, &told);
         if let Some(step) = plan.unasked(&intent) {
             intent.kind = step.to_owned();
             return Ok(Json(json!({
-                "act": Act::Check, "intent": intent, "steps": plan.steps, "wrote": plan.wrote, "feedback": feedback(&plan.steps, &screen), "ms": ms,
+                "act": Act::Check, "intent": intent, "steps": steps, "wrote": plan.wrote, "feedback": told, "ms": ms,
             })));
         }
         if let Some(text) = &plan.say {
@@ -516,7 +518,7 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
             Act::Do
         };
         return Ok(Json(json!({
-            "act": act, "intent": intent, "steps": plan.steps, "wrote": plan.wrote, "text": plan.say, "feedback": feedback(&plan.steps, &screen), "ms": ms,
+            "act": act, "intent": intent, "steps": steps, "wrote": plan.wrote, "text": plan.say, "feedback": told, "ms": ms,
         })));
     }
     if act != Act::Do || !intent.searches() {

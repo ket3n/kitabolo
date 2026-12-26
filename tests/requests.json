@@ -280,12 +280,10 @@
   {
    "set": "known",
    "screen": "quiet",
-   "say": "பத்து பக்கம் முன்னாடி போய் சத்தமா படி",
+   "say": "அடுத்த பத்து பக்கத்தைத் தாண்டி சத்தமாகப் படி",
    "want": [
     "page +10; volume +25",
-    "page +10; volume +25; read",
-    "page -10; volume +25",
-    "page -10; volume +25; read"
+    "page +10; volume +25; read"
    ]
   },
   {
@@ -729,6 +727,359 @@
     "chapter -1; speed +0.1; read"
    ],
    "before": "Reader: ये बिल्ली कौन है? Steps: explain कौन सी बिल्ली?.|Reader: अक्षर बड़े करो। Steps: letters +1."
+  },
+  {
+   "set": "known",
+   "screen": "quiet",
+   "say": "page number 20 par jao",
+   "want": [
+    "page =20",
+    "page =20; read"
+   ]
+  },
+  {
+   "set": "known",
+   "screen": "quiet",
+   "say": "पेज चालीस पर जाओ",
+   "want": [
+    "page =40",
+    "page =40; read"
+   ]
+  },
+  {
+   "set": "known",
+   "screen": "quiet",
+   "say": "पान क्रमांक १२",
+   "want": [
+    "page =12",
+    "page =12; read"
+   ]
+  },
+  {
+   "set": "spoken",
+   "screen": "quiet",
+   "say": "पन्ना नंबर तैंतीस निकालो",
+   "want": [
+    "page =33",
+    "page =33; read"
+   ]
+  },
+  {
+   "set": "spoken",
+   "screen": "aloud",
+   "say": "सात पन्ने छोड़कर आगे बढ़ो",
+   "want": [
+    "page +7",
+    "page +7; read",
+    "page +8",
+    "page +8; read"
+   ]
+  },
+  {
+   "set": "spoken",
+   "screen": "aloud",
+   "say": "ज़रा ठहरो",
+   "want": [
+    "stop"
+   ]
+  },
+  {
+   "set": "spoken",
+   "screen": "quiet",
+   "say": "अंधेरे में पढ़ना है और अक्षर दो गुना नहीं, बस एक दर्जा बड़े",
+   "want": [
+    "night on; letters +1",
+    "letters +1; night on",
+    "night on; lights off; letters +1"
+   ]
+  },
+  {
+   "set": "spoken",
+   "screen": "quiet",
+   "say": "पान क्रमांक पंधरा उघड",
+   "want": [
+    "page =15",
+    "page =15; read"
+   ]
+  },
+  {
+   "set": "spoken",
+   "screen": "aloud",
+   "say": "तीन पानं मागे ये आणि हळू वाच",
+   "want": [
+    "page -3; speed -0.1",
+    "page -3; speed -0.1; read"
+   ]
+  },
+  {
+   "set": "spoken",
+   "screen": "quiet",
+   "say": "दुसऱ्या प्रकरणावर जा",
+   "want": [
+    "chapter =2",
+    "chapter =2; read"
+   ]
+  },
+  {
+   "set": "spoken",
+   "screen": "quiet",
+   "say": "गुजरातीत दाखव",
+   "want": [
+    "language gu-IN",
+    "language gu-IN; read"
+   ]
+  },
+  {
+   "set": "spoken",
+   "screen": "quiet",
+   "say": "பன்னிரண்டாம் பக்கத்தைத் திற",
+   "want": [
+    "page =12",
+    "page =12; read"
+   ]
+  },
+  {
+   "set": "spoken",
+   "screen": "aloud",
+   "say": "இரண்டு பக்கம் திரும்பிப் போ",
+   "want": [
+    "page -2",
+    "page -2; read"
+   ]
+  },
+  {
+   "set": "spoken",
+   "screen": "quiet",
+   "say": "எழுத்தைப் பெரிதாக்கு",
+   "want": [
+    "letters +1"
+   ]
+  },
+  {
+   "set": "spoken",
+   "screen": "aloud",
+   "say": "சத்தத்தைக் குறை, வேகமாகப் படி",
+   "want": [
+    "volume -25; speed +0.1",
+    "speed +0.1; volume -25"
+   ]
+  },
+  {
+   "set": "spoken",
+   "screen": "quiet",
+   "say": "একুশ নম্বর পাতাটা দেখাও",
+   "want": [
+    "page =21",
+    "page =21; read"
+   ]
+  },
+  {
+   "set": "spoken",
+   "screen": "aloud",
+   "say": "চার পাতা এগিয়ে যাও",
+   "want": [
+    "page +4",
+    "page +4; read"
+   ]
+  },
+  {
+   "set": "spoken",
+   "screen": "quiet",
+   "say": "হিন্দিতে পড়ে শোনাও",
+   "want": [
+    "language hi-IN; read",
+    "read",
+    "original; read"
+   ]
+  },
+  {
+   "set": "spoken",
+   "screen": "aloud",
+   "say": "শেষ পাতায় নিয়ে চলো",
+   "want": [
+    "page =last",
+    "page =last; read"
+   ]
+  },
+  {
+   "set": "spoken",
+   "screen": "quiet",
+   "say": "నలభైవ పేజీ తెరువు",
+   "want": [
+    "page =40",
+    "page =40; read"
+   ]
+  },
+  {
+   "set": "spoken",
+   "screen": "aloud",
+   "say": "ఆరు పేజీలు ముందుకు వెళ్ళు",
+   "want": [
+    "page +6",
+    "page +6; read"
+   ]
+  },
+  {
+   "set": "spoken",
+   "screen": "quiet",
+   "say": "కన్నడలో చూపించు",
+   "want": [
+    "language kn-IN",
+    "language kn-IN; read"
+   ]
+  },
+  {
+   "set": "spoken",
+   "screen": "aloud",
+   "say": "కొంచెం వేగంగా చదువు",
+   "want": [
+    "speed +0.1"
+   ]
+  },
+  {
+   "set": "spoken",
+   "screen": "quiet",
+   "say": "ಮೂವತ್ತನೇ ಪುಟಕ್ಕೆ ಹೋಗು",
+   "want": [
+    "page =30",
+    "page =30; read"
+   ]
+  },
+  {
+   "set": "spoken",
+   "screen": "aloud",
+   "say": "ಎರಡು ಪುಟ ಹಿಂದೆ ಹೋಗು",
+   "want": [
+    "page -2",
+    "page -2; read"
+   ]
+  },
+  {
+   "set": "spoken",
+   "screen": "quiet",
+   "say": "ಮುಂದಿನ ಅಧ್ಯಾಯ ತೆರೆ",
+   "want": [
+    "chapter +1",
+    "chapter +1; read"
+   ]
+  },
+  {
+   "set": "spoken",
+   "screen": "aloud",
+   "say": "ಧ್ವನಿ ಜಾಸ್ತಿ ಮಾಡು",
+   "want": [
+    "volume +25"
+   ]
+  },
+  {
+   "set": "spoken",
+   "screen": "quiet",
+   "say": "પાનું અઢાર ખોલો",
+   "want": [
+    "page =18",
+    "page =18; read"
+   ]
+  },
+  {
+   "set": "spoken",
+   "screen": "aloud",
+   "say": "ત્રણ પાનાં આગળ જાઓ",
+   "want": [
+    "page +3",
+    "page +3; read"
+   ]
+  },
+  {
+   "set": "spoken",
+   "screen": "quiet",
+   "say": "અક્ષર નાના કરો અને લાઇટ બંધ કરો",
+   "want": [
+    "letters -1; lights off",
+    "lights off; letters -1"
+   ]
+  },
+  {
+   "set": "spoken",
+   "screen": "aloud",
+   "say": "વાંચવાનું બંધ કરો",
+   "want": [
+    "stop"
+   ]
+  },
+  {
+   "set": "spoken",
+   "screen": "quiet",
+   "say": "ਸਫ਼ਾ ਨੰਬਰ ਪੈਂਤੀ ਖੋਲ੍ਹੋ",
+   "want": [
+    "page =35",
+    "page =35; read"
+   ]
+  },
+  {
+   "set": "spoken",
+   "screen": "aloud",
+   "say": "ਅੱਠ ਪੰਨੇ ਪਿੱਛੇ ਜਾਓ",
+   "want": [
+    "page -8",
+    "page -8; read"
+   ]
+  },
+  {
+   "set": "spoken",
+   "screen": "quiet",
+   "say": "ਅੰਗਰੇਜ਼ੀ ਵਿੱਚ ਦਿਖਾਓ",
+   "want": [
+    "language en-IN",
+    "language en-IN; read",
+    "original",
+    "original; read"
+   ]
+  },
+  {
+   "set": "spoken",
+   "screen": "aloud",
+   "say": "ਆਵਾਜ਼ ਅੱਧੀ ਕਰ ਦਿਓ",
+   "want": [
+    "volume =50",
+    "volume =37",
+    "volume =38",
+    "volume -25"
+   ]
+  },
+  {
+   "set": "spoken",
+   "screen": "quiet",
+   "say": "take me to page seventeen",
+   "want": [
+    "page =17",
+    "page =17; read"
+   ]
+  },
+  {
+   "set": "spoken",
+   "screen": "aloud",
+   "say": "jump back nine pages",
+   "want": [
+    "page -9",
+    "page -9; read"
+   ]
+  },
+  {
+   "set": "spoken",
+   "screen": "quiet",
+   "say": "bump the text up three sizes",
+   "want": [
+    "letters +3"
+   ]
+  },
+  {
+   "set": "spoken",
+   "screen": "quiet",
+   "say": "open Treasure Island at chapter two",
+   "want": [
+    "open Treasure Island; chapter =2",
+    "open Treasure Island; chapter =2; read"
+   ]
   }
  ]
 }

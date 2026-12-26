@@ -1,6 +1,7 @@
 use crate::{
     desk::{LANGUAGES, language_name},
-    intent::{Intent, Screen},
+    feedback::{moves, within},
+    intent::{Intent, Now, Screen},
     sarvam::Sarvam,
 };
 use anyhow::Result;
@@ -10,6 +11,8 @@ const SYSTEM: &str = include_str!("agent.txt");
 const MOST_STEPS: usize = 6;
 const PLAIN_ENOUGH: f32 = 0.85;
 const SURE_MEANT: f32 = 0.8;
+/// Wishes that need no plan, so they are carried out at once and also when no plan could be made.
+const INSTANT: [&str; 6] = ["stop", "sleep", "undo", "help", "next", "back"];
 const LEAVING: [&str; 3] = ["close", "home", "done"];
 const VAGUE_WORDS: usize = 5;
 const PLAIN: [&str; 13] = [
@@ -154,8 +157,7 @@ fn step(line: &str) -> Option<Value> {
 }
 
 /// The model sometimes repeats how the screen already is, so such steps are dropped.
-fn changes(step: &Value, screen: &Screen) -> bool {
-    let now = &screen.now;
+fn changes(step: &Value, now: &Now) -> bool {
     let to = |value: f64| step["to"].as_f64() == Some(value);
     match step["do"].as_str().unwrap_or_default() {
         "page" => !to(now.page.into()),
@@ -170,25 +172,70 @@ fn changes(step: &Value, screen: &Screen) -> bool {
     }
 }
 
+/// How the screen will be after a step, so that the next one is compared with that.
+fn after(step: &Value, now: &mut Now) {
+    let name = step["do"].as_str().unwrap_or_default();
+    if moves(step) || name == "chapter" {
+        (now.page, now.of) = (0, 0);
+        if name != "chapter" {
+            now.title.clear();
+        }
+        return;
+    }
+    let on = step["to"] == true;
+    match name {
+        "lights" => now.lights = on,
+        "night" => now.night = on,
+        "language" => now.language = step["to"].as_str().unwrap_or_default().to_owned(),
+        "original" => now.language.clear(),
+        "page" if now.page == 0 && step["to"].is_null() => {}
+        "page" | "speed" | "volume" | "letters" => {
+            let (old, of) = match name {
+                "page" => (f64::from(now.page), f64::from(now.of)),
+                "speed" => (now.speed, 0.0),
+                "volume" => (now.volume, 0.0),
+                _ => (now.letters, 0.0),
+            };
+            let new = within(name, step, old, of).1;
+            match name {
+                "page" => now.page = new as u32,
+                "speed" => now.speed = new,
+                "volume" => now.volume = new,
+                _ => now.letters = new,
+            }
+        }
+        _ => {}
+    }
+}
+
 fn read(reply: &str, screen: &Screen) -> Plan {
     let mut done: Vec<(Value, &str)> = Vec::new();
     let mut say = None;
-    for line in reply.lines() {
-        let Some(mut step) = step(line).filter(|s| changes(s, screen)) else {
+    let mut asked: Vec<(Value, &str)> = reply
+        .lines()
+        .filter_map(|line| Some((step(line)?, line.trim())))
+        .collect();
+    let repeats = repeated(&asked, screen);
+    asked.drain(..repeats);
+    let mut now = screen.now.clone();
+    for (mut step, line) in asked {
+        if !changes(&step, &now) {
             continue;
-        };
+        }
         // With no book open there is nothing to explain, so a question is a wish to read about it.
         if step["do"] == "explain" && screen.open.is_none() {
             step["do"] = "find".into();
         }
         if step["do"] == "say" {
             say = step["text"].as_str().map(str::to_owned);
-        } else if done.len() < MOST_STEPS && !done.iter().any(|d| d.0 == step) {
-            done.push((step, line.trim()));
+            continue;
+        }
+        let since = done.iter().rev().take_while(|d| !moves(&d.0));
+        if done.len() < MOST_STEPS && !since.into_iter().any(|d| d.0 == step) {
+            after(&step, &mut now);
+            done.push((step, line));
         }
     }
-    let repeats = repeated(&done, screen);
-    done.drain(..repeats);
     // A search replaces the screen, so opening a book is pointless and the rest has to come before it.
     if done.iter().any(|d| d.0["do"] == "find") {
         done.retain(|d| d.0["do"] != "open" && d.0["do"] != "pick");
@@ -224,10 +271,10 @@ fn at_once(intent: &Intent, said: &str, screen: &Screen) -> Option<Plan> {
         "sleep" => (4, 0.6),
         "help" => (8, 0.7),
         "undo" => (3, 0.85),
-        _ => (2, 0.8),
+        "next" | "back" if intent.single => (2, 0.8),
+        _ => return None,
     };
-    let several = ["next", "back"].contains(&intent.kind.as_str()) && intent.count > 1;
-    if words > most || intent.sure < sure || several {
+    if words > most || intent.sure < sure {
         return None;
     }
     simple(&intent.kind, screen)
@@ -318,15 +365,15 @@ pub async fn respond(
     screen: &Screen,
     planned: impl Future<Output = Result<Plan>>,
 ) -> Result<Plan> {
-    let quick = if agreed {
-        simple(&intent.kind, screen)
-    } else {
-        at_once(intent, said, screen)
-    };
-    if let Some(plan) = quick {
+    if !agreed && let Some(plan) = at_once(intent, said, screen) {
         return Ok(plan);
     }
+    // A wish without a value can be carried out as it is, and any other only if no number was heard.
+    let whole = intent.single || PLAIN.contains(&intent.kind.as_str());
+    let known = || simple(&intent.kind, screen).filter(|_| whole);
     match planned.await {
+        // The reader has said yes to this, so it is done even if the words alone were not clear.
+        Ok(plan) if agreed && plan.steps.is_empty() => Ok(known().unwrap_or(plan)),
         // Asking a silent book for another pace means it should start reading.
         Ok(plan) if !screen.aloud && plan.only("speed") && screen.open.is_some() => {
             Ok(read(&format!("{}\nread", plan.wrote), screen))
@@ -345,11 +392,13 @@ pub async fn respond(
             Ok(read("page =last", screen))
         }
         // Talking instead of doing is wrong when the wish was plain, such as "read" while reading.
-        Ok(plan) if plan.say.is_some() && plainly(intent) => {
-            Ok(simple(&intent.kind, screen).unwrap_or(plan))
-        }
+        Ok(plan) if plan.say.is_some() && plainly(intent) => Ok(known().unwrap_or(plan)),
         Ok(plan) => Ok(plan),
-        Err(error) => simple(&intent.kind, screen).ok_or(error),
+        Err(error) => {
+            let short = said.split_whitespace().count() <= VAGUE_WORDS;
+            let instant = short && INSTANT.contains(&intent.kind.as_str());
+            known().filter(|_| agreed || instant).ok_or(error)
+        }
     }
 }
 
@@ -459,10 +508,8 @@ mod tests {
         let sure = |kind: &str| Intent {
             kind: kind.into(),
             sure: 0.95,
-            item: 0,
-            count: 1,
-            language: None,
-            meant: 1.0,
+            single: true,
+            ..Intent::default()
         };
         let asked = || async { Ok(read("say क्या?", &screen())) };
         let said = "a long wish in many words";
@@ -503,10 +550,8 @@ mod tests {
         let heard = |kind: &str, meant: f32| Intent {
             kind: kind.into(),
             sure: 0.9,
-            item: 0,
-            count: 1,
-            language: None,
             meant,
+            ..Intent::default()
         };
         let asks = |steps: &str, kind: &str, meant: f32| {
             read(steps, &screen())
@@ -536,5 +581,65 @@ mod tests {
             Some("कितने पन्ने?")
         );
         assert!(read("page +2\nsay हो गया", &screen()).say.is_none());
+    }
+
+    #[test]
+    fn compares_each_step_with_the_screen_the_earlier_ones_leave() {
+        let wrote = |reply: &str| read(reply, &screen()).wrote;
+        assert_eq!(wrote("open Kim\npage =26"), "open Kim; page =26");
+        assert_eq!(wrote("open Kim\nopen Alice"), "open Kim; open Alice");
+        assert_eq!(wrote("page +4\npage =26"), "page +4; page =26");
+        assert_eq!(wrote("page +4\npage =30"), "page +4");
+        assert_eq!(wrote("speed +0.1\nspeed =1.1"), "speed +0.1");
+        assert_eq!(
+            wrote("language ta-IN\nlanguage hi-IN"),
+            "language ta-IN; language hi-IN"
+        );
+        assert_eq!(
+            wrote("page =3\nopen Kim\npage =3"),
+            "page =3; open Kim; page =3"
+        );
+    }
+
+    #[tokio::test]
+    async fn never_does_less_than_was_said() {
+        let heard = |kind: &str, single| Intent {
+            kind: kind.into(),
+            sure: 0.95,
+            single,
+            ..Intent::default()
+        };
+        let fails = || async { anyhow::bail!("no answer") };
+        let plans = |reply: &'static str| async move { Ok(read(reply, &screen())) };
+        let (one, five) = (heard("next", true), heard("back", false));
+        let lost = respond(&five, false, "पाँच पीछे", &screen(), fails()).await;
+        assert!(lost.is_err());
+        let moved = respond(&five, false, "पाँच पीछे", &screen(), plans("page -5")).await;
+        assert_eq!(moved.unwrap().wrote, "page -5");
+        let turned = respond(&one, false, "अगला पन्ना", &screen(), fails()).await;
+        assert_eq!(turned.unwrap().wrote, "page +1");
+        let loud = heard("louder", false);
+        let full = respond(&loud, false, "volume full", &screen(), plans("volume =100")).await;
+        assert_eq!(full.unwrap().wrote, "volume =100");
+        assert!(
+            respond(&loud, false, "volume full", &screen(), fails())
+                .await
+                .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_yes_keeps_the_whole_request() {
+        let agreed = Intent {
+            kind: "close".into(),
+            single: true,
+            ..Intent::default()
+        };
+        let plans = |reply: &'static str| async move { Ok(read(reply, &screen())) };
+        let said = "close it and make it dark";
+        let both = respond(&agreed, true, said, &screen(), plans("close\nnight on")).await;
+        assert_eq!(both.unwrap().wrote, "close; night on");
+        let unclear = respond(&agreed, true, said, &screen(), plans("say what?")).await;
+        assert_eq!(unclear.unwrap().wrote, "close");
     }
 }

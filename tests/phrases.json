@@ -691,24 +691,6 @@
    "item": 3
   },
   {
-   "say": "page number 20 par jao",
-   "screen": "reading",
-   "want": "goto",
-   "number": 20
-  },
-  {
-   "say": "पेज चालीस पर जाओ",
-   "screen": "reading",
-   "want": "goto",
-   "number": 40
-  },
-  {
-   "say": "पान क्रमांक १२",
-   "screen": "reading",
-   "want": "goto",
-   "number": 12
-  },
-  {
    "say": "bhasha badal kar Tamil karo",
    "screen": "reading",
    "want": "language",

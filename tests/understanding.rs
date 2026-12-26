@@ -1,6 +1,8 @@
 use futures::{StreamExt, stream};
 use kitabolo::{
     agent::{plan, respond},
+    desk::language_name,
+    import::language_of,
     intent::{Act, Intent, Screen, understand},
     sarvam::Sarvam,
 };
@@ -51,12 +53,10 @@ async fn score(file: &str, needed: f32) {
         .collect()
         .await;
     for (right, sure, line) in &results {
-        if !right || *sure < 0.6 {
-            println!(
-                "{} {sure:.2} {line}",
-                if *right { "ok   " } else { "WRONG" }
-            );
-        }
+        println!(
+            "{} {sure:.2} {line}",
+            if *right { "ok   " } else { "WRONG" }
+        );
     }
     let right = results.iter().filter(|r| r.0).count();
     println!("{right} of {} right", results.len());
@@ -107,7 +107,8 @@ async fn carries_out(set: &str, needed: f32) {
                 let did = if act == Act::Ignore || act == Act::Check {
                     format!("{act:?} {}", got.kind)
                 } else {
-                    let planned = plan(sarvam, said, &screen, "Hindi");
+                    let spoken = language_name(language_of(said)).unwrap();
+                    let planned = plan(sarvam, said, &screen, spoken);
                     let plan = respond(&got, false, said, &screen, planned).await.unwrap();
                     if let Some(step) = plan.unasked(&got) {
                         format!("Check {step}")
@@ -154,6 +155,12 @@ async fn carries_out(set: &str, needed: f32) {
 #[ignore = "calls Sarvam"]
 async fn carries_out_known_requests() {
     carries_out("known", 0.85).await;
+}
+
+#[tokio::test]
+#[ignore = "calls Sarvam"]
+async fn carries_out_requests_in_every_language() {
+    carries_out("spoken", 0.85).await;
 }
 
 #[tokio::test]

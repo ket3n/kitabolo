@@ -1,6 +1,40 @@
 use crate::intent::Screen;
 use serde_json::{Value, json};
 
+/// Steps that open something else, after which the old page and title mean nothing.
+const MOVING: [&str; 7] = ["open", "pick", "find", "home", "library", "close", "done"];
+
+pub fn moves(step: &Value) -> bool {
+    step["do"].as_str().is_some_and(|s| MOVING.contains(&s))
+}
+
+/// The lowest and highest value of what the reader can set.
+fn range(name: &str, of: f64) -> (f64, f64) {
+    match name {
+        "speed" => (0.7, 1.3),
+        "volume" => (10.0, 100.0),
+        "letters" => (-3.0, 6.0),
+        _ if of < 1.0 => (1.0, f64::MAX),
+        _ => (1.0, of),
+    }
+}
+
+/// The value a step asks for, and the nearest one that is allowed.
+pub fn within(name: &str, step: &Value, before: f64, of: f64) -> (f64, f64) {
+    let asked = if let Some(by) = step["by"].as_f64() {
+        before + by
+    } else if let Some(part) = step["part"].as_f64() {
+        (of * part / 100.0).round()
+    } else if let Some(last) = step["last"].as_f64() {
+        of - last
+    } else {
+        step["to"].as_f64().unwrap_or(before)
+    };
+    let asked = (asked * 10.0).round() / 10.0;
+    let (low, high) = range(name, of);
+    (asked, asked.clamp(low, high))
+}
+
 /// What the steps change on the reader's screen, so that any page can show it, and how to take it back.
 ///
 /// `did` has one entry for each step, with `from` and `to` where the step sets a value. `limit` is
@@ -14,16 +48,14 @@ pub fn feedback(steps: &[Value], screen: &Screen) -> Value {
     });
     let of = f64::from(screen.now.of);
     let mut undo = Some(Vec::new());
+    let mut moved = false;
     let did: Vec<Value> = steps
         .iter()
         .map(|step| {
             let name = step["do"].as_str().unwrap_or_default();
             let old = now[name].clone();
-            let range = match name {
-                "page" => (1.0, of),
-                "speed" => (0.7, 1.3),
-                "volume" => (10.0, 100.0),
-                "letters" => (-3.0, 6.0),
+            match name {
+                "page" | "speed" | "volume" | "letters" => {}
                 "language" | "lights" | "night" => {
                     let new = step["to"].clone();
                     if let Some(undo) = &mut undo
@@ -35,27 +67,21 @@ pub fn feedback(steps: &[Value], screen: &Screen) -> Value {
                     return json!({"do": name, "from": old, "to": new});
                 }
                 _ => {
+                    moved |= moves(step) || name == "chapter";
                     if !["read", "again", "stop", "help", "explain"].contains(&name) {
                         undo = None;
                     }
                     return step.clone();
                 }
-            };
+            }
+            if name == "page" && moved {
+                return step.clone();
+            }
             if name == "page" && of < 1.0 {
                 return json!({"do": name, "limit": true});
             }
             let before = old.as_f64().unwrap_or_default();
-            let asked = if let Some(by) = step["by"].as_f64() {
-                before + by
-            } else if let Some(part) = step["part"].as_f64() {
-                (of * part / 100.0).round()
-            } else if let Some(last) = step["last"].as_f64() {
-                of - last
-            } else {
-                step["to"].as_f64().unwrap_or(before)
-            };
-            let asked = (asked * 10.0).round() / 10.0;
-            let after = asked.clamp(range.0, range.1);
+            let (asked, after) = within(name, step, before, of);
             if let Some(undo) = &mut undo
                 && after != before
             {
@@ -76,9 +102,47 @@ pub fn feedback(steps: &[Value], screen: &Screen) -> Value {
     json!({"did": did, "undo": undo.filter(|u| !u.is_empty())})
 }
 
+/// The steps with every value inside its range, for the page to carry out.
+pub fn allowed(steps: &[Value], told: &Value) -> Vec<Value> {
+    let keep = |(step, did): (&Value, &Value)| {
+        if did["limit"] == true && did["to"].is_number() {
+            json!({"do": step["do"], "to": did["to"]})
+        } else {
+            step.clone()
+        }
+    };
+    let did = told["did"].as_array().map(Vec::as_slice);
+    steps
+        .iter()
+        .zip(did.unwrap_or_default())
+        .map(keep)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sends_only_values_that_are_allowed() {
+        let steps = [
+            json!({"do": "speed", "to": 9}),
+            json!({"do": "volume", "by": 25}),
+            json!({"do": "letters", "by": 1}),
+            json!({"do": "page", "to": 900}),
+            json!({"do": "open", "text": "Kim"}),
+            json!({"do": "page", "to": 900}),
+        ];
+        let told = feedback(&steps, &screen());
+        assert_eq!(
+            Value::from(allowed(&steps, &told)),
+            json!([
+                {"do": "speed", "to": 1.3}, {"do": "volume", "to": 100.0}, {"do": "letters", "by": 1},
+                {"do": "page", "to": 55.0}, {"do": "open", "text": "Kim"}, {"do": "page", "to": 900}
+            ])
+        );
+        assert_eq!(told["did"][5], steps[5]);
+    }
 
     fn screen() -> Screen {
         serde_json::from_value(json!({"now": {

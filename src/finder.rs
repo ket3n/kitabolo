@@ -13,13 +13,13 @@ use serde_json::{Value, json};
 
 const NATIVE: &str = "A reader wants to find a scene inside a book written in {language}. Output 15 single {language} words, in its own script, likely printed on that page: names, objects and actions, with common synonyms. Output only the words, separated by spaces.";
 
-const RECALL: &str = "A reader describes a scene, story, poem or feeling in any language. Think which published book it comes from. The language they speak says nothing about where the book is from: first think of world-famous classics, fairy tales, children's books and poems, then of Indian books. Output exactly four lines:
+const RECALL: &str = "A reader describes a scene, story, poem or feeling in any language. Think which published book it comes from. The language they speak says nothing about where the book is from: consider the best-known novels, fairy tales, folk tales, children's books and poems of the whole world, India included. Prefer the book in which these exact events happen over one with only a similar mood. Output exactly four lines:
 SCENE: the request in plain simple English
 BOOKS: up to 3 likely books, best first, as Title by Author, separated by |, or NONE if it is not from any book you know. If it is a short story, also name the collection it appears in
 WORDS: 15 single English words likely printed on that exact page of the original text: character names, objects, actions, old-fashioned words the author would use
 QUOTE: a short line you remember from that page, or NONE";
 
-const SUGGEST: &str = "A reader in India wants a book. If they name a book, output that book first. If they name a writer, output that writer's best books. If they name a type or share a feeling, choose well-loved books that suit it, mostly classics published before 1930. Output exactly two lines:
+const SUGGEST: &str = "A reader wants a book. If they name a book, output that book first. If they name a writer, output that writer's best books. If they name a type or share a feeling, choose well-loved books from any country that suit it, most of them old enough to be free to read. Output exactly two lines:
 SCENE: what the reader wants, in plain simple English
 BOOKS: 5 real books as Title by Author, separated by |";
 
@@ -54,7 +54,6 @@ pub struct Pick {
 pub struct Answer {
     pub picks: Vec<Pick>,
     pub missing: Option<Value>,
-    pub web: bool,
     pub exact: bool,
 }
 
@@ -440,7 +439,6 @@ impl Finder<'_> {
         Ok(Answer {
             picks: self.starts(request, &here).await?,
             missing: missing.map(|(t, a)| self.missing(t, a)),
-            web: false,
             exact: true,
         })
     }
@@ -503,7 +501,6 @@ impl Finder<'_> {
                 return Ok(Answer {
                     picks,
                     missing: Some(missing),
-                    web: false,
                     exact: true,
                 });
             }
@@ -512,7 +509,6 @@ impl Finder<'_> {
             return Ok(Answer {
                 picks,
                 missing: None,
-                web: false,
                 exact: true,
             });
         }
@@ -522,7 +518,6 @@ impl Finder<'_> {
                 return Ok(Answer {
                     picks,
                     missing: None,
-                    web: false,
                     exact: false,
                 });
             }
@@ -530,7 +525,6 @@ impl Finder<'_> {
         let nothing = Answer {
             picks: Vec::new(),
             missing: None,
-            web: true,
             exact: true,
         };
         let Some((title, author)) = self.web(plan).await else {

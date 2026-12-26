@@ -35,7 +35,7 @@ const ALWAYS: &[(&str, &str)] = &[
     ("finished", "see the list of scenes the reader has finished"),
     (
         "language",
-        "change the language the app and the book are shown or read in, such as: Tamil mein padho, Hindi mein karo",
+        "change the language the app and the book are shown or read in",
     ),
     (
         "sleep",
@@ -66,15 +66,15 @@ const READING: &[(&str, &str)] = &[
     ),
     (
         "next",
-        "turn to the next page, or move forward by some pages, such as: page palto, panna palto, aage, do panne aage, skip three pages",
+        "turn to the next page, or move forward by some pages, in any language",
     ),
     (
         "back",
-        "turn to the previous page, or go back by some pages, such as: paanch panne peeche, go five pages back",
+        "turn to the previous page, or go back by some pages, in any language",
     ),
     (
         "goto",
-        "go to one exact page by its number, such as: page 40, never a number of pages forward or back",
+        "go to one exact page by its number, never a number of pages forward or back",
     ),
     ("end", "go to the last page of this book"),
     (
@@ -85,25 +85,16 @@ const READING: &[(&str, &str)] = &[
         "chapter_back",
         "go to the previous chapter, or some chapters back",
     ),
-    (
-        "goto_chapter",
-        "go to one exact chapter by its number, such as: chapter 3, teesra adhyay",
-    ),
+    ("goto_chapter", "go to one exact chapter by its number"),
     ("start", "go to the beginning of this book"),
-    (
-        "read",
-        "start reading aloud, or keep on reading, such as: padho, sunao, aage padhte raho",
-    ),
-    (
-        "close",
-        "close the open book or tab, such as: kitaab band karo",
-    ),
+    ("read", "start reading aloud, or keep on reading"),
+    ("close", "close the open book or tab"),
     ("done", "says they have finished reading this page or scene"),
     (
         "original",
         "show the book in the language it was written in",
     ),
-    ("slower", "read slower, slower speed, such as: dheere, halu"),
+    ("slower", "read slower, slower speed"),
     ("faster", "read faster"),
     ("bigger", "make the letters bigger"),
     ("smaller", "make the letters smaller"),
@@ -115,19 +106,13 @@ const ALOUD: &[(&str, &str)] = &[
         "stop",
         "stop reading aloud, wait, or be quiet, also a bare: stop it, band karo, bas",
     ),
-    (
-        "louder",
-        "louder, raise the volume, such as: zor se, mothyane, unchi awaaz",
-    ),
-    (
-        "softer",
-        "quieter, lower the volume, such as: dheemi awaaz, halki awaaz",
-    ),
+    ("louder", "louder, raise the volume"),
+    ("softer", "quieter, lower the volume"),
 ];
 const FOUND: &[(&str, &str)] = &[
     (
         "pick",
-        "chooses one of the found pages on the screen, by its place or its title, such as: pehla wala kholo, the second one, haan yahi",
+        "chooses one of the found pages on the screen, by its place or its title",
     ),
     (
         "other",
@@ -144,7 +129,7 @@ const OWN: (&str, &str) = (
 );
 const UNDO: (&str, &str) = (
     "undo",
-    "says the app did the wrong thing or should take back its last action, such as: undo, no not this, wrong one, take it back, nahi ye nahi, galat, wapas karo",
+    "says the app did the wrong thing or should take back its last action, in any language",
 );
 const NAMES: [&str; 9] = [
     "kitabolo",
@@ -159,6 +144,9 @@ const NAMES: [&str; 9] = [
 ];
 const NAME: &str = "ktbl";
 const COUNTS: [u32; 17] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 30, 50, 100];
+const FAINTLY_MEANT: f32 = 0.15;
+const SURELY_ONE: f32 = 0.9;
+const UNKNOWN: f64 = 0.5;
 const MEANT: &str = "Could these words be meant for the reading app? Answer no when they are said to a person in the room, such as a child or a family member, or are about the home, food, sleep, a television, a fan, a light, a door or a phone. Answer yes for a command about the book, the page, the reading voice or the app, even a very short one, for a question about the story, when they ask for a story, a scene or a book to be found, opened or shown, and when they name the app's own side lights, its microphone or its first screen.";
 const STORY: &str = "Do the words describe an event, a character or an image from a story, a fable, a novel or a poem that the reader half remembers? Answer yes when a person, an animal or a thing does something or something happens to them, even in a few words. Answer no when they name a topic, a real person or a place to learn about, ask for facts, advice or news, or only give a title, a writer or a type of book.";
 const MISTAKE: &str = "Does the reader say that the app did the wrong thing, or ask to undo or take back what it just did?";
@@ -193,7 +181,7 @@ pub struct Now {
     pub night: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Default, Clone, PartialEq, Serialize)]
 pub struct Intent {
     pub kind: String,
     pub sure: f32,
@@ -201,6 +189,9 @@ pub struct Intent {
     pub count: u32,
     pub language: Option<String>,
     pub meant: f32,
+    /// Whether no other number of pages was heard, so that one page is really what was asked.
+    #[serde(skip)]
+    pub single: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -243,11 +234,14 @@ impl Intent {
         let about_the_room = match self.kind.as_str() {
             "question" | "mute" => false,
             "yes" | "no" => self.meant < 0.5,
+            "undo" => self.meant < 0.3,
             "bigger" | "smaller" | "original" | "goto" | "goto_chapter" | "end" => false,
-            _ => self.meant < 0.15 && !self.searches(),
+            _ => self.meant < FAINTLY_MEANT && !self.searches(),
         };
         match self.sure {
             _ if about_the_room => Act::Ignore,
+            // Many real wishes for a story score this low, so only one that would close a page is questioned.
+            _ if self.searches() && reading && self.meant < FAINTLY_MEANT => Act::Check,
             s if s >= sure => Act::Do,
             _ if self.meant >= 0.8 && self.kind != "mute" => {
                 if self.controls() {
@@ -527,10 +521,13 @@ pub async fn understand(sarvam: &Sarvam, said: &str, screen: &Screen) -> Result<
             .then(|| choice("language"))
             .filter(|l| l != "none"),
         count: count_in(said, &choice("count")),
+        single: numbers_in(said).iter().all(|&n| n == 1)
+            && (reply["count"].is_null()
+                || sureness("count", "0") + sureness("count", "1") >= SURELY_ONE),
         meant: if named {
             1.0
         } else {
-            reply["meant"]["noul"].as_f64().unwrap_or(1.0) as f32
+            reply["meant"]["noul"].as_f64().unwrap_or(UNKNOWN) as f32
         },
         kind,
         sure,
@@ -572,10 +569,8 @@ mod tests {
         let heard = |kind: &str, sure| Intent {
             kind: kind.into(),
             sure,
-            item: 0,
-            count: 1,
-            language: None,
             meant: 1.0,
+            ..Intent::default()
         };
         let maybe = |kind: &str, sure| Intent {
             meant: 0.6,
@@ -596,6 +591,8 @@ mod tests {
         assert_eq!(to_a_child("none").act(false, false), Act::Ignore);
         assert_eq!(to_a_child("undo").act(true, false), Act::Ignore);
         assert_eq!(to_a_child("stop").act(true, false), Act::Ignore);
+        assert_eq!(to_a_child("scene").act(true, true), Act::Check);
+        assert_eq!(to_a_child("scene").act(false, false), Act::Do);
         assert_eq!(to_a_child("question").act(true, false), Act::Do);
         assert_eq!(to_a_child("yes").act(true, false), Act::Ignore);
         assert_eq!(to_a_child("pick").act(false, false), Act::Ignore);

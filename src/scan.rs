@@ -69,18 +69,18 @@ impl Scans {
 
 impl Desk {
     /// Reads a page of a scan unless it was read before. It goes on if the reader leaves, because the
-    /// page is paid for by then. A page that failed is tried again only when the reader asks.
-    pub async fn read_sheet(&self, id: u32, asked: bool) -> Result<()> {
+    /// page is paid for by then. A page that failed is paid for again only when the reader asks.
+    pub async fn read_sheet(&self, id: u32, again: bool) -> Result<()> {
         let desk = self.clone();
-        tokio::spawn(async move { desk.sheet(id, asked).await }).await?
+        tokio::spawn(async move { desk.sheet(id, again).await }).await?
     }
 
-    async fn sheet(&self, id: u32, asked: bool) -> Result<()> {
+    async fn sheet(&self, id: u32, again: bool) -> Result<()> {
         let shelf = &self.app.shelf;
         let _turn = self.app.scans.turns.take(format!("sheet {id}")).await;
         let job = match shelf.sheet(id).context(No::Missing)? {
             Sheet::Ready { .. } | Sheet::Blank => return Ok(()),
-            Sheet::Failed | Sheet::Sending if !asked => return Ok(()),
+            Sheet::Failed | Sheet::Sending if !again => return Ok(()),
             Sheet::Sent(job) => job,
             Sheet::Unread => self.hand_in(id, Sheet::Unread).await?,
             Sheet::Failed | Sheet::Sending => self.hand_in(id, Sheet::Failed).await?,
@@ -108,10 +108,11 @@ impl Desk {
         let shelf = &self.app.shelf;
         let book = Shelf::own_book(id).context(No::Missing)?;
         let number = id - Shelf::first_of_own(book) + 1;
-        let pdf = shelf.pdf(book)?;
         let cut = {
             let _slot = self.app.scans.cuts.acquire().await?;
-            tokio::task::spawn_blocking(move || import::sheet_apart(number, pdf)).await?
+            let app = self.app.clone();
+            let cut = move || import::sheet_apart(number, app.shelf.pdf(book)?);
+            tokio::task::spawn_blocking(cut).await?
         };
         let job = match cut {
             Ok(sheet) => {

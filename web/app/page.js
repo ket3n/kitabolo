@@ -209,7 +209,7 @@ export async function showPage(way) {
     notePlace();
     if (page.scan) setTimeout(() => left() || send(`/api/page/${page.id}/read`, { ahead: 2 }).catch(() => {}), STAYS);
     if (page.state === "blank") tell(t("blank"));
-    else if (page.state === "failed") tell(t("unclear"), [[t("retry"), () => send(`/api/page/${page.id}/read`, {}).then(() => showPage(0), error => tell(error.message))]]);
+    else if (page.state === "failed") tell(t("unclear"), [[t("retry"), () => send(`/api/page/${page.id}/read`, { again: true }).then(() => showPage(0), error => tell(error.message))]]);
     else await translate(page, paras, left);
     if (!left()) notePlace();
     return !left();

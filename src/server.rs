@@ -830,6 +830,9 @@ async fn page(desk: Desk, Param(id): Param<u32>) -> Response {
 struct Reading {
     #[serde(default)]
     ahead: u32,
+    /// The reader asked for a page that failed to be read once more, which costs money again.
+    #[serde(default)]
+    again: bool,
 }
 
 /// Reads the words of a scanned page now, and the pages after it in the background.
@@ -842,7 +845,7 @@ async fn read(
     let page = desk.page(id)?;
     desk.open_at(id);
     if !["ready", "blank"].contains(&page.state) {
-        desk.read_sheet(id, true).await?;
+        desk.read_sheet(id, reading.again).await?;
     }
     desk.read_ahead(id, reading.ahead.min(MOST_AHEAD));
     Ok(Json(page_json(&desk.page(id)?)))

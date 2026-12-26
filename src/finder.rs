@@ -1,4 +1,5 @@
 use crate::{
+    catalogue::title_words,
     desk::language_name,
     index,
     library::front_matter,
@@ -21,10 +22,14 @@ BOOKS: up to 3 likely books, best first, as Title by Author, separated by |, or 
 WORDS: 15 single English words likely printed on that exact page of the original text: character names, objects, actions, old-fashioned words the author would use
 QUOTE: a short line you remember from that page, or NONE";
 
-const SUGGEST: &str = "A reader wants a book. If they say a title, output exactly that book first, also when it is new or you do not know it, then books like it. If they name a writer, output that writer's best books. If they name a type, a subject, a person or a place, or share a feeling, choose well-loved books that suit it: books about that subject, or stories and poems in which it matters most. If they leave the choice to you, choose a mix of easy and gripping favourites. Choose books from any country, India included, and mostly ones written before 1925, because those are free to read. If the best-known books for this wish are newer, add up to 3 of those. Never choose a book only because its title has the same word. Output exactly three lines:
+const SUGGEST: &str = "A reader wants a book. They may speak any Indian language or English, and may say a title from any country in any script. Leave out words that only ask you to find, open or read it aloud, and see whether what is left is the title of a book: often it is then a single name or word that means little by itself. If they say a title, output exactly that book first, also when it is new or you do not know it, then books like it. If they name a writer, output that writer's best books. If they name a type, a subject, a person or a place, or share a feeling, choose well-loved books that suit it: books about that subject, or stories and poems in which it matters most. If they leave the choice to you, choose a mix of easy and gripping favourites. Choose books from any country, India included, and mostly ones written before 1925, because those are free to read. If the best-known books for this wish are newer, add up to 3 of those. Leave out any that has little to do with the wish, even if fewer than 8 are left. Never choose a book only because its title has the same word. Output exactly three lines:
 SCENE: what the reader wants, in plain simple English
 NAMED: yes if their words are, or contain, the title of one book, otherwise no
-BOOKS: 8 real books as Title by Author, best first, separated by |";
+BOOKS: up to 8 real books as Title by Author, best first, separated by |";
+
+const SUBJECTS: &str = "A reader wants a book. Name the subjects under which a library catalogue made before 1925 would list such books. Output only 4 to 6 plain English words, separated by commas: first the place, if there is one, as the name of the country or town and never as an adjective, then the topics and persons. Never name a kind of writing, such as history, biography or fiction, unless the wish is only about that.";
+
+const CHOOSE: &str = "A reader wants a book. Below are numbered books that they can read free. Output the numbers of up to 5 that suit the wish best, best first, separated by commas. Prefer books that a reader of today would enjoy, by writers who lived what they write about. Give fewer rather than a weak one: leave out those about another country, people or subject that only shares a word with the wish. If none suits the wish, output 0.";
 
 const KNOWN: &str = "A note about this reader, which is not a wish. Use it only to choose between books that suit the wish, leave out what they do not want unless the wish names it, and do not suggest again what they lately read:";
 
@@ -36,12 +41,17 @@ const REAL: &str = "Is this a real published book by this writer? Answer only ye
 
 const CONFIRM: &str = "A reader describes a scene. Does this scene really happen in the named book? Answer only yes or no. If you are not sure, answer no.";
 
-const FIT: &str = "A reader wants something to read. Below are numbered books you are suggesting. For each, output one line: the number, a colon, then in {language} one sentence under 16 words telling one concrete thing that happens in it or that it is about, such as who does what and where. Never praise the book, and never speak of the reader or their wish. Output only those lines.";
+const FIT: &str = "A reader wants something to read. Below are numbered books you are suggesting. For each, output one line: the number, a colon, then in {language} one sentence under 16 words telling one concrete thing that happens in it or that it is about, such as who does what and where. If it has little to do with the wish, still say only what is truly in it. Never praise the book, and never speak of the reader or their wish. Output only those lines.";
 
 /// How long a book that is already here waits for what only adds to it.
 const EXTRA_WAIT: Duration = Duration::from_secs(4);
 const MOST_SUGGESTED: usize = 5;
 const MOST_FOR_SALE: usize = 2;
+const MOST_PAGES: usize = 3;
+/// With fewer books than this to open, the catalogue is searched too.
+const FEW: usize = 2;
+/// How many books from the catalogue the model chooses from.
+const MOST_COMPARED: usize = 30;
 
 const WEB: &str = "A reader described a scene. Below are web search results. If one of them clearly names the book the scene comes from, output it as Title by Author. Otherwise output NONE. Output nothing else.";
 
@@ -53,6 +63,15 @@ pub struct Plan {
     /// Whether the reader said the title of the first book.
     #[serde(default)]
     pub named: bool,
+}
+
+impl Plan {
+    pub fn named_title(&self) -> Option<&str> {
+        self.books
+            .first()
+            .filter(|_| self.named)
+            .map(|b| b.0.as_str())
+    }
 }
 
 #[derive(Clone)]
@@ -132,12 +151,15 @@ pub async fn english(sarvam: &Sarvam, request: &str) -> Result<String> {
     sarvam.chat(ENGLISH, request, 150).await
 }
 
-/// `known` is what the reader likes. A wish always goes before it.
+fn book_request(request: &str, known: Option<&str>) -> String {
+    match known {
+        Some(known) => format!("{KNOWN} {known}\n\nReader's request: {request}"),
+        None => format!("Reader's request: {request}"),
+    }
+}
+
 pub async fn books_for(sarvam: &Sarvam, request: &str, known: Option<&str>) -> Result<Plan> {
-    let ask = match known {
-        Some(known) => format!("{request}\n\n{KNOWN} {known}"),
-        None => request.to_owned(),
-    };
+    let ask = book_request(request, known);
     Ok(read_plan(&sarvam.chat(SUGGEST, &ask, 200).await?))
 }
 
@@ -234,13 +256,13 @@ fn reasons(reply: &str, count: usize) -> Vec<(usize, String)> {
     out
 }
 
-fn picked(reply: &str, count: usize) -> Vec<usize> {
+fn picked(reply: &str, count: usize, most: usize) -> Vec<usize> {
     let mut out: Vec<usize> = Vec::new();
     for n in reply
         .split(|c: char| !c.is_ascii_digit())
         .filter_map(|n| n.parse::<usize>().ok())
     {
-        if (1..=count).contains(&n) && !out.contains(&(n - 1)) && out.len() < 3 {
+        if (1..=count).contains(&n) && !out.contains(&(n - 1)) && out.len() < most {
             out.push(n - 1);
         }
     }
@@ -274,6 +296,47 @@ fn shops(title: &str, author: &str) -> Vec<Value> {
         Some(json!({"shop": shop, "url": url.as_str()}))
     })
     .collect()
+}
+
+fn seen_title(seen: &[String], title: &str) -> bool {
+    seen.iter().any(|s| s.eq_ignore_ascii_case(title))
+}
+
+fn offers(books: Vec<Value>, seen: &[String], limit: Option<usize>) -> (Vec<Value>, Vec<Value>) {
+    let (mut free, mut closed) = (Vec::new(), Vec::new());
+    for book in books {
+        if seen_title(seen, book["title"].as_str().unwrap_or_default()) {
+            continue;
+        }
+        if book["add"].is_null() {
+            if closed.len() < MOST_FOR_SALE && !closed.contains(&book) {
+                closed.push(book);
+            }
+        } else if !free.contains(&book) {
+            free.push(book);
+        }
+    }
+    if let Some(limit) = limit {
+        free.truncate(limit);
+    }
+    (free, closed)
+}
+
+fn with_sales(
+    mut away: Vec<Value>,
+    closed: Vec<Value>,
+    real: impl IntoIterator<Item = bool>,
+    named: Option<&str>,
+) -> Vec<Value> {
+    for (book, _) in closed.into_iter().zip(real).filter(|c| c.1) {
+        // The one that was asked for by title comes before the free ones.
+        if named.is_some_and(|t| book["title"] == t) {
+            away.insert(0, book);
+        } else {
+            away.push(book);
+        }
+    }
+    away
 }
 
 pub struct Finder<'a> {
@@ -314,7 +377,7 @@ impl Finder<'_> {
         let reply = self.sarvam.chat(PICK, &list, 20).await?;
         // The reader chooses between books, so each one is shown once, at its best page.
         let mut books = HashSet::new();
-        Ok(picked(&reply, shown.len())
+        Ok(picked(&reply, shown.len(), MOST_PAGES)
             .into_iter()
             .filter(|&n| books.insert(self.book_of(shown[n].0)))
             .map(|n| Pick {
@@ -404,7 +467,7 @@ impl Finder<'_> {
         let list: String = books
             .iter()
             .enumerate()
-            .map(|(n, b)| format!("{}. {}\n", n + 1, b.title))
+            .map(|(n, b)| format!("{}. {} by {}\n", n + 1, b.title, self.author(b)))
             .collect();
         let (system, user) = (
             FIT.replace("{language}", self.language),
@@ -432,6 +495,11 @@ impl Finder<'_> {
             .collect())
     }
 
+    fn author(&self, book: &Found) -> String {
+        let page = self.shelf.page(book.range.start);
+        page.map(|p| p.author).unwrap_or_default()
+    }
+
     async fn real(&self, title: &str, author: &str) -> bool {
         if self.shelf.catalogue.find(title, author).is_some() {
             return true;
@@ -455,6 +523,22 @@ impl Finder<'_> {
             "add": free.map(|e| e.id),
             "buy": if free.is_some() { Vec::new() } else { shops(title, author) },
         })
+    }
+
+    /// The title, as the reader sees it, of the book they asked for by name, if it was found.
+    pub fn asked_for(&self, plan: &Plan, answer: &Answer) -> Option<String> {
+        plan.named_title()?;
+        let (title, author) = plan.books.first()?;
+        if let Some(book) = self.shelf.book(self.reader, title, author) {
+            let shown = answer.picks.iter().any(|p| book.range.contains(&p.id));
+            return shown.then_some(book.title);
+        }
+        let missing = self.missing(title, author);
+        let found = answer
+            .missing
+            .iter()
+            .find(|m| m["title"] == missing["title"])?;
+        found["title"].as_str().map(str::to_owned)
     }
 
     async fn web(&self, plan: &Plan) -> Option<(String, String)> {
@@ -487,41 +571,113 @@ impl Finder<'_> {
 
     /// Books for a wish: first those that are here, then free ones that can be brought in.
     pub async fn suggest(&self, request: &str, plan: &Plan) -> Result<Answer> {
-        let (mut here, mut away, mut closed) = (Vec::<Found>::new(), Vec::new(), Vec::new());
-        for (title, author) in &plan.books {
-            if let Some(book) = self.shelf.book(self.reader, title, author) {
-                if !here.iter().any(|h| h.range == book.range) {
-                    here.push(book);
-                }
-                continue;
+        self.suggestions(request, plan, None).await
+    }
+
+    /// Puts back the title that was said when a free book bears it, because the model may not know that
+    /// book and name another one.
+    pub fn as_heard(&self, plan: &mut Plan, heard: Option<&str>) {
+        let Some((heard, (title, author))) = heard.zip(plan.books.first()).filter(|_| plan.named)
+        else {
+            return;
+        };
+        // A model that knows the title is right about the writer, who may be a newer one.
+        let knows = title_words(title) == title_words(heard);
+        let entry = self.shelf.catalogue.titled(heard, knows.then_some(author));
+        if let Some(entry) = entry {
+            plan.books[0] = (entry.title.clone(), entry.author.clone());
+        }
+    }
+
+    /// Free books that come close to the wish, for a reader who would otherwise see only books for sale.
+    pub async fn add_free(&self, request: &str, known: Option<&str>, answer: &mut Answer) {
+        let free = answer
+            .missing
+            .iter()
+            .filter(|m| !m["add"].is_null())
+            .count();
+        if answer.picks.len() + free >= FEW {
+            return;
+        }
+        let found = timeout(EXTRA_WAIT, async {
+            let words = self.sarvam.chat(SUBJECTS, request, 60).await?;
+            let list = self.shelf.catalogue.about(&words, MOST_COMPARED);
+            if list.is_empty() {
+                return Ok(None);
             }
-            let missing = self.missing(title, author);
-            if missing["add"].is_null() {
-                closed.push((title, author, missing));
-            } else if !away.contains(&missing) {
-                away.push(missing);
+            let ask = book_request(request, known);
+            let numbered: String = list
+                .iter()
+                .enumerate()
+                .map(|(n, e)| format!("{}. {} by {}\n", n + 1, e.title, e.author))
+                .collect();
+            let asked = format!("{ask}\n\n{numbered}");
+            let reply = self.sarvam.chat(CHOOSE, &asked, 30).await?;
+            let books = picked(&reply, list.len(), MOST_SUGGESTED)
+                .into_iter()
+                .map(|n| (list[n].title.clone(), list[n].author.clone()))
+                .collect();
+            let plan = Plan {
+                books,
+                ..Plan::default()
+            };
+            let seen: Vec<String> = answer
+                .picks
+                .iter()
+                .filter_map(|p| Some(self.shelf.page(p.id)?.title))
+                .chain(
+                    answer
+                        .missing
+                        .iter()
+                        .filter_map(|m| Some(m["title"].as_str()?.to_owned())),
+                )
+                .collect();
+            self.suggestions(request, &plan, Some(&seen))
+                .await
+                .map(Some)
+        });
+        let Ok(Ok(Some(mut found))) = found.await else {
+            return;
+        };
+        found.missing.retain(|m| !m["add"].is_null());
+        found.picks.truncate(MOST_SUGGESTED);
+        found.missing.truncate(MOST_SUGGESTED - found.picks.len());
+        answer.picks.append(&mut found.picks);
+        answer.missing.splice(free..free, found.missing);
+    }
+
+    async fn suggestions(
+        &self,
+        request: &str,
+        plan: &Plan,
+        seen: Option<&[String]>,
+    ) -> Result<Answer> {
+        let first = seen.is_none();
+        let seen = seen.unwrap_or_default();
+        let (mut here, mut missing) = (Vec::<Found>::new(), Vec::new());
+        for (title, author) in &plan.books {
+            match self.shelf.book(self.reader, title, author) {
+                Some(b)
+                    if seen_title(seen, &b.title) || here.iter().any(|h| h.range == b.range) => {}
+                Some(b) => here.push(b),
+                None => missing.push(self.missing(title, author)),
             }
         }
-        here.truncate(MOST_SUGGESTED);
-        away.truncate(MOST_SUGGESTED - here.len());
-        closed.truncate(MOST_FOR_SALE);
-        let first = plan.books.first().map(|b| &b.0);
-        let asked_for = |title: &String| plan.named && Some(title) == first;
-        let real = join_all(closed.iter().map(|(title, author, _)| async move {
-            asked_for(title) || self.real(title, author).await
+        let limit = first.then(|| {
+            here.truncate(MOST_SUGGESTED);
+            MOST_SUGGESTED - here.len()
+        });
+        let (away, closed) = offers(missing, seen, limit);
+        let named = plan.named_title().filter(|_| first);
+        let real = join_all(closed.iter().map(|book| async move {
+            let title = book["title"].as_str().unwrap_or_default();
+            let author = book["author"].as_str().unwrap_or_default();
+            named == Some(title) || self.real(title, author).await
         }));
         let (picks, real) = tokio::join!(self.starts(request, &here), real);
-        for ((title, _, missing), _) in closed.into_iter().zip(real).filter(|c| c.1) {
-            // The one that was asked for by title comes before the free ones.
-            if asked_for(title) {
-                away.insert(0, missing);
-            } else {
-                away.push(missing);
-            }
-        }
         Ok(Answer {
             picks: picks?,
-            missing: away,
+            missing: with_sales(away, closed, real, named),
             exact: true,
         })
     }
@@ -599,17 +755,8 @@ impl Finder<'_> {
             seen.join("; ")
         );
         let plan = books_for(self.sarvam, &ask, known).await?;
-        let (mut here, mut away) = (Vec::<Found>::new(), Vec::new());
-        for (title, author) in &plan.books {
-            let had = |t: &str| seen.iter().any(|s| s.eq_ignore_ascii_case(t));
-            match self.shelf.book(self.reader, title, author) {
-                Some(b) if had(&b.title) || here.iter().any(|h| h.range == b.range) => {}
-                Some(b) => here.push(b),
-                None => away.push(self.missing(title, author)),
-            }
-        }
-        away.retain(|m| !m["add"].is_null() && !seen.iter().any(|s| m["title"] == s.as_str()));
-        Ok((self.starts(request, &here).await?, away))
+        let answer = self.suggestions(request, &plan, Some(seen)).await?;
+        Ok((answer.picks, answer.missing))
     }
 
     pub async fn scene(&self, request: &str, plan: &Plan, sense: &Sense) -> Result<Answer> {
@@ -697,9 +844,55 @@ mod tests {
     }
 
     #[test]
+    fn the_readers_own_words_are_the_final_wish() {
+        let said = "गोदान खोलो और पढ़कर सुनाओ";
+        let note = "They like: poems. They lately read: गोदान.";
+        let ask = book_request(said, Some(note));
+        assert!(ask.contains(note));
+        assert!(ask.ends_with(&format!("Reader's request: {said}")));
+        assert_eq!(
+            book_request(said, None),
+            format!("Reader's request: {said}")
+        );
+    }
+
+    #[test]
     fn knows_if_a_title_was_said() {
         let named = |line: &str| read_plan(&format!("SCENE: x\nNAMED: {line}\nBOOKS: Kim")).named;
         assert!(named("yes") && !named("no") && !read_plan("BOOKS: Kim").named);
+    }
+
+    #[test]
+    fn more_preserves_every_free_book_and_only_confirmed_sales() {
+        let free: Vec<_> = (1..=MOST_SUGGESTED + 1)
+            .map(|id| json!({"title": id.to_string(), "add": id}))
+            .collect();
+        let sold = json!({"title": "Kim", "add": null, "buy": shops("Kim", "")});
+        let mut books = free.clone();
+        books.extend([json!({"title": "Unknown", "add": null}), sold.clone()]);
+        let (away, closed) = offers(books, &[], None);
+        let mut expected = free;
+        expected.push(sold);
+        assert_eq!(with_sales(away, closed, [false, true], None), expected);
+    }
+
+    #[test]
+    fn more_keeps_new_free_books_and_limits_books_to_check() {
+        let sold = |title: &str| json!({"title": title, "author": "", "add": null, "buy": shops(title, "")});
+        let free = json!({"title": "Emma", "add": 4, "buy": []});
+        let books = vec![
+            sold("Seen"),
+            sold("One"),
+            sold("One"),
+            free.clone(),
+            sold("Two"),
+            sold("Three"),
+            free.clone(),
+            json!({"title": "Known", "add": 8}),
+        ];
+        let (away, closed) = offers(books, &["seen".into(), "Known".into()], None);
+        assert_eq!(away, [free]);
+        assert_eq!(closed, [sold("One"), sold("Two")]);
     }
 
     #[test]
@@ -714,8 +907,8 @@ mod tests {
 
     #[test]
     fn zero_means_no_page() {
-        assert!(picked("0", 5).is_empty());
-        assert_eq!(picked("3, 1, 9", 5), [2, 0]);
+        assert!(picked("0", 5, 3).is_empty());
+        assert_eq!(picked("3, 1, 9", 5, 3), [2, 0]);
         assert_eq!(
             reasons("3: बिल्ली गायब होती है\n1: x\n9: y", 5)
                 .iter()

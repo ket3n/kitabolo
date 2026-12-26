@@ -561,6 +561,20 @@ fn changed_wish(search: &str, said: &str) -> String {
     format!("{}{CHANGES}{changes}", cut(wish, LONGEST_WISH))
 }
 
+fn articles(cards: &[Value], missing: &[Value], scene: bool, named: Option<&str>) -> bool {
+    if missing.is_empty() {
+        return cards.is_empty();
+    }
+    // The original of a book without a free copy here may still be on a free reading site.
+    let mut sold = missing.iter().filter(|m| m["add"].is_null());
+    match named {
+        Some(title) => {
+            !cards.iter().any(|c| c["title"] == title) && sold.any(|m| m["title"] == title)
+        }
+        None => scene && sold.count() == missing.len(),
+    }
+}
+
 async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
     desk.pace(Kind::Ask)?;
     ask.check()?;
@@ -676,7 +690,7 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
         })
     });
     let mut plan = None;
-    let mut aloud = false;
+    let (mut aloud, mut titled) = (false, None);
     if act == Act::Do || act == Act::Reply {
         let agreed = ask.agreed.is_some();
         let made = agent::respond(&intent, agreed, said, &screen, async {
@@ -700,7 +714,9 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
                     if intent.searches() {
                         p.without_language(&ask.language, intent.changes_tongue);
                         aloud = p.only_searches() && p.has("read");
+                        titled = p.opens().map(str::to_owned);
                     }
+                    p.pick_instead(&intent, &screen);
                     p
                 })
                 .filter(|p| p.say.is_none() && !p.steps.is_empty())
@@ -767,7 +783,7 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
         if let Some(step) = plan.unasked(&intent) {
             intent.kind = step.to_owned();
             return Ok(Json(json!({
-                "act": Act::Check, "intent": intent, "steps": steps, "wrote": plan.wrote, "feedback": told, "ms": ms,
+                "act": Act::Check, "intent": intent, "steps": steps, "wrote": agent::written(&steps), "feedback": told, "ms": ms,
             })));
         }
         if let Some(text) = &plan.say {
@@ -779,7 +795,7 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
             Act::Do
         };
         return Ok(Json(json!({
-            "act": act, "intent": intent, "steps": steps, "wrote": plan.wrote, "text": plan.say, "feedback": told, "ms": ms,
+            "act": act, "intent": intent, "steps": steps, "wrote": agent::written(&steps), "text": plan.say, "feedback": told, "ms": ms,
         })));
     }
     if act != Act::Do || !intent.searches() {
@@ -805,9 +821,20 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
         })));
     }
     let (mut plan, mut answer) = if intent.kind == "book" {
-        let here = desk.app.shelf.titled(&desk.reader, said);
-        let plan = books_asked(&desk.sarvam, &request, known.as_deref(), here).await?;
-        let answer = finder.suggest(&request, &plan).await?;
+        let shelf = &desk.app.shelf;
+        let here = [Some(said.as_str()), titled.as_deref()];
+        let here = here.into_iter().flatten();
+        let here = here.filter_map(|t| shelf.titled(&desk.reader, t)).next();
+        let wish = match &titled {
+            Some(title) => format!("{request}\n(The title they said, as it was heard: {title})"),
+            None => request.clone(),
+        };
+        let mut plan = books_asked(&desk.sarvam, &wish, known.as_deref(), here).await?;
+        finder.as_heard(&mut plan, titled.as_deref());
+        let mut answer = finder.suggest(&request, &plan).await?;
+        finder
+            .add_free(&request, known.as_deref(), &mut answer)
+            .await;
         (plan, answer)
     } else {
         let plainly = match early {
@@ -840,11 +867,11 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
         .filter(|b| scene && !desk.app.shelf.whole(b.1.range.start))
         .map(|b| json!({"book": b.0, "title": b.2.title, "scan": desk.progress(b.0)}))
         .collect();
-    let free = answer.missing.iter().any(|m| !m["add"].is_null());
-    // The original of a book without a free copy here may still be on a free reading site.
-    let elsewhere = (scene || plan.named) && !answer.missing.is_empty();
-    let nowhere = !free && (cards.is_empty() || elsewhere);
-    let looked = if nowhere {
+    let asked_for = finder
+        .asked_for(&plan, &answer)
+        .filter(|_| !scene)
+        .map(|title| json!({"title": title, "open": titled.is_some(), "read": aloud}));
+    let looked = if articles(&cards, &answer.missing, scene, plan.named_title()) {
         look().await
     } else {
         Ok(Vec::new())
@@ -853,9 +880,14 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
         .as_ref()
         .inspect_err(|e| eprintln!("Nothing to read was searched: {e:#}"))
         .is_err();
-    let pieces = looked.unwrap_or_default();
+    let mut pieces = looked.unwrap_or_default();
+    // Beside a book that was asked for by name, only what bears that name is of use.
+    if let Some(title) = plan.named_title().filter(|_| !scene) {
+        let names = [Some(title), titled.as_deref()].map(|t| t.unwrap_or(title).to_lowercase());
+        pieces.retain(|p| names.iter().any(|n| p.name.to_lowercase().contains(n)));
+    }
     Ok(Json(json!({
-        "act": act, "intent": intent, "cards": cards, "pieces": pieces, "missing": answer.missing, "exact": answer.exact, "unread": unread, "silent": silent, "read": aloud,
+        "act": act, "intent": intent, "cards": cards, "pieces": pieces, "missing": answer.missing, "exact": answer.exact, "unread": unread, "silent": silent, "read": aloud, "asked_for": asked_for,
         "plan": plan, "asked": changed.then_some(&request), "wish": wish, "ms": {"understand": understood, "find": ms(looking)},
     })))
 }
@@ -888,6 +920,9 @@ struct Found {
     near: bool,
     #[serde(default)]
     opens: bool,
+    /// The book that was asked for by name, when it is only for sale.
+    #[serde(default)]
+    sold: Option<String>,
 }
 
 /// Results are shown before this is ready, so that nobody waits for the words about them.
@@ -901,10 +936,25 @@ async fn introduce(desk: Desk, Json(found): Json<Found>) -> Result<Json<Value>, 
     short(
         [wish]
             .into_iter()
+            .chain(&found.sold)
             .chain(results.iter().flat_map(|r| [&r.title, &r.by, &r.why])),
     )?;
     let (_, name, _) = *language(&found.language)?;
-    let text = talk::present(&desk.sarvam, wish, results, found.near, found.opens, name).await?;
+    let told = talk::present(
+        &desk.sarvam,
+        wish,
+        results,
+        found.near,
+        found.opens,
+        found.sold.as_deref(),
+        name,
+    )
+    .await?;
+    let Some(text) = told else {
+        return Ok(Json(
+            json!({"text": desk::labels(&found.language)?["none_here"]}),
+        ));
+    };
     require(!text.is_empty(), "There is nothing to say.")?;
     desk.said(&text, None);
     Ok(Json(json!({"text": text})))
@@ -951,6 +1001,27 @@ struct More {
     taste: Taste,
 }
 
+/// How many results were added, and the first of them, in the order in which the page shows them.
+fn more_found<T: serde::Serialize>(
+    code: &str,
+    cards: &[Value],
+    missing: &[Value],
+    pieces: &[T],
+) -> Option<String> {
+    let count = cards.len() + missing.len() + pieces.len();
+    let first = cards
+        .first()
+        .or(missing.first())
+        .map(|b| b["title"].clone());
+    let first = first.or_else(|| Some(json!(pieces.first()?)["name"].clone()))?;
+    let words = desk::labels(code).ok()?["more_found"].as_str()?;
+    Some(
+        words
+            .replace("{n}", &count.to_string())
+            .replace("{title}", first.as_str()?),
+    )
+}
+
 /// Further results for an earlier search, without the ones the reader has seen.
 async fn more(desk: Desk, Json(more): Json<More>) -> Result<Json<Value>, Fail> {
     desk.pace(Kind::Ask)?;
@@ -988,13 +1059,17 @@ async fn more(desk: Desk, Json(more): Json<More>) -> Result<Json<Value>, Fail> {
         }
         _ => {}
     }
-    if picks.is_empty() && missing.is_empty() {
+    let cards: Vec<Value> = picks.iter().filter_map(|p| desk.card(p)).collect();
+    if articles(&cards, &missing, false, None) {
         let sources = &desk.app.sources;
         pieces = sources.look(&desk.sarvam, text, code, name, seen).await?;
     }
-    let cards: Vec<Value> = picks.iter().filter_map(|p| desk.card(p)).collect();
+    let said = more_found(code, &cards, &missing, &pieces);
+    if let Some(said) = &said {
+        desk.said(said, None);
+    }
     Ok(Json(
-        json!({"cards": cards, "missing": missing, "pieces": pieces, "ms": {"find": ms(clock)}}),
+        json!({"cards": cards, "missing": missing, "pieces": pieces, "said": said, "ms": {"find": ms(clock)}}),
     ))
 }
 
@@ -1565,6 +1640,59 @@ mod tests {
         let refused = Refused("Too long".to_owned()).into();
         let (status, _, text) = reason(&refused);
         assert_eq!((status, &*text), (StatusCode::BAD_REQUEST, "Too long"));
+    }
+
+    #[test]
+    fn tells_what_was_added_with_the_first_title_on_the_page() {
+        let (kim, emma) = (json!({"title": "Kim"}), json!({"title": "Emma"}));
+        let piece = json!({"name": "Rivers"});
+        let told = |c: &[Value], m: &[Value], p: &[Value]| more_found("en-IN", c, m, p);
+        let words = told(&[kim], std::slice::from_ref(&emma), &[]).unwrap();
+        assert!(words.contains('2') && words.contains("Kim") && !words.contains("Emma"));
+        assert!(
+            told(&[], &[emma], std::slice::from_ref(&piece))
+                .unwrap()
+                .contains("Emma")
+        );
+        assert!(told(&[], &[], &[piece]).unwrap().contains("Rivers"));
+        assert_eq!(told(&[], &[], &[]), None);
+    }
+
+    #[test]
+    fn a_free_alternative_does_not_replace_a_missing_original() {
+        let mixed = [
+            json!({"title": "Kim", "add": null}),
+            json!({"title": "Emma", "add": 1}),
+        ];
+        assert!(articles(&[], &mixed, false, Some("Kim")));
+        assert!(!articles(&[], &mixed, false, Some("Emma")));
+        assert!(!articles(&[], &mixed, false, None));
+        assert!(!articles(
+            &[json!({"title":"Kim"})],
+            &mixed[..1],
+            false,
+            Some("Kim")
+        ));
+    }
+
+    #[test]
+    fn looks_for_articles_only_for_an_empty_list_or_a_missing_original() {
+        let here = [json!({"title": "Emma"})];
+        let sold = [json!({"title": "Kim", "add": null})];
+        let free = [json!({"title": "Kim", "add": 1})];
+        assert!(articles(&[], &[], false, None));
+        assert!(!articles(&here, &[], false, None));
+        assert!(!articles(&[], &sold, false, None));
+        assert!(!articles(&[], &free, false, None));
+        assert!(articles(&here, &sold, false, Some("Kim")));
+        assert!(!articles(&here, &sold, false, Some("Emma")));
+        assert!(!articles(&[], &free, false, Some("Kim")));
+        assert!(articles(&[], &sold, true, None));
+        assert!(!articles(&here, &[], true, None));
+        assert!(!articles(&[], &free, true, None));
+        let mixed = [free[0].clone(), json!({"title": "Other", "add": null})];
+        assert!(!articles(&[], &mixed, true, None));
+        assert!(!articles(&[], &mixed, false, Some("Kim")));
     }
 
     #[test]

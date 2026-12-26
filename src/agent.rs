@@ -78,26 +78,46 @@ impl Plan {
     pub fn without_language(&mut self, spoken: &str, changes: bool) {
         self.steps
             .retain(|s| s["do"] != "language" || changes && s["to"] != spoken);
+        self.wrote = written(&self.steps);
     }
 
     /// "Show me in English" on the results is about all of them, and the model at times opens one.
     pub fn stay_on_results(&mut self) {
         self.steps.retain(|s| {
-            !["pick", "open", "goback"].contains(&s["do"].as_str().unwrap_or_default())
+            !["pick", "open", "read", "goback"].contains(&s["do"].as_str().unwrap_or_default())
         });
+        self.wrote = written(&self.steps);
+    }
+
+    /// Opens the result that was meant by its row, because its title may be said or written in another way.
+    pub fn pick_instead(&mut self, intent: &Intent, screen: &Screen) {
+        let known = intent.kind == "pick" && (1..=screen.cards.len()).contains(&intent.item);
+        if !known {
+            return;
+        }
+        let row = json!({"do": "pick", "to": intent.item as f64});
+        if !self.has("pick")
+            && let Some(step) = self.steps.iter_mut().find(|s| s["do"] == "open")
+        {
+            *step = row;
+        }
+        if self.has("pick") {
+            self.steps.retain(|s| s["do"] != "open");
+        }
+        self.wrote = written(&self.steps);
     }
 
     /// Opens the earlier book that was meant, because the model may name one from its examples.
     pub fn open_instead(&mut self, title: &str) {
         if self.steps.is_empty() && self.say.is_none() {
             self.steps.push(json!({"do": "open", "text": ""}));
-            self.wrote = format!("open {title}");
         }
         for step in &mut self.steps {
             if step["do"] == "open" {
                 step["text"] = title.into();
             }
         }
+        self.wrote = written(&self.steps);
     }
 
     /// The first step that needs a yes, because the reader was not clearly heard to ask for it.
@@ -134,6 +154,12 @@ impl Plan {
         (of > 0 && page > f64::from(of)).then_some(page)
     }
 
+    /// The title of the book that is to be opened.
+    pub fn opens(&self) -> Option<&str> {
+        let step = self.steps.iter().find(|s| s["do"] == "open")?;
+        step["text"].as_str().filter(|t| !t.is_empty())
+    }
+
     pub fn has(&self, name: &str) -> bool {
         self.steps.iter().any(|s| s["do"] == name)
     }
@@ -143,6 +169,29 @@ pub struct Plan {
     pub steps: Vec<Value>,
     pub wrote: String,
     pub say: Option<String>,
+}
+
+pub fn written(steps: &[Value]) -> String {
+    let line = |step: &Value| {
+        let name = step["do"].as_str().unwrap_or_default();
+        if let Some(text) = step["text"].as_str().or_else(|| step["to"].as_str()) {
+            format!("{name} {text}")
+        } else if let Some(by) = step["by"].as_f64() {
+            format!("{name} {by:+}")
+        } else if let Some(part) = step["part"].as_f64() {
+            format!("{name} ={part}%")
+        } else if !step["last"].is_null() {
+            format!("{name} =last")
+        } else if let Some(on) = step["to"].as_bool() {
+            format!("{name} {}", if on { "on" } else { "off" })
+        } else if let Some(to) = step["to"].as_f64() {
+            let sign = if name == "pick" { "" } else { "=" };
+            format!("{name} {sign}{to}")
+        } else {
+            name.to_owned()
+        }
+    };
+    steps.iter().map(line).collect::<Vec<_>>().join("; ")
 }
 
 fn round(n: f64) -> f64 {
@@ -245,7 +294,7 @@ fn after(step: &Value, now: &mut Now) {
 }
 
 fn read(reply: &str, screen: &Screen) -> Plan {
-    let mut done: Vec<(Value, &str)> = Vec::new();
+    let mut steps = Vec::new();
     let mut say = None;
     let mut asked: Vec<(Value, &str)> = reply
         .lines()
@@ -254,7 +303,7 @@ fn read(reply: &str, screen: &Screen) -> Plan {
     let repeats = repeated(&asked, screen);
     asked.drain(..repeats);
     let mut now = screen.now.clone();
-    for (mut step, line) in asked {
+    for (mut step, _) in asked {
         if !changes(&step, &now) {
             continue;
         }
@@ -266,24 +315,23 @@ fn read(reply: &str, screen: &Screen) -> Plan {
             say = step["text"].as_str().map(str::to_owned);
             continue;
         }
-        let since = done.iter().rev().take_while(|d| !moves(&d.0));
-        if done.len() < MOST_STEPS && !since.into_iter().any(|d| d.0 == step) {
+        let mut since = steps.iter().rev().take_while(|d| !moves(d));
+        if steps.len() < MOST_STEPS && !since.any(|d| *d == step) {
             after(&step, &mut now);
-            done.push((step, line));
+            steps.push(step);
         }
     }
     // A search replaces the screen, so opening a book is pointless and the rest has to come before it.
-    if done.iter().any(|d| d.0["do"] == "find") {
-        done.retain(|d| d.0["do"] != "open" && d.0["do"] != "pick");
+    if steps.iter().any(|s| s["do"] == "find") {
+        steps.retain(|s| s["do"] != "open" && s["do"] != "pick");
     }
-    if done.iter().any(|d| d.0["do"] == "language") {
-        done.retain(|d| d.0["do"] != "original");
+    if steps.iter().any(|s| s["do"] == "language") {
+        steps.retain(|s| s["do"] != "original");
     }
-    done.sort_by_key(|d| d.0["do"] == "find");
-    let (steps, wrote): (Vec<_>, Vec<_>) = done.into_iter().unzip();
+    steps.sort_by_key(|s| s["do"] == "find");
     Plan {
         say: say.filter(|_| steps.is_empty()),
-        wrote: wrote.join("; "),
+        wrote: written(&steps),
         steps,
     }
 }
@@ -524,6 +572,96 @@ mod tests {
             },
             ..Screen::default()
         }
+    }
+
+    #[test]
+    fn records_the_step_after_a_question_becomes_a_search() {
+        assert_eq!(read("define river", &Screen::default()).wrote, "find river");
+    }
+
+    #[test]
+    fn a_filtered_plan_keeps_the_other_values() {
+        let mut plan = read(
+            "page =last\npick 1\npage =20%\nspeed +0.1\nletters =-1\nlights off",
+            &screen(),
+        );
+        plan.stay_on_results();
+        assert_eq!(
+            plan.wrote,
+            "page =last; page =20%; speed +0.1; letters =-1; lights off"
+        );
+    }
+
+    #[test]
+    fn opens_the_known_result_by_row_and_keeps_the_other_steps() {
+        let screen = Screen {
+            cards: vec!["Emma".into(), "Kim".into()],
+            ..Screen::default()
+        };
+        let intent = Intent {
+            kind: "pick".into(),
+            item: 2,
+            ..Intent::default()
+        };
+        let mut plan = read("language ta-IN\nopen किम\nread\nopen Emma", &screen);
+        plan.pick_instead(&intent, &screen);
+        assert_eq!(
+            plan.steps,
+            read("language ta-IN\npick 2\nread", &screen).steps
+        );
+        assert_eq!(plan.wrote, "language ta-IN; pick 2; read");
+        let mut plan = read("pick 2\nopen Kim", &screen);
+        plan.pick_instead(&intent, &screen);
+        assert_eq!(plan.wrote, "pick 2");
+    }
+
+    #[test]
+    fn leaves_an_open_alone_without_a_known_row() {
+        for (kind, item, cards) in [
+            ("pick", 0, vec!["Emma".into()]),
+            ("pick", 1, vec![]),
+            ("book", 1, vec!["Emma".into()]),
+        ] {
+            let screen = Screen {
+                cards,
+                ..Screen::default()
+            };
+            let intent = Intent {
+                kind: kind.into(),
+                item,
+                ..Intent::default()
+            };
+            let mut plan = read("open Emma\nread", &screen);
+            plan.pick_instead(&intent, &screen);
+            assert_eq!(plan.wrote, "open Emma; read");
+        }
+    }
+
+    #[test]
+    fn notes_only_what_stays_on_the_results() {
+        let mut plan = read(
+            "pick 2\nlanguage ta-IN\nread\nopen Kim\ngoback\nnight on",
+            &screen(),
+        );
+        plan.stay_on_results();
+        assert_eq!(plan.wrote, "language ta-IN; night on");
+        assert_eq!(
+            plan.steps,
+            read("language ta-IN\nnight on", &screen()).steps
+        );
+        let mut plan = read("open Kim\npick 1", &screen());
+        plan.stay_on_results();
+        assert!(plan.steps.is_empty() && plan.wrote.is_empty());
+    }
+
+    #[test]
+    fn notes_the_final_search_and_title() {
+        let mut plan = read("language ta-IN\nfind poems; songs", &screen());
+        plan.without_language("ta-IN", true);
+        assert_eq!(plan.wrote, "find poems; songs");
+        let mut plan = read("open Kim\nread", &screen());
+        plan.open_instead("Emma");
+        assert_eq!(plan.wrote, "open Emma; read");
     }
 
     #[test]

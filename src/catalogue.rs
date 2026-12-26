@@ -1,4 +1,4 @@
-use crate::index::letter;
+use crate::index::{self, letter};
 use anyhow::Result;
 use serde::Serialize;
 use std::{collections::HashMap, path::Path};
@@ -10,6 +10,9 @@ const LAST_FREE_YEAR: u32 = 1965;
 const CHECKED: &[u32] = &[164, 804, 1079, 1184, 16865, 23245];
 /// 2518 names only one of its several translators.
 const REFUSED: &[u32] = &[2518];
+
+/// Nationalism and nationalist are the same subject.
+const STEM: usize = 7;
 
 #[derive(Default)]
 struct Editions {
@@ -26,6 +29,9 @@ pub struct Entry {
     pub free: bool,
     #[serde(skip)]
     pub people: String,
+    /// The words of the title and the subjects.
+    #[serde(skip)]
+    pub about: Vec<String>,
 }
 
 pub struct Catalogue(Vec<(Vec<String>, Entry)>);
@@ -186,10 +192,70 @@ impl Catalogue {
                     author: people.first().map(|p| spoken_name(p)).unwrap_or_default(),
                     free,
                     people: row[5].to_owned(),
+                    about: index::unique_terms(&format!("{} {}", &row[3], &row[6])),
                 },
             ));
         }
         Ok(Self(out))
+    }
+
+    /// Free books whose title or subjects have the most of these words, the rarest words first.
+    pub fn about(&self, words: &str, most: usize) -> Vec<&Entry> {
+        let stem = |w: &str| w.chars().take(STEM).collect::<String>();
+        let mut stems: Vec<String> = index::unique_terms(words)
+            .iter()
+            .filter(|w| w.chars().count() > 2)
+            .map(|w| stem(w))
+            .collect();
+        stems.sort_unstable();
+        stems.dedup();
+        // A short word stands for itself, because India is not about the Indians of North America.
+        let has = |e: &Entry, stem: &str| {
+            let whole = stem.chars().count() < STEM;
+            let same = |w: &String| w == stem || !whole && w.starts_with(stem);
+            e.about.iter().any(same)
+        };
+        let free: Vec<(&Entry, Vec<bool>)> = self
+            .0
+            .iter()
+            .filter(|(_, e)| e.free)
+            .map(|(_, e)| (e, stems.iter().map(|s| has(e, s)).collect::<Vec<_>>()))
+            .filter(|(_, found)| found.contains(&true))
+            .collect();
+        let weights: Vec<f32> = (0..stems.len())
+            .map(|n| free.iter().filter(|(_, found)| found[n]).count() as f32)
+            .map(|count| (self.0.len() as f32 / (1.0 + count)).ln())
+            .collect();
+        let mut scored: Vec<(f32, &Entry)> = free
+            .into_iter()
+            .map(|(e, found)| {
+                let score = found.iter().zip(&weights).filter(|f| *f.0).map(|f| f.1);
+                (score.sum(), e)
+            })
+            .collect();
+        scored.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.id.cmp(&b.1.id)));
+        let mut out: Vec<&Entry> = Vec::new();
+        for (_, entry) in scored {
+            if out.len() == most {
+                break;
+            }
+            if !out
+                .iter()
+                .any(|o| title_words(&o.title) == title_words(&entry.title))
+            {
+                out.push(entry);
+            }
+        }
+        out
+    }
+
+    /// A free book with exactly this title, by this writer if one is given.
+    pub fn titled(&self, title: &str, author: Option<&String>) -> Option<&Entry> {
+        let asked = title_words(title);
+        let mut same = self.0.iter().filter(|(words, _)| *words == asked);
+        let by = |e: &Entry| author.is_none_or(|a| same_writer(a, &e.author) == Some(true));
+        let same = same.find(|(_, e)| e.free && by(e));
+        same.map(|(_, e)| e)
     }
 
     pub fn get(&self, id: u32) -> Option<&Entry> {
@@ -284,6 +350,35 @@ mod tests {
         assert!(out_of_copyright("Writer, A., 1880-1965"));
         assert!(!out_of_copyright("Writer, A., 1880-1966"));
         assert!(!out_of_copyright("Green, Edwin, active 1880-1932"));
+    }
+
+    #[test]
+    fn finds_free_books_by_subject() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("list.csv");
+        let rows = [
+            "Text#,Type,Issued,Title,Language,Authors,Subjects",
+            "1,Text,,Indian Home Rule,en,\"Gandhi, Mahatma, 1869-1948\",Politics -- 1919-1947; Nationalism -- India",
+            "2,Text,,Indian Home Rule,en,\"Gandhi, Mahatma, 1869-1948\",Nationalism -- India",
+            "3,Text,,India and Its Nationalists,en,\"Writer, New, 1950-2020\",Nationalism -- India",
+            "4,Text,,Curry in India,en,\"Cook, A., 1850-1900\",Cooking",
+            "6,Text,,Hiawatha,en,\"Cook, A., 1850-1900\",Indians of North America; Nationalism",
+            "5,Text,,Roses,en,\"Cook, A., 1850-1900\",Gardening",
+        ];
+        std::fs::write(&file, rows.join("\n")).unwrap();
+        let list = Catalogue::open(&file).unwrap();
+        let ids = |words: &str, most| {
+            let found = list.about(words, most);
+            found.iter().map(|e| e.id).collect::<Vec<_>>()
+        };
+        assert_eq!(ids("India, nationalist movement", 9), [1, 4, 6]);
+        assert_eq!(ids("India, nationalist movement", 1), [1]);
+        let titled = |title: &str, by: &str| list.titled(title, Some(&by.to_owned())).map(|e| e.id);
+        assert_eq!(titled("indian home rule", "M. K. Gandhi"), Some(1));
+        assert_eq!(titled("Indian Home Rule", "Paulo Coelho"), None);
+        assert_eq!(list.titled("Indian Home Rule", None).map(|e| e.id), Some(1));
+        assert_eq!(titled("India and Its Nationalists", "New Writer"), None);
+        assert!(ids("astronomy", 9).is_empty() && ids("", 9).is_empty());
     }
 
     #[test]

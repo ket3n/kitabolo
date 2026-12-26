@@ -102,6 +102,7 @@ function works(key) {
   if (["mine", "tome"].includes(key) && way.here.place === "ask") return Boolean(way.here.data);
   if (!fits(STEPS[key][1])) return false;
   switch (key) {
+    case "first": return onScreen()[0].away !== "link";
     case "more": return !current.ended;
     case "mine": return !own();
     case "tome": return own();

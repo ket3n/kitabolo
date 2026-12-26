@@ -6,7 +6,7 @@ import { languageName } from "./locale.js";
 import { Light } from "./light.js";
 import { aloud, busy, confirm, hush, moment, moodNow, reason, setMood, tell, trouble } from "./mood.js";
 import { chooseWay, finished, goBack, goHome, listen, moveChapters, movePages, openFound, opening, original, pageHere, pause, placeNow, relay, reload, setMode, take, waiting } from "./reader.js";
-import { explore, onScreen, current, partly, redress, results, showHistory, showResults } from "./results.js";
+import { explore, itemsOf, onScreen, current, partly, redress, results, showHistory, showResults } from "./results.js";
 import { all, drop, showShelf } from "./shelf.js";
 import { begin, close, draw as drawTalk, finish, follow, goOnWith, interrupt, latest, show as showTalk, takeBack } from "./talk.js";
 import { answer, askWay, choices, heardAs, settleDown } from "./stage.js";
@@ -97,7 +97,7 @@ async function run(job) {
     if (flight === job) flight = null;
     if (found.act === "ignore") { ignored(); return calm(); }
     understood();
-    if (job.language) await followLanguage(job);
+    if (job.language) await followLanguage(job, found);
     if (turn < settled) return drawTalk();
     close(true);
     const { kind, sure } = found.intent;
@@ -130,16 +130,19 @@ async function learn({ text, language }) {
 // The app answers in the language the reader now speaks. An open book stays in the language it is shown in.
 let dress = async () => {};
 export const onDress = act => { dress = act; };
-async function followLanguage({ language, tongue }) {
+async function followLanguage({ language, tongue }, found) {
   if (memory.spoken !== language) { memory.spoken = language; remember(); }
+  if (found.act === "do" && found.steps?.some(step => step.do === "language")) return;
   if (tongue === memory.language || !state.languages.some(([known]) => known === tongue)) return;
   if (reading() && open.item) open.item.shown ||= memory.language;
   if (await dress(tongue) === false) return;
-  if (onScreen().length) redress();
+  const replacing = found.question || found.cards?.length || found.pieces?.length || found.missing?.length || found.steps?.some(step => step.do === "find");
+  if (onScreen().length && !replacing) redress();
   else if (["shelf", "history"].includes(way.here.place)) show(way.here);
 }
 export async function changeLanguage(code) {
   const item = reading() ? open.item : null;
+  if (!item && code === memory.language) return;
   try { if (await dress(code) === false) return; } catch (error) { $("language").value = memory.language; throw error; }
   if (item) Object.assign(item, { shown: code }).first === open.item.first && (open.original = false);
   if (reading()) await reload().catch(error => trouble(error, [[t("retry"), () => { hush(); return reload().catch(trouble); }]], 0));
@@ -207,7 +210,11 @@ async function restore(before, after, turned) {
   if (done) item.done = before.done;
   if (shows) item.shown = before.shown;
   remember();
-  if (settings.includes("language")) await dress(memory.language);
+  if (settings.includes("language")) {
+    await dress(memory.language);
+    if (!back && onScreen().length) redress();
+    else if (!back && ["home", "shelf", "history"].includes(way.here.place)) show(way.here);
+  }
   look();
   if (back) {
     halt();
@@ -364,22 +371,31 @@ export function changeSpeed(to) { memory.speed = Math.round(between(.7, to, 1.3)
 export async function changeLetters(to) { memory.letters = between(-3, Math.round(to), 6); look(); await relay(); }
 export function changePaper(to) { memory.paper = to; look(); }
 
+const wordsOf = text => plainly(text).split(/\s+/).filter(word => word && !["the", "a", "an"].includes(word));
+// The row whose title has most of the words that were said, if no other row fits as well.
+function rowNamed(text) {
+  const asked = wordsOf(text), fits = onScreen().map((item, at) => {
+    const both = [item.title, item.name].filter(Boolean).map(title => { const has = wordsOf(title), same = asked.filter(word => has.includes(word)).length; return same / Math.max(1, Math.min(asked.length, has.length)) * .9 + same / Math.max(1, asked.length, has.length) * .1; });
+    return { at, fit: Math.max(0, ...both) };
+  }).sort((one, other) => other.fit - one.fit);
+  return fits[0]?.fit >= .6 && fits[0].fit > (fits[1]?.fit ?? 0) ? fits[0].at : -1;
+}
 const named = text => { const alike = title => title && (plainly(title).includes(plainly(text)) || plainly(text).includes(plainly(title))); return one => alike(one.title) || alike(one.name); };
 async function openNamed({ text }, job, read) {
-  const item = onScreen().find(named(text)), old = all().find(named(text)), options = { spoken: job.voice, read };
-  if (item) return openFound(item, rowOf(item), options);
-  if (old) { await take(old, null, options); return true; }
+  const index = rowNamed(text);
+  if (index >= 0) return pick(index + 1, job, read);
+  const old = all().find(named(text));
+  if (old) { await take(old, null, { spoken: job.voice, read }); return true; }
   resuming = null;
   readNext = read;
-  return run({ text, voice: job.voice, entry: job.entry, agreed: "book" });
+  return run({ text, voice: job.voice, entry: job.entry, agreed: "book", opens: true });
 }
-const rowOf = item => $("cards").children[current.found.indexOf(item)];
 async function pick(number, job, read) {
   if (asking()) { const way = WAYS[number - 1]; return way ? chooseWay(way[0]) : sorry("which_way", job); }
   const item = onScreen()[number - 1];
   if (!item) return sorry("which", job);
-  if (item.away === "link") return sorry("outside", job);
-  return openFound(item, rowOf(item), { spoken: job.voice, read: read || readNext });
+  if (item.away === "link") return sorry(item.kind === "book" ? "no_copy" : "outside", job);
+  return openFound(item, $("cards").children[number - 1], { spoken: job.voice, read: read || readNext, failed: error => finish(job.entry, reason(error), { status: "failed" }) });
 }
 // The planner may shorten a scene, and every detail helps the search, so its words are used only when it added some.
 const sceneIn = (text, words) => text.split(/\s+/).every(word => words.includes(word)) ? words : text;
@@ -430,7 +446,7 @@ const does = {
   define: inBook(({ text }, job) => question(job.text, job, meant(text))),
   library: () => showShelf(), finished: () => showShelf(), home: () => goHome(), help: (step, job) => help(job), searches: () => showHistory(), add: () => offer(),
   goback: (step, job) => goBack() || sorry("nothing", job),
-  more: (step, job) => onScreen().length ? explore() : current && way.trail.some(one => one.place === "results") ? (goBack(), explore()) : sorry("not_sure", job),
+  more: (step, job) => onScreen().length ? explore(job.voice) : current && way.trail.some(one => one.place === "results") ? (goBack(), explore(job.voice)) : sorry("not_sure", job),
   close: inBook(() => { if (!goBack()) goHome(); }), done: inBook(() => finished()), bookmark: inBook((step, job) => keepPlace(job)), remove,
   mute: () => mute(), sleep: (step, job) => sleep(job), undo: (step, job) => undo(job),
 };
@@ -479,7 +495,9 @@ function askMore(found, job) {
 async function shows(found, job, turn) {
   request = job.request = found.asked ?? found.wish ?? job.request;
   job.entry.looked = true;
-  if (!found.cards.length && !found.pieces?.length && !found.missing?.length) {
+  const { asked_for: wanted } = found, all = itemsOf(found), first = wanted ? all.find(item => item.kind === "book" && item.title === wanted.title) : null;
+  const items = first ? [first, ...all.filter(item => item !== first)] : all;
+  if (!items.length) {
     const nothing = [t(found.silent ? "sites_silent" : "none"), partly(found)].filter(Boolean).join(" ");
     finish(job.entry, nothing, { status: "unsure" });
     if (!bare()) { tell(nothing, [], 9000); return job.voice && speak(nothing); }
@@ -490,13 +508,14 @@ async function shows(found, job, turn) {
   if (reading()) view("home");
   if (!$("said").textContent) await heardAs(job.text);
   if (turn < settled) return;
-  const before = job.way.before, words = found.asked && current ? cut(`${current.words}, ${job.text}`) : job.text, opens = readNext && found.exact !== false && (found.cards.length + (found.pieces?.length ?? 0) + (found.missing?.length ?? 0)) === 1 && found.cards.length === 1;
+  const before = job.way.before, words = found.asked && current ? cut(`${current.words}, ${job.text}`) : job.text, opens = found.exact !== false && items[0].kind === "book" && items[0].away !== "link" && Boolean(first && (wanted.open || wanted.read || job.opens) || readNext && items.length === 1), sold = first?.away === "link" ? first.title : undefined;
   // Someone may be speaking just now. Only words that turn out to be a request take the place of this.
   const told = async text => { await silence(); if (flight) { await flight.reply.catch(() => null); await nap(60); } if (turn < settled || current !== search) return false; job.entry.said = cut(text); talk = { when: Date.now(), text: cut(`Reader: ${job.text} Kitabolo: ${text}`) }; job.entry.full = text; drawTalk(); return true; };
-  const shown = results(words, job.request, found, { spoken: job.voice, opens, told }), search = current, after = snapshot();
+  const reads = readNext || Boolean(wanted?.read);
+  const shown = results(words, job.request, found, { items, spoken: job.voice, opens, named: Boolean(first), reads, sold, told }), search = current, after = snapshot();
   finish(job.entry, t("talk_found", { x: search.found.length }), { full: $("main").textContent || t("found"), about: ["place"], undo: () => restore(before, { ...after, settings: before.settings }, false), name: t("undo"), again: { name: t("talk_again"), act: () => showResults(search) } });
   await shown;
-  if (opens && turn >= settled && current === search && onScreen().length) return pick(1, job, true);
+  if (opens && turn >= settled && current === search && onScreen().length) return pick(1, job, reads);
 }
 
 // The word on the open page that was most likely said, with the sentence around it.

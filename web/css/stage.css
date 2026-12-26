@@ -89,14 +89,17 @@ body:not([data-view=home]) :is(#asked, #recent), body:has(#cards:not(:empty)) :i
   #main:not(.small) { max-width: 19em; }
   [data-view=home]:not(:has(#cards:not(:empty))) #stage { inset: 250px 0 130px; }
   body:has(#cards:not(:empty)) #stage { bottom: 120px; }
-  body:has(.found) #stage { inset: 86px 0 116px; padding: 0 34px; }
-  .found > :is(button, a) { grid-template-columns: 58px minmax(0, 1fr); gap: 0 14px; padding: 13px 3px; }
-  .found .n { display: none; }
+  body:has(.found) #stage { inset: 86px 0 116px; padding: 0 18px; gap: 8px; }
+  #stage:has(.found) #main { font-size: 17px; max-height: 5.56em; overflow: auto; }
+  #stage:has(.found) #said { max-height: 2.8em; overflow: auto; font-size: 16px; }
+  #stage:has(.found) :is(#main, #said) { flex: none; margin: 0; padding-block: 0; }
+  .found > :is(button, a) { grid-template-columns: 1em 56px minmax(0, 1fr); gap: 0 9px; padding: 10px 3px; }
+  .found .n { font-size: 18px; }
   .found:has(.buy) { display: block; }
-  .buy { grid-template-columns: repeat(2, max-content); gap: 0 22px; padding-left: 75px; }
+  .buy { display: flex; flex-wrap: wrap; gap: 0 20px; padding-left: 86px; }
   .found b { font-size: 20px; }
   .found .why { font-size: 16px; }
-  .found .bring { grid-column: 2; justify-self: start; margin-top: 8px; }
+  .found .bring { grid-column: 3; justify-self: start; margin-top: 8px; }
   #cards:has(.way) { gap: 18px; }
   #recent { top: 92px; right: 40px; width: calc(50% - 56px); }
   #asked { left: 40px; top: 92px; width: calc(50% - 52px); }

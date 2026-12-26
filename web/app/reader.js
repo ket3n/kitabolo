@@ -1,4 +1,4 @@
-import { $, between, fly, get, grow, held, isArticle, memory, nap, own, reading, remember, still, t } from "./base.js";
+import { $, SPENT, between, fly, get, grow, held, isArticle, memory, nap, own, reading, remember, still, t } from "./base.js";
 import * as paper from "./book.js";
 import { aloud, hush, moment, moodNow, setMood, tell, trouble } from "./mood.js";
 import { bring, fetchArticle, passOthers } from "./results.js";
@@ -125,15 +125,26 @@ export async function opening(item, mode, { from = null, place = null, quiet = f
 
 export async function openFound(item, row, options = {}) {
   halt();
-  if (item.away === "link") { tell(t("outside")); return false; }
-  const from = row?.querySelector("b").getBoundingClientRect();
-  if (item.away === "bring") { await bring(item, row); return true; }
-  if (row) passOthers(row);
+  if (item.away === "link") return false;
   const run = ++visit;
+  if (item.away === "bring") {
+    try { await bring(item, row); }
+    catch (error) {
+      if (run !== visit || !row.isConnected) return false;
+      const again = () => { hush(); if (row.isConnected) openFound(item, row, options).catch(trouble); };
+      options.failed?.(error);
+      if (SPENT.includes(error.code)) trouble(error);
+      else trouble(error, [[t("retry"), again]], 0);
+      return false;
+    }
+    if (run !== visit || !row.isConnected) return false;
+  }
+  const from = row?.querySelector("b").getBoundingClientRect();
+  if (row) passOthers(row);
   setMood("done");
   if (item.site && item.first === undefined || item.kind === "article" && !item.heads) await fetchArticle(item);
   await nap(still.matches ? 0 : 300);
-  if (run !== visit) return false;
+  if (run !== visit || row && !row.isConnected) return false;
   remember();
   await begin(item.kind === "book" ? { ...item, chosen: true } : item, from, options);
   return true;

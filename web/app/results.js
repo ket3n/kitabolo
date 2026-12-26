@@ -2,7 +2,7 @@ import { $, dayOf, Trouble, button, fly, forgetOld, get, make, memory, minutes, 
 import { offer } from "./adding.js";
 import { small } from "./covers.js";
 import { clock } from "./locale.js";
-import { busy, hush, moment, setMood, tell, trouble } from "./mood.js";
+import { busy, hush, setMood, tell, trouble } from "./mood.js";
 import { all } from "./shelf.js";
 import { answer, settleDown } from "./stage.js";
 import { draw as drawTalk } from "./talk.js";
@@ -10,7 +10,7 @@ import { enter, showsAs } from "./trail.js";
 import { clear, view } from "./view.js";
 import { halt } from "./voice.js";
 
-const MOST_FOUND = 100, INTRODUCED = 5, INTRODUCTION_TIME = 3000, TASTE = 120, UNDO_TIME = 7000;
+const MOST_FOUND = 100, INTRODUCED = 5, OPENING_WAIT = 3000, TASTE = 120, UNDO_TIME = 7000;
 let opened = () => {};
 export function onOpen(open) { opened = open; }
 export let current = null;
@@ -25,6 +25,10 @@ export function itemsOf(found) {
   }
   for (const piece of found.pieces ?? []) items.push({ kind: "article", title: piece.name, name: piece.title, by: piece.from, site: piece.site, language: piece.language, minutes: piece.minutes, why: piece.about, away: piece.site ? null : "link", url: piece.url });
   return items.map(item => ({ ...item, whyIn: memory.language }));
+}
+function wayOf(item) {
+  if (item.away === "link") return item.kind === "book" ? "shop" : "site";
+  return item.away === "bring" ? "bring" : "here";
 }
 const sameItem = (one, other) => one.first !== undefined ? one.id === other.id : one.url && one.url === other.url || one.title === other.title && one.by === other.by && one.kind === other.kind;
 
@@ -72,9 +76,9 @@ function moreRow(search, from) {
   return li;
 }
 // Adds further results below the ones already there, so that their numbers stay the same.
-export async function explore() {
+export async function explore(spoken = document.body.dataset.ear === "on") {
   const search = current, last = $("cards").lastElementChild, had = search.found.length;
-  if (search.ended) { last.scrollIntoView({ block: "nearest", behavior: "smooth" }); return answer(t("that_is_all"), document.body.dataset.ear === "on"); }
+  if (search.ended) { last.scrollIntoView({ block: "nearest", behavior: "smooth" }); return answer(t("that_is_all"), spoken); }
   const line = progress(0);
   last.replaceChildren(make("p", t("looking_for_more")), line);
   setMood("thinking");
@@ -96,7 +100,11 @@ export async function explore() {
   list.scrollTop = was;
   const first = list.children[had];
   list.scrollTo({ top: first.offsetTop - list.offsetTop - list.clientHeight * .3, behavior: still.matches ? "instant" : "smooth" });
-  await moment("done", 900);
+  setMood("ready");
+  if (!fresh.length) return answer(t("that_is_all"), spoken);
+  // Only words that the server has said can be spoken, and it does not know which results the page left out.
+  const whole = fresh.length === itemsOf(more).length && more.said;
+  return answer(whole || t("more_found", { n: fresh.length, title: fresh[0].title }), spoken && Boolean(whole));
 }
 
 // Which of the reader's scanned books were searched only in part.
@@ -104,7 +112,7 @@ export const partly = found => (found.unread ?? []).filter(book => book.scan).ma
 // Writes the results that are on the screen in the language chosen now.
 export function redress() {
   const list = $("cards"), was = list.scrollTop, focused = [...list.children].findIndex(li => li.contains(document.activeElement));
-  const mine = current, plain = Object.assign(make("span", t("found")), { lang: memory.language });
+  const mine = current, plain = Object.assign(make("span", plainWords(mine)), { lang: memory.language });
   Object.assign($("main"), { className: "small", lang: memory.language });
   $("main").replaceChildren(plain);
   introduction(mine.request, mine.found, Boolean(mine.near), false).then(about => { if (about && plain.isConnected && current === mine) plain.textContent = about; });
@@ -113,16 +121,20 @@ export function redress() {
   if (focused >= 0) list.children[focused]?.querySelector("button, a")?.focus({ preventScroll: true });
 }
 
-async function introduction(wish, items, near, opens) {
-  const results = items.slice(0, INTRODUCED).map(({ title, by, why, away }) => ({ title, by: by ?? "", why: [why, away === "link" && t("not_free")].filter(Boolean).join(" ").slice(0, 500) }));
-  try { return (await send("/api/introduce", { wish, language: memory.language, results, near, opens })).text; } catch { return ""; }
+function plainWords({ found, near, kind }, opens = false) {
+  if (found.every(item => item.away === "link")) return t("none_here");
+  if (opens) return t("opening_book");
+  return t(near ? kind === "book" ? "similar" : "near" : found.length === 1 && found[0].id !== undefined ? "one" : "found");
+}
+async function introduction(wish, items, near, opens, sold) {
+  const results = items.slice(0, opens ? 1 : INTRODUCED).map(item => ({ title: item.title, by: item.by ?? "", why: item.why?.slice(0, 500) ?? "", way: wayOf(item) }));
+  try { return (await send("/api/introduce", { wish, language: memory.language, results, near, opens, sold })).text; } catch { return ""; }
 }
 // Shows new results and says so. A search is kept with its answers, so choosing it later shows them at once.
-// `opens` means that the only result is opened next, and `told` gets what is said about the results, if the reader is still there.
-export async function results(words, request, found, { spoken, opens, told }) {
+// `opens` means that the first result is opened next, so it does not wait long for its words, and `told` gets what is said about the results, if the reader is still there.
+export async function results(words, request, found, { items, spoken, opens, named, reads, sold, told }) {
   const old = memory.searches.findIndex(one => one.words.toLowerCase() === words.toLowerCase());
   if (old >= 0) memory.searches.splice(old, 1);
-  const items = itemsOf(found);
   current = { words, request, code: memory.language, when: Date.now(), kind: found.intent.kind, plan: found.plan ?? null, found: items, near: found.exact === false, ended: false };
   memory.searches.unshift(current);
   remember();
@@ -136,10 +148,12 @@ export async function results(words, request, found, { spoken, opens, told }) {
   const missed = partly(found);
   if (missed) tell(missed, [], 12000);
   else if (found.silent) tell(t("sites_silent"), [], 8000);
-  const near = found.exact === false, plain = t(near ? found.intent.kind === "book" ? "similar" : "near" : items.length === 1 && items[0].id !== undefined ? "one" : "found");
+  const mine = current, plain = opens && !reads ? t("one_moment") : plainWords(mine, opens);
   Object.assign($("main"), { className: "small", lang: memory.language, textContent: plain });
-  const mine = current, about = await Promise.race([introduction(request, items, near, opens), nap(INTRODUCTION_TIME)]) || (opens ? "" : plain);
-  if (current !== mine || !onScreen().length || !await told(about)) return;
+  // A book that was asked for by name needs no words about it.
+  if (opens && named && !reads) return;
+  const line = $("main").firstChild, telling = opens && named ? "" : introduction(request, items, mine.near, opens, sold), about = await (opens ? Promise.race([telling, nap(OPENING_WAIT)]) : telling) || plain;
+  if (current !== mine || !line.isConnected || !onScreen().length || !await told(about)) return;
   return answer(about, spoken);
 }
 export function showResults(search, from) {
@@ -152,7 +166,7 @@ export function showResults(search, from) {
   current = search;
   enter("results", search);
   Object.assign($("said"), { lang: search.code, textContent: search.words });
-  Object.assign($("main"), { className: "small", lang: memory.language, textContent: t("found") });
+  Object.assign($("main"), { className: "small", lang: memory.language, textContent: plainWords(search) });
   rows(search);
   if (from) fly($("said"), from);
   if (byKeys) $("cards").querySelector("button, a")?.focus({ preventScroll: true });
@@ -168,25 +182,29 @@ export function backToRow(item, from) {
 }
 export const passOthers = row => { for (const li of $("cards").children) if (li !== row) li.classList.add("passed"); };
 
-export async function bring(item, row) {
+const bringing = new WeakMap();
+export function bring(item, row) {
+  if (!bringing.has(item)) bringing.set(item, fetchBook(item, row).finally(() => bringing.delete(item)));
+  return bringing.get(item);
+}
+async function fetchBook(item, row) {
   const line = progress(0), about = row.querySelector(".why"), was = about.textContent, search = current;
   row.firstElementChild.append(line);
   about.textContent = t("bringing");
   busy("bringing");
   setMood("thinking");
   requestAnimationFrame(() => line.style.setProperty("--read", .92));
-  let got;
-  try { got = await send("/api/bring", { id: item.add, text: search.request, language: memory.language, plan: search.plan ?? { scene: search.request, books: [[item.title, item.by]], words: "" }, wanted: search.kind }); }
-  catch (error) { line.remove(); about.textContent = was; throw error; }
-  finally { busy(); }
-  const card = got.cards[0];
-  if (!card) { line.remove(); about.textContent = was; throw new Trouble("unread"); }
-  line.style.setProperty("--read", 1);
-  Object.assign(item, itemsOf({ cards: [card] })[0], { away: null, add: null, why: card.why || t("brought") });
-  remember();
-  await moment("done", 700);
-  if (row.isConnected) { const next = rowOf(item, search.found.indexOf(item), search.found.length); next.classList.add("settled"); row.replaceWith(next); }
-  return item;
+  try {
+    const got = await send("/api/bring", { id: item.add, text: search.request, language: memory.language, plan: search.plan ?? { scene: search.request, books: [[item.title, item.by]], words: "" }, wanted: search.kind });
+    const card = got.cards[0];
+    if (!card) throw new Trouble("unread");
+    Object.assign(item, itemsOf({ cards: [card] })[0], { away: null, add: null, why: card.why || t("brought") });
+    remember();
+  } finally {
+    busy();
+    line.remove();
+    about.textContent = item.why || was;
+  }
 }
 export async function fetchArticle(item) {
   busy("think");

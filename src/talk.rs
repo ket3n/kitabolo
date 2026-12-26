@@ -5,11 +5,14 @@ use serde::Deserialize;
 const SYSTEM: &str = include_str!("talk.txt");
 const PRESENT: &str = include_str!("present.txt");
 const CHOOSE: &str = "Name the one or two that fit the wish best, each with its place in the list, its title and a short reason, then ask which one to open.";
-const ONLY: &str = "Name it and say in a few words why it fits, then ask whether to open it.";
+const ONLY: &str = "Give its place in the list and its title, say in a few words why it fits, then ask whether to open it.";
 const OPENS: &str =
-    "Say in one short sentence what you are opening now and why it fits. Ask nothing.";
+    "Say that you are opening it now, with its title but without its number. Ask nothing.";
 const NEAR: &str =
     "You could not find exactly what they described, and these only come close. Say that first.";
+const BRIEFLY: &str = "one sentence of at most 12 words";
+const FULLY: &str = "two or three short sentences and at most 45 words";
+const SOLD: &str = "They asked for {title}. It cannot be opened here, and shops that sell it are on the screen. Say that first.";
 const MOST_WORDS: usize = 60;
 /// Longer replies are not read aloud.
 const LONGEST_REPLY: usize = 500;
@@ -127,48 +130,144 @@ pub async fn turn(
     Ok(read(&sarvam.follow(&system, &before, said, 300).await?))
 }
 
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Way {
+    #[default]
+    Here,
+    Bring,
+    Shop,
+    Site,
+}
+
 /// A result as the reader sees it.
 #[derive(Deserialize)]
 pub struct Shown {
     pub title: String,
     pub by: String,
     pub why: String,
+    #[serde(default)]
+    way: Way,
 }
 
-/// What the librarian says about the results. With `opens` the only one is opened right after it.
+fn introduction(
+    results: &[Shown],
+    near: bool,
+    opens: bool,
+    sold: Option<&str>,
+    language: &str,
+) -> Option<String> {
+    let listed: Vec<String> = results
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| matches!(r.way, Way::Here | Way::Bring))
+        .map(|(n, r)| {
+            let note = if r.why.is_empty() { "no note" } else { &r.why };
+            format!("{}. {} by {}. Note: {note}", n + 1, r.title, r.by)
+        })
+        .collect();
+    let task = match listed.len() {
+        0 => return None,
+        1 if opens && results.len() == 1 => OPENS,
+        1 => ONLY,
+        _ => CHOOSE,
+    };
+    let first = match sold {
+        Some(title) => SOLD.replace("{title}", title),
+        None if near => NEAR.to_owned(),
+        None => String::new(),
+    };
+    Some(
+        PRESENT
+            .replace("{task}", task)
+            .replace("{length}", if task == OPENS { BRIEFLY } else { FULLY })
+            .replace("{near}", &first)
+            .replace("{language}", language)
+            .replace("{results}", &listed.join("\n")),
+    )
+}
+
+/// What the librarian says about the results, or nothing if none of them can be opened. With `opens` the only one is opened right after it.
 pub async fn present(
     sarvam: &Sarvam,
     wish: &str,
     results: &[Shown],
     near: bool,
     opens: bool,
+    sold: Option<&str>,
     language: &str,
-) -> Result<String> {
-    let listed: Vec<String> = results
-        .iter()
-        .enumerate()
-        .map(|(n, r)| {
-            let note = if r.why.is_empty() { "no note" } else { &r.why };
-            format!("{}. {} by {}. Note: {note}", n + 1, r.title, r.by)
-        })
-        .collect();
-    let task = match results.len() {
-        _ if opens => OPENS,
-        1 => ONLY,
-        _ => CHOOSE,
+) -> Result<Option<String>> {
+    let Some(system) = introduction(results, near, opens, sold, language) else {
+        return Ok(None);
     };
-    let system = PRESENT
-        .replace("{task}", task)
-        .replace("{near}", if near { NEAR } else { "" })
-        .replace("{language}", language)
-        .replace("{results}", &listed.join("\n"));
     let said = sarvam.follow(&system, &[], wish, 200).await?;
-    Ok(brief(&said))
+    Ok(Some(brief(&said)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn refuses_an_unknown_way() {
+        let result = json!({"title": "Kim", "by": "", "why": "", "way": "other"});
+        assert!(serde_json::from_value::<Shown>(result).is_err());
+    }
+
+    fn shown(title: &str, way: &str) -> Shown {
+        let mut result = json!({"title": title, "by": "", "why": ""});
+        if !way.is_empty() {
+            result["way"] = way.into();
+        }
+        serde_json::from_value(result).unwrap()
+    }
+
+    #[test]
+    fn names_only_readable_results_at_their_screen_numbers() {
+        let results = [
+            shown("Sold", "shop"),
+            shown("Kim", "bring"),
+            shown("External", "site"),
+            shown("Emma", "here"),
+        ];
+        let prompt = introduction(&results, true, false, None, "English").unwrap();
+        assert!(prompt.contains("2. Kim") && prompt.contains("4. Emma"));
+        assert!(!prompt.contains("Sold") && !prompt.contains("External"));
+        assert!(prompt.contains(CHOOSE) && prompt.contains(NEAR));
+        let one = introduction(&results[..2], false, false, None, "English").unwrap();
+        assert!(one.contains(ONLY) && one.contains("2. Kim") && !one.contains("Sold"));
+    }
+
+    #[test]
+    fn has_no_words_of_its_own_when_nothing_can_be_opened() {
+        let results = [shown("Sold", "shop"), shown("External", "site")];
+        for (opens, sold) in [(false, None), (true, None), (false, Some("Sold"))] {
+            assert!(introduction(&results, true, opens, sold, "English").is_none());
+        }
+    }
+
+    #[test]
+    fn says_first_that_the_book_asked_for_is_only_for_sale() {
+        let results = [shown("Atomic Habits", "shop"), shown("Walden", "here")];
+        let prompt = introduction(&results, true, false, Some("Atomic Habits"), "English").unwrap();
+        assert!(prompt.contains("They asked for Atomic Habits.") && !prompt.contains(NEAR));
+        assert!(prompt.contains("2. Walden") && !prompt.contains("1. Atomic Habits"));
+    }
+
+    #[test]
+    fn announces_opening_only_a_single_readable_result() {
+        for way in ["here", "bring", ""] {
+            let prompt = introduction(&[shown("Emma", way)], false, true, None, "English").unwrap();
+            assert!(prompt.contains(OPENS) && prompt.contains("1. Emma"));
+        }
+        let results = [shown("Kim", "bring"), shown("Emma", "here")];
+        assert!(
+            introduction(&results, false, true, None, "English")
+                .unwrap()
+                .contains(CHOOSE)
+        );
+    }
 
     #[test]
     fn reads_what_the_librarian_does() {

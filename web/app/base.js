@@ -56,6 +56,8 @@ export class Trouble extends Error {
 }
 let paid = () => {};
 export const onPaid = act => { paid = act; };
+export const paidNow = () => paid();
+export const SPENT = ["used", "network", "session"];
 const COSTS = /^\/api\/(ask|hear|speak|more|bring|article|answer|taste|library|page\/\d+\/(translate|part|read|contents))/;
 export async function call(url, options = {}) {
   let reply;

@@ -1,5 +1,5 @@
 import { $, get, make, memory, onPaid, progress, t } from "./base.js";
-import { tell } from "./mood.js";
+import { tellWhenFree } from "./mood.js";
 
 const SETTLED = 1500, LOW = .8;
 const known = { used: 0, most: null };
@@ -21,9 +21,9 @@ async function count() {
   try { told = await get("/api/spent"); } catch { return; }
   Object.assign(known, told);
   drawCredits();
-  const low = known.most && known.used >= known.most * LOW && known.used < known.most;
-  if (low && !warned) tell(t("credits_low", { left: number(known.most - known.used) }), [], 7000);
-  warned = Boolean(low) || warned && known.used >= known.most;
+  const near = Boolean(known.most) && known.used >= known.most * LOW;
+  if (near && !warned) tellWhenFree(() => known.used < known.most ? t("credits_low", { left: number(known.most - known.used) }) : null);
+  warned = near;
 }
 // What a request cost is known a moment after its answer, so several requests in a row are counted once.
 onPaid(() => { clearTimeout(asking); asking = setTimeout(count, SETTLED); });

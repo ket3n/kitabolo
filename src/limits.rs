@@ -187,7 +187,8 @@ impl Stop {
         match self {
             Stop::TooFast => "slow",
             Stop::ReaderDone => "session",
-            Stop::AddressDone | Stop::DayDone => "used",
+            Stop::AddressDone => "network",
+            Stop::DayDone => "used",
             Stop::ListeningDone => "quiet",
         }
     }

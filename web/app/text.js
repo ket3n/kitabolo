@@ -1,4 +1,4 @@
-import { button, call, get, make, memory, nap, reading, send, t } from "./base.js";
+import { button, call, get, make, memory, nap, paidNow, reading, send, t } from "./base.js";
 
 // After this time the original is shown until the translation arrives.
 const MOST_KEPT = 80, NEAR = 3, PATIENT = 9000;
@@ -25,10 +25,13 @@ async function* linesOf(reply) {
 
 async function translate(block, code, ahead, signal) {
   const { parts } = block.page, starts = parts.map((_, n) => parts.slice(0, n).flat().length);
-  for await (const part of linesOf(await call(`/api/page/${block.id}/translate?language=${code}&ahead=${ahead}`, { signal }))) {
-    if (part.error) block.trouble = t(part.code) || part.error;
-    else part.lines.forEach((line, i) => { block.paras[starts[part.part] + i] = line; block.raw.delete(starts[part.part] + i); });
-  }
+  const reply = await call(`/api/page/${block.id}/translate?language=${code}&ahead=${ahead}`, { signal });
+  try {
+    for await (const part of linesOf(reply)) {
+      if (part.error) block.trouble = t(part.code) || part.error;
+      else part.lines.forEach((line, i) => { block.paras[starts[part.part] + i] = line; block.raw.delete(starts[part.part] + i); });
+    }
+  } finally { paidNow(); }
 }
 async function fetchPage(id, code, again, ahead, signal) {
   let page = await get(`/api/page/${id}`);

@@ -170,6 +170,7 @@ Failed requests have `error` in English and a `code`. The labels have a sentence
 | --- | --- |
 | `slow` | too many requests in a minute from this reader or this network address |
 | `session` | the credits of this reader are used up for today |
+| `network` | the people at this network address have used their half for today |
 | `used`, `quiet` | today's credit is used up, or only the part for listening |
 | `busy` | Sarvam is busy, or there is no room |
 | `full`, `long` | the reader's library is full, or the book is too long |

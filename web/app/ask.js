@@ -1,4 +1,4 @@
-import { $, between, held, isArticle, make, memory, nap, own, plainly, reading, remember, send, state, t } from "./base.js";
+import { $, SPENT, between, held, isArticle, make, memory, nap, own, plainly, reading, remember, send, state, t } from "./base.js";
 import * as paper from "./book.js";
 import { offer, redraw } from "./adding.js";
 import { doze, earState, ignored, mute, silence, toggle, understood } from "./ear.js";
@@ -109,7 +109,7 @@ async function run(job) {
     if (!job.voice) $("words").value = job.text;
     const again = () => { hush(); return run({ source: job.source, text: job.text, voice: job.voice, language: job.language, agreed: job.agreed }).catch(trouble); };
     if (job.entry) finish(job.entry, reason(error), { status: "failed", again: { name: t("retry"), act: again } });
-    const over = ["used", "session"].includes(error.code);
+    const over = SPENT.includes(error.code);
     if (over || !job.voice || !playing()) trouble(error, over ? [] : [[t("retry"), again]], over ? 7000 : 0);
   } finally { if (turn === turns) calm(); }
 }

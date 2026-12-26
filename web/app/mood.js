@@ -2,7 +2,7 @@ import { $, Trouble, button, grow, isArticle, make, own, reading, state, t } fro
 import { Light } from "./light.js";
 
 const body = document.body;
-let mood = "ready", leaving = 0, clearing = 0, working = "";
+let mood = "ready", leaving = 0, clearing = 0, working = "", waiting = null;
 export const aloud = { on: false };
 export const moodNow = () => mood;
 
@@ -46,6 +46,15 @@ export function hush() {
   state.asking = null;
   $("caption").replaceChildren();
   stay();
+  if (waiting) setTimeout(tellWaiting, 400);
+}
+// For news that must not take the place of an answer or a question. `words` gives null when it is no longer true.
+export function tellWhenFree(words) { waiting = words; tellWaiting(); }
+function tellWaiting() {
+  if (!waiting || state.asking || $("caption").hasChildNodes()) return;
+  const text = waiting();
+  waiting = null;
+  if (text) tell(text, [], 7000);
 }
 export function confirm(text, yes, no = () => {}, time = 15000) {
   const answer = act => () => { hush(); act(); };

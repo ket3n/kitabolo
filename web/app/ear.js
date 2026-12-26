@@ -1,4 +1,4 @@
-import { call, memory, remember, state } from "./base.js";
+import { SPENT, call, memory, remember, state } from "./base.js";
 import { Light } from "./light.js";
 import { aloud, label, moodNow, setMood, trouble } from "./mood.js";
 import { chime, lower, playing, voice } from "./voice.js";
@@ -22,7 +22,7 @@ export function hears(heard, change, text) { onheard = heard; onchange = change;
 export function earState() {
   if (ear.stream) return ear.context.state !== "running" ? "asleep" : ear.dozing ? "dozing" : "on";
   if (ear.refused) return "blocked";
-  return memory.ear ? "asleep" : "off";
+  return memory.ear && !resting() ? "asleep" : "off";
 }
 
 function show() {
@@ -42,7 +42,7 @@ export async function wake() {
   if (ear.stream) { await ear.context.resume(); return show(); }
   if (ear.starting || document.hidden) return;
   ear.starting = true;
-  Object.assign(ear, { refused: false, dozing: false, ignored: 0 });
+  Object.assign(ear, { refused: false, dozing: false, ignored: 0, rests: null });
   try {
     ear.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     const context = ear.context = new AudioContext();
@@ -71,6 +71,10 @@ function close() {
 }
 
 export function mute() { memory.ear = false; remember(); close(); show(); }
+// The credits start again with the next day in India, so the reader's own choice to listen is kept.
+const today = () => Math.floor((Date.now() + 19_800_000) / 86_400_000);
+const resting = () => ear.rests === today();
+function rest() { ear.rests = today(); close(); show(); }
 // Goes on hearing, but only its name wakes it. The server drops everything else it hears.
 export function doze() { ear.dozing = true; hush(false); show(); }
 export function toggle() {
@@ -82,7 +86,7 @@ export function toggle() {
 }
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) { if (ear.stream) { ear.slept = ear.dozing; close(); show(); } }
-  else if (memory.met && memory.ear) wake().then(() => { if (ear.slept) doze(); });
+  else if (memory.met && memory.ear && !resting()) wake().then(() => { if (ear.slept) doze(); });
 });
 
 export function ignored() { if (++ear.ignored >= PATIENCE) doze(); }
@@ -148,7 +152,7 @@ async function write(chunks, rate) {
     if (asleep && heard.text && heard.call !== "sleep") { Object.assign(ear, { dozing: false, ignored: 0 }); show(); }
     return heard;
   } catch (error) {
-    if (["quiet", "used", "session"].includes(error.code)) mute();
+    if (["quiet", ...SPENT].includes(error.code)) rest();
     if (!playing()) { trouble(error); chime(); }
     return {};
   }

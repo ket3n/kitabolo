@@ -89,8 +89,8 @@ async function run(job) {
   if (!job.voice) note(job);
   busyWith = setTimeout(() => { if ((flight === job || !job.voice) && moodNow() !== "listening" && !playing()) setMood("thinking"); }, job.voice ? SHOW_SEARCH : 0);
   job.reply = send("/api/ask", { text: job.request, language: job.tongue, chat: conversation(), taste: memory.taste, voice: job.voice, screen: screen(job.text), agreed: job.agreed ?? null });
-  const { promise, resolve: decided } = Promise.withResolvers();
-  waitToOpen(promise);
+  let decided;
+  waitToOpen(new Promise(go => { decided = go; }));
   try {
     let found = await job.reply;
     if (!isCommand(found)) await silence();

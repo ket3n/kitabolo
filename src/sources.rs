@@ -351,7 +351,8 @@ impl Sources {
             }
         }
         // The web search is an extra that many installations do not run.
-        found.extend(web.unwrap_or_default());
+        let extra = web.inspect_err(|error| eprintln!("The web search gave nothing: {error}"));
+        found.extend(extra.unwrap_or_default());
         if found.is_empty() {
             ensure!(!silent, "The reading sites did not answer. Try again.");
             return Ok(found);

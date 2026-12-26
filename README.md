@@ -96,7 +96,7 @@ See how long each step took and what it cost with `cargo run --release -- usage`
 
 Reading a scanned page costs ₹0.50, once. Adding a scan reads only its first page, or up to three if it starts with blank ones. Pages of typed text cost nothing. A page with a large picture counts as scanned unless it has a full page of text with it. In a typed PDF of more than 1,000 pages, pages that are pictures are left out.
 
-Set `KITABOLO_DAILY_RUPEES` to stop calling Sarvam once that much is spent in a day. One visitor can use a quarter of it, and listening can use at most 40%. Use at least ₹5, because reading aloud sets ₹1.20 aside for each sentence and must fit in one visitor's quarter. Examples and pages that were already opened keep working. Without it there is no spending limit, only a limit on requests per minute. If the record of what was spent (`data/spent.json`) is damaged or cannot be written, Kitabolo stops spending instead of starting from zero.
+Set `KITABOLO_DAILY_RUPEES` to stop calling Sarvam once that much is spent in a day. One visitor can use a quarter of it, and listening can use at most 40%. Use at least ₹5, because reading aloud sets ₹1.20 aside for each sentence and must fit in one visitor's quarter. Examples and pages that were already opened keep working. Without it there is no spending limit, only a limit on requests per minute. With a limit set, Kitabolo also stops spending when it cannot save the record of what was spent (`data/spent.json`), and it does not start with a damaged one.
 
 Kitabolo answers only at `localhost` and `127.0.0.1`. Set `KITABOLO_HOSTS=books.example.org` to run it under another name.
 

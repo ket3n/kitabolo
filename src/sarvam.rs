@@ -156,10 +156,13 @@ fn words_seen(seen: &Value) -> String {
 }
 
 fn seconds_of(audio: &[u8]) -> f64 {
+    let number = |at: usize| Some(u32::from_le_bytes(audio.get(at..at + 4)?.try_into().ok()?));
+    // The rate and the size of a sample decide the length. The bytes for each second are only a note.
+    let told = || number(24)?.checked_mul(number(32)? & 0xffff);
     let each_second = audio
         .strip_prefix(b"RIFF")
-        .and_then(|_| audio.get(28..32))
-        .map_or(4000, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+        .and_then(|_| told())
+        .unwrap_or(4000);
     audio.len() as f64 / f64::from(each_second.clamp(4000, 192_000))
 }
 
@@ -236,6 +239,7 @@ impl Sarvam {
                 }
                 Err(error) if !stalled => {
                     stalled = true;
+                    self.maybe_paid(room, &error, listening);
                     let took = started.elapsed().as_millis();
                     eprintln!(
                         "Sarvam gave no answer in {took} ms, trying again: {}",
@@ -244,7 +248,10 @@ impl Sarvam {
                     continue;
                 }
                 sent => sent
-                    .inspect_err(|_| self.failed(room, started))
+                    .inspect_err(|error| {
+                        self.maybe_paid(room, error, listening);
+                        self.failed(room, started);
+                    })
                     .context(NO_ANSWER)?,
             };
             let status = reply.status();
@@ -292,6 +299,16 @@ impl Sarvam {
         }
         self.failed(room, started);
         bail!(Busy)
+    }
+
+    /// Counts a call that was sent but never answered, because Sarvam may have charged for it.
+    fn maybe_paid(&self, room: &Room, error: &reqwest::Error, listening: bool) {
+        if let Some((limits, reader)) = &self.payer
+            && error.is_timeout()
+            && !error.is_connect()
+        {
+            limits.spend(reader, room.dearest, listening);
+        }
     }
 
     fn failed(&self, room: &Room, started: Instant) {
@@ -582,7 +599,9 @@ mod tests {
     async fn refuses_a_clip_that_is_too_long() {
         let mut clip = b"RIFF".to_vec();
         clip.resize(31 * 32_000, 0);
-        clip[28..32].copy_from_slice(&32_000_u32.to_le_bytes());
+        clip[24..28].copy_from_slice(&16_000_u32.to_le_bytes());
+        clip[28..32].copy_from_slice(&192_000_u32.to_le_bytes());
+        clip[32] = 2;
         let sarvam = Sarvam::new().unwrap();
         let heard = sarvam.listen(clip, "audio/wav", "hi-IN", None).await;
         assert!(heard.is_err_and(|e| e.is::<Refused>()));
@@ -617,9 +636,11 @@ mod tests {
     fn charges_by_the_length_of_the_sound() {
         let mut wav = vec![0u8; 64_000];
         wav[..4].copy_from_slice(b"RIFF");
-        wav[28..32].copy_from_slice(&32_000u32.to_le_bytes());
-        assert_eq!(seconds_of(&wav), 2.0);
+        wav[24..28].copy_from_slice(&16_000u32.to_le_bytes());
         wav[28..32].copy_from_slice(&u32::MAX.to_le_bytes());
+        wav[32] = 2;
+        assert_eq!(seconds_of(&wav), 2.0);
+        wav[24..28].copy_from_slice(&u32::MAX.to_le_bytes());
         assert!(seconds_of(&wav) > 0.3);
         assert_eq!(seconds_of(&[1; 8000]), 2.0);
         assert_eq!(seconds_of(&[]), 0.0);

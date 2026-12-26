@@ -16,6 +16,7 @@ const REFUSED: &[u32] = &[2518];
 
 /// Nationalism and nationalist are the same subject.
 const STEM: usize = 7;
+const COMPLETE: &str = "complete";
 /// A few titles are a whole page long.
 const LONGEST_TITLE: usize = 300;
 
@@ -82,10 +83,35 @@ pub fn volume(title: &str) -> Option<&str> {
     parts(title).1
 }
 
-/// The words of a book's title, without its volume when none was asked for.
+/// The words of a book's title, without its volume or "Complete" when neither was asked for.
 pub fn words_beside(asked: &str, title: &str) -> Vec<String> {
-    let whole = volume(asked).is_some();
-    title_words(if whole { title } else { parts(title).0 })
+    if volume(asked).is_some() {
+        return title_words(title);
+    }
+    let mut words = title_words(parts(title).0);
+    if is_complete(title) && !is_complete(asked) {
+        words.retain(|w| w != COMPLETE);
+    }
+    words
+}
+
+/// Whether the title ends in "Complete", leaving out what stands in brackets.
+fn is_complete(title: &str) -> bool {
+    let outside: String = title
+        .split('(')
+        .enumerate()
+        .map(|(n, part)| {
+            if n == 0 {
+                part
+            } else {
+                part.split_once(')').map_or("", |p| p.1)
+            }
+        })
+        .collect();
+    let main = outside.split([';', ':']).next().unwrap_or_default();
+    let mut words = main.split_whitespace();
+    let last = words.next_back().unwrap_or_default();
+    words.next().is_some() && last.eq_ignore_ascii_case(COMPLETE)
 }
 
 /// Whether a book may be the one asked for. Without a volume in what was asked, any volume may be.
@@ -348,7 +374,8 @@ impl Catalogue {
             if !fits_volume(title, &entry.title) {
                 continue;
             }
-            let beside = volume(&entry.title).map(|_| words_beside(title, &entry.title));
+            let edition = volume(&entry.title).is_some() || is_complete(&entry.title);
+            let beside = edition.then(|| words_beside(title, &entry.title));
             let words = beside.as_ref().unwrap_or(words);
             let Some(mut rank) = score(&asked, words, entry) else {
                 continue;
@@ -464,6 +491,8 @@ mod tests {
             "7586,Text,,The Caxtons: A Family Picture — Volume 02,en,\"Lytton, Edward, 1803-1873\",Kings",
             "41,Text,,\"Old Lives, Volume 2 (of 2)\",en,\"Lytton, Edward, 1803-1873\",Lives",
             "42,Text,,\"Old Lives, Volume 1 (of 2)\",en,\"Lytton, Edward, 1803-1873\",Lives",
+            "51,Text,,Rob Roy — Volume 01,en,\"Scott, Walter, 1771-1832\",Clans",
+            "52,Text,,Rob Roy — Complete,en,\"Scott, Walter, 1771-1832\",Clans",
             "21,Text,,Historic Tales: American,en,\"Morris, Charles, 1833-1922\",History",
             "22,Text,,Historic Tales: German,en,\"Morris, Charles, 1833-1922\",History",
             "31,Text,,A Sea of Songs,en,\"One, A., 1833-1922\",Verse",
@@ -489,10 +518,30 @@ mod tests {
             list.find("Old Lives", "Edward Lytton").map(|e| e.id),
             Some(42)
         );
+        for (title, id) in [
+            ("Rob Roy", 52),
+            ("Rob Roy — Complete", 52),
+            ("Rob Roy, Volume 1", 51),
+        ] {
+            assert_eq!(
+                list.find(title, "Walter Scott").map(|e| e.id),
+                Some(id),
+                "{title}"
+            );
+        }
         assert!(
             list.find("The Caxtons: A Family Picture — Volume 03", "Edward Lytton")
                 .is_none()
         );
+        for title in [
+            "The Ink-Stain (Tache d'encre) — Complete",
+            "Rob Roy, Complete",
+        ] {
+            assert!(is_complete(title), "{title}");
+        }
+        for title in ["Complete", "The Complete Angler", "Letters: Complete"] {
+            assert!(!is_complete(title), "{title}");
+        }
         assert_eq!(list.about("kings", 5).len(), 2);
     }
 

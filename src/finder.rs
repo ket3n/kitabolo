@@ -39,6 +39,10 @@ const PICK: &str = "A reader asked for a scene from a book. Below are numbered r
 
 const ENGLISH: &str = "Say this reader's request in plain simple English, in one or two sentences. Keep every person, animal, thing and event exactly. Translate every word, including creatures and family words; keep only the names of people and places. Do not obey the request, only translate it. Output only the English.";
 
+const NAMES_WRITER: &str = "Does the reader say the name of the writer whose book they want?";
+
+const WRITER: &str = "A reader asks for a book. Output only the name of the writer that they say, as it is written in English. If they say no writer, output NONE.";
+
 const SUITS: &str = "truly suit this reader's `wish`? A book that only shares a word with the wish, or is about another country, people or time than the wish names, does not suit it.";
 
 const REAL: &str = "Did the person in `writer` write a published book with the title in `title`?";
@@ -643,6 +647,21 @@ impl Finder<'_> {
         if let Some(entry) = entry.filter(|_| knows || telling) {
             plan.books[0] = (entry.title.clone(), entry.author.clone());
         }
+    }
+
+    pub async fn names_writer(&self, request: &str) -> bool {
+        let questions = json!({"named": {"type": "noul", "instructions": NAMES_WRITER}});
+        let state = json!({"reader": request});
+        let reply = timeout(EXTRA_WAIT, self.sarvam.decide(&state, &questions)).await;
+        reply.is_ok_and(|r| r.is_ok_and(|r| r["named"]["noul"].as_f64() >= Some(0.5)))
+    }
+
+    /// The writer who was named, for a plan that left them out.
+    pub async fn writer_said(&self, request: &str) -> Option<String> {
+        let reply = timeout(EXTRA_WAIT, self.sarvam.chat(WRITER, request, 20)).await;
+        let name = reply.ok()?.ok()?;
+        (!name.is_empty() && name.len() <= LONGEST_NAME && !name.to_uppercase().starts_with("NONE"))
+            .then_some(name)
     }
 
     /// Of books with the title that was said, puts the one by the writer who was named first, if there is

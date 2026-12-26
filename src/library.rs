@@ -210,14 +210,36 @@ const CHAPTERS: [&str; 15] = [
     "ਅਧਿਆਇ",
 ];
 const LONGEST_HEADING: usize = 80;
+const LONGEST_NAMED: usize = 10;
 
-/// Whether an Indian language names a chapter here, as in "अध्याय 3" and "तीसरा अध्याय".
+/// Whether an Indian language names a chapter here, as in "अध्याय 3" and "तीसरा अध्याय", and does not
+/// only speak of one in a sentence.
 fn names_chapter(line: &str) -> bool {
-    let words = line.split([' ', '.', ':', '-', '–', '—']);
-    let mut first = words.filter(|w| !w.is_empty()).take(2);
+    let line = line.trim();
+    let words = line.split_whitespace().count();
     let ends = line.ends_with(['।', '.', '?', '!', ',']);
-    let named = |word: Option<&str>| word.is_some_and(|w| CHAPTERS.contains(&w));
-    named(first.next()) || !ends && line.split(' ').count() <= 8 && named(first.next())
+    CHAPTERS.iter().any(|name| {
+        let Some((before, after)) = line.split_once(name) else {
+            return false;
+        };
+        let whole = |c: Option<char>| c.is_none_or(|c| !c.is_alphabetic() && !is_sign(c));
+        if !whole(before.chars().next_back()) || !whole(after.chars().next()) {
+            return false;
+        }
+        let rest = after.trim_start();
+        let closes =
+            rest.is_empty() || rest.starts_with(|c: char| c.is_numeric() || ".:-–—".contains(c));
+        match before.split_whitespace().count() {
+            0 => closes || words <= 6 && !ends,
+            1 => closes && words <= LONGEST_NAMED,
+            _ => false,
+        }
+    })
+}
+
+/// Vowel signs and the like, which belong to the letter before them.
+fn is_sign(c: char) -> bool {
+    matches!(c as u32, 0x900..=0xD7F) && !c.is_alphanumeric() && !matches!(c, '।' | '॥')
 }
 
 pub fn is_heading(line: &str) -> bool {
@@ -469,6 +491,9 @@ mod tests {
             "ಅಧ್ಯಾಯ 7",
             "પ્રકરણ ૩",
             "ਅਧਿਆਇ 1",
+            "अध्याय३",
+            "अध्याय\u{a0}४",
+            "प्रकरण\tपाच",
         ] {
             assert!(is_heading(line), "{line}");
         }
@@ -479,6 +504,8 @@ mod tests {
             "",
             "The chapter ended",
             "यह अध्याय बहुत लंबा था।",
+            "उस प्रकरण के बाद वह चुप रहा",
+            "இந்த அத்தியாயம் மிகவும் நீளமானது",
             "इस अध्याय में राजा अपने पुराने मित्र से मिलने के लिए निकल पड़ता है",
         ] {
             assert!(!is_heading(line), "{line}");

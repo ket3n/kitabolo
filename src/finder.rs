@@ -10,6 +10,7 @@ use anyhow::Result;
 use futures::future::join_all;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::HashSet;
 
 const NATIVE: &str = "A reader wants to find a scene inside a book written in {language}. Output 15 single {language} words, in its own script, likely printed on that page: names, objects and actions, with common synonyms. Output only the words, separated by spaces.";
 
@@ -55,6 +56,13 @@ pub struct Answer {
     pub picks: Vec<Pick>,
     pub missing: Option<Value>,
     pub exact: bool,
+}
+
+struct Likely {
+    ids: Vec<u32>,
+    near: Vec<Near>,
+    named: Option<Found>,
+    books: Vec<Found>,
 }
 
 /// A request as numbers that stand for its meaning. Empty when they could not be had.
@@ -443,7 +451,8 @@ impl Finder<'_> {
         })
     }
 
-    pub async fn scene(&self, request: &str, plan: &Plan, sense: &Sense) -> Result<Answer> {
+    /// The pages that may show a scene, best guesses first.
+    fn likely(&self, plan: &Plan, sense: &Sense, seen: &[u32]) -> Likely {
         let own = self.shelf.own_books(self.reader);
         let query = format!("{} {}", plan.words, plan.scene);
         let mut ids: Vec<u32> = own
@@ -477,10 +486,56 @@ impl Finder<'_> {
             self.shelf
                 .search(&query, 8, self.shelf.library.everywhere()),
         );
-        let mut seen = std::collections::HashSet::new();
-        ids.retain(|id| seen.insert(*id) && self.unless_front(id));
+        let mut known = HashSet::new();
+        ids.retain(|id| known.insert(*id) && !seen.contains(id) && self.unless_front(id));
         ids.truncate(32);
+        Likely {
+            ids,
+            near,
+            named,
+            books,
+        }
+    }
 
+    /// More pages for a scene, without those the reader has seen.
+    pub async fn further(
+        &self,
+        request: &str,
+        plan: &Plan,
+        sense: &Sense,
+        seen: &[u32],
+    ) -> Result<Vec<Pick>> {
+        let Likely { ids, near, .. } = self.likely(plan, sense, seen);
+        self.choose(request, plan, &ids, &near, 480).await
+    }
+
+    /// More books for a wish, without those the reader has seen. Free ones can be brought in.
+    pub async fn others(&self, request: &str, seen: &[String]) -> Result<(Vec<Pick>, Vec<Value>)> {
+        let ask = format!(
+            "{request}\nThe reader has already seen these, so name others: {}",
+            seen.join("; ")
+        );
+        let plan = books_for(self.sarvam, &ask).await?;
+        let (mut here, mut away) = (Vec::<Found>::new(), Vec::new());
+        for (title, author) in &plan.books {
+            let known = |t: &str| seen.iter().any(|s| s.eq_ignore_ascii_case(t));
+            match self.shelf.book(self.reader, title, author) {
+                Some(b) if known(&b.title) || here.iter().any(|h| h.range == b.range) => {}
+                Some(b) => here.push(b),
+                None => away.push(self.missing(title, author)),
+            }
+        }
+        away.retain(|m| !m["add"].is_null() && !seen.iter().any(|s| m["title"] == s.as_str()));
+        Ok((self.starts(request, &here).await?, away))
+    }
+
+    pub async fn scene(&self, request: &str, plan: &Plan, sense: &Sense) -> Result<Answer> {
+        let Likely {
+            ids,
+            near,
+            named,
+            books,
+        } = self.likely(plan, sense, &[]);
         let mut picks = self.choose(request, plan, &ids, &near, 480).await?;
         if picks.is_empty()
             && let Some(book) = &named

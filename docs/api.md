@@ -43,9 +43,9 @@ The body is a WAV or WebM clip of at most 30 seconds, with its type in `content-
 {
   "text": "two pages on and bigger letters", "language": "hi-IN", "voice": true, "chat": [], "agreed": null,
   "screen": {
-    "open": "Dracula, page 27 of 316", "cards": [], "past": ["Emma: a clever matchmaker"], "aloud": true,
-    "confirming": null, "last": null, "talk": null, "recent": ["Reader: go to page 27. Steps: page =27."],
-    "now": {"title": "Dracula", "page": 27, "of": 316, "language": "hi-IN", "speed": 1, "volume": 100, "letters": 0, "lights": true, "night": false}
+    "open": "Dracula, page 27 of 316", "cards": [], "past": ["Emma: Jane Austen"], "aloud": true,
+    "confirming": null, "last": null, "talk": null, "recent": ["Reader: go to page 27. Steps: page =27."], "back": "Results",
+    "now": {"title": "Dracula", "page": 27, "of": 316, "language": "hi-IN", "speed": 1, "volume": 100, "letters": 0, "lights": true, "night": false, "held": false}
   }
 }
 ```
@@ -59,10 +59,12 @@ Only `text` and `language` are required, but the more of `screen` is filled in, 
 | `agreed` | the kind of request the reader said yes to, or `"find"` to carry out a `find` step |
 | `open` | the title, page and page count of the open book, or null |
 | `cards` | the results on the screen, in order, so "the second one" works. At most 12. |
-| `past` | earlier books as `title: the words that found it`. At most 12. |
+| `past` | what is on the shelf, newest first, as `title: author`, with `, open now` after the one that is open. At most 12. |
 | `confirming` | the question on the screen that waits for yes or no |
 | `last` | what the app did last, if it can still be undone |
 | `talk` | the last thing the app said back and the words it answered, as `Reader: … Kitabolo: …`, for about 45 seconds, or null |
+| `back` | the name of the screen that going back leads to, or null |
+| `now.held` | true while the book is shown as pages to read by oneself |
 | `recent` | up to 6 lines, `Reader: words. Steps: wrote.`, using `wrote` from earlier replies |
 
 The reply always has `act` and `intent`:
@@ -77,7 +79,8 @@ The reply always has `act` and `intent`:
 - `steps`: carry these out in order.
 - `question` and `answers`: ask the reader this and offer the answers.
 - `cards`: pages of books. `scene` is the paragraph to open at, and `why` is a reason when there is one.
-- `pieces`: articles and links. One with a `site` opens with `/api/article`. Any other opens its `url` on its own website.
+- `pieces`: articles and links. One with a `site` opens with `/api/article`, and `minutes` is about how long it takes to read. Any other opens its `url` on its own website.
+- `read`: true when the reader also asked to hear what is found, such as "tell me the story in which…".
 - `silent`: true when the sites for articles did not answer, so an empty list does not mean that there is nothing.
 - `missing`: a book that is not here. If `add` is a number, `/api/bring` can fetch it.
 - `exact`: false when only the book was found, not the page.
@@ -85,7 +88,7 @@ The reply always has `act` and `intent`:
 
 #### Steps
 
-`page`, `chapter`, `speed`, `volume` and `letters` carry `to` or `by`. Speed is 0.7 to 1.3, volume 10 to 100 and letters -3 to 6, and the server keeps values inside that. `page` can also carry `part`, a percentage, or `last`, the pages before the last one. `language`, `lights`, `night` and `pick` carry `to`. `find`, `open` and `explain` carry `text`. The rest are plain: `read`, `again`, `stop`, `original`, `library`, `finished`, `home`, `help`, `close`, `done`, `sleep`, `mute`, `undo`.
+`page`, `chapter`, `speed`, `volume` and `letters` carry `to` or `by`. Speed is 0.7 to 1.3, volume 10 to 100 and letters -3 to 6, and the server keeps values inside that. `page` can also carry `part`, a percentage, or `last`, the pages before the last one. `language`, `lights`, `night` and `pick` carry `to`. `find`, `open` and `explain` carry `text`, and so does `remove`, where null means the open book. The rest are plain: `read`, `again`, `stop`, `myself` (pages to read by oneself), `bookmark`, `original`, `library`, `finished`, `home`, `goback` (the screen before), `more` (further results), `searches` (what was asked before), `add` (a book of their own), `help`, `close`, `done`, `sleep`, `mute`, `undo`.
 
 #### Feedback
 
@@ -109,10 +112,13 @@ Every reply with steps has `feedback`, so that the reader can see what was done:
 
 | Request | Reply |
 | --- | --- |
-| `GET /api/page/{id}` | `title`, `author`, `number`, `of`, `language`, `url` and `parts`, each a list of paragraphs. The next page is `id + 1`. `scan` is true for a page of a scanned PDF, and `state` says whether its words are here. See [Scanned books](#scanned-books). |
+| `GET /api/page/{id}` | `title`, `author`, `number`, `of`, `language`, `url`, `parts`, each a list of paragraphs, and `heads`, the numbers of the paragraphs that are headings, counted through all parts. The first page of an article also has `minutes` and `contents`, all its headings as `id`, `i` and `text`. The next page is `id + 1`. `scan` is true for a page of a scanned PDF, and `state` says whether its words are here. See [Scanned books](#scanned-books). |
 | `GET /api/page/{id}/translate?language=ta-IN` | one JSON line for each part as it is ready: `{"part": 0, "lines": ["…"]}`, or `error` and `code`. Parts can arrive in any order. |
 | `GET /api/page/{id}/part/{part}?language=ta-IN` | the lines of one part, to try again |
 | `GET /api/page/{id}/go/{to}` | `id` and `scene` of a chapter, where `to` is `start`, `next` or `back`, or null. Add `?scene=` with the paragraph the reader is at to find a chapter further down the same page. It is also null when a page on the way has not been read yet. |
+| `GET /api/page/{id}/contents?language=ta-IN` | the names of an article's parts in that language, in the order of `contents`. Ask with the first page. |
+| `GET /api/page/{id}/chapter?scene=4` | `title` of the chapter that paragraph is in, and `next`, the page where the next one starts. Either can be null. |
+| `POST /api/more` with `text`, `language`, `kind`, `plan`, `seen` | further `cards`, `pieces` and a list of `missing` books for an earlier search. `kind` is its `intent.kind`, `plan` comes from its reply, and `seen` has the `pages`, `titles` and `urls` already shown, at most 100 of each. All empty means that there is no more. |
 | `POST /api/article` with `site`, `language`, `title` from a piece | the first page of the article |
 | `POST /api/bring` with `id`, `text`, `language`, `plan`, `wanted` | fetches a missing book: `cards` and `exact`. `id` is `missing.add`, `plan` comes from the reply and `wanted` is its `intent.kind`. |
 | `POST /api/answer` with `page`, `text`, `language` | `text`, an answer from the page. Add `sentence` to get the meaning of a word in it. |

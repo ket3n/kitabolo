@@ -1,5 +1,6 @@
 use crate::{
     finder::{Finder, Pick},
+    library::{front_matter, is_heading, is_sign},
     limits::{Kind, Limits},
     meaning::Meaning,
     sarvam::Sarvam,
@@ -49,6 +50,8 @@ const EXAMPLES: &[(&str, u32, &str)] = &[
 ];
 
 const MOST_REPLIES: usize = 2000;
+const LONGEST_TITLE: usize = 80;
+const WORDS_A_MINUTE: u64 = 200;
 
 /// A page of a scan without words, and its state.
 #[derive(Debug)]
@@ -426,6 +429,45 @@ impl Desk {
             .collect()
     }
 
+    /// A page, and with the first page of an article also its length and its headings.
+    pub fn opened(&self, page: &Page) -> Value {
+        let mut told = page_json(page);
+        if page.url.is_none() || page.id != page.first {
+            return told;
+        }
+        let pages = (page.first..page.first + page.of).filter_map(|id| self.app.shelf.page(id));
+        let (mut words, mut all) = (0, Vec::new());
+        for page in pages {
+            words += page.text.split_whitespace().count() as u64;
+            let lines: Vec<&str> = page.text.lines().collect();
+            all.extend(
+                heads(&page)
+                    .into_iter()
+                    .map(|i| json!({"id": page.id, "i": i, "text": lines[i]})),
+            );
+        }
+        told["minutes"] = minutes(words).into();
+        told["contents"] = all.into();
+        told
+    }
+
+    /// The names of an article's parts, in the order of `contents`.
+    pub async fn parts_named(&self, page: &Page, code: &str) -> Result<Vec<String>> {
+        let told = self.opened(page);
+        let names: Vec<&str> = told["contents"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|part| part["text"].as_str())
+            .collect();
+        if names.is_empty() {
+            return Ok(Vec::new());
+        }
+        let own_book = Shelf::own_book(page.id);
+        self.in_language(own_book, &names, &page.title, &page.language, code)
+            .await
+    }
+
     pub fn card(&self, pick: &Pick) -> Option<Value> {
         let page = self.page(pick.id).ok()?;
         let mut card = page_json(&page);
@@ -565,8 +607,28 @@ pub fn word_times(text: &str, sound: &Sound) -> Vec<f32> {
         .collect()
 }
 
+/// Which paragraphs are headings. In an article that is any short line that does not end like a sentence.
+fn heads(page: &Page) -> Vec<usize> {
+    let article = |line: &str| {
+        line.chars().count() < LONGEST_TITLE
+            && line.ends_with(|c: char| c.is_alphanumeric() || ")”’'\"".contains(c) || is_sign(c))
+    };
+    let lines: Vec<&str> = page.text.lines().collect();
+    (0..lines.len())
+        .filter(|&n| match page.url {
+            Some(_) => n + 1 < lines.len() && article(lines[n]),
+            None => is_heading(lines[n]) && !front_matter(&page.text),
+        })
+        .collect()
+}
+
+pub fn minutes(words: u64) -> u64 {
+    words.div_ceil(WORDS_A_MINUTE).max(1)
+}
+
 pub fn page_json(page: &Page) -> Value {
     json!({
+        "heads": heads(page),
         "id": page.id, "title": page.title, "author": page.author,
         "number": page.id - page.first + 1, "of": page.of, "parts": groups(&page.text), "language": page.language, "url": page.url, "state": page.state, "scan": page.scan,
     })
@@ -597,6 +659,26 @@ mod tests {
                 "{code}"
             );
         }
+    }
+
+    #[test]
+    fn finds_headings_in_articles_and_books() {
+        let page = |text: &str, url: Option<&str>| Page {
+            id: 1,
+            text: text.into(),
+            title: "Dream".into(),
+            author: "Wikipedia".into(),
+            first: 1,
+            of: 1,
+            language: "en-IN".into(),
+            url: url.map(str::to_owned),
+            state: "ready",
+            scan: false,
+        };
+        let article = "A dream is a story of the night.\nWhy we dream\nNobody knows.\nसपनों का अर्थ\nलोग सोचते हैं।\nSee also";
+        assert_eq!(heads(&page(article, Some("https://x"))), [1, 3]);
+        assert_eq!(heads(&page("CHAPTER I\nShe ran\nAnd ran.", None)), [0]);
+        assert_eq!((minutes(1), minutes(401)), (1, 3));
     }
 
     #[test]

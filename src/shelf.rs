@@ -42,7 +42,7 @@ pub enum No {
 impl std::fmt::Display for No {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         f.write_str(match self {
-            No::Full => "Your library is full. Remove a book first.",
+            No::Full => "Your shelf is full. Remove a book first.",
             No::Long => "This book is too long",
             No::Room => "Kitabolo has no room for more books right now.",
             No::Missing => "There is no such page or book here",
@@ -759,6 +759,23 @@ impl Shelf {
         }
     }
 
+    /// The heading a place stands under, and the page where the next chapter begins.
+    pub fn chapter(&self, page: &Page, at: usize) -> (Option<String>, Option<u32>) {
+        let last = |text: &str, most: usize| {
+            let lines = text.lines().take(most).filter(|l| is_heading(l));
+            lines
+                .last()
+                .filter(|_| !front_matter(text))
+                .map(str::to_owned)
+        };
+        let before = || {
+            let mut pages = (page.first..page.id).rev();
+            pages.find_map(|id| last(&self.page(id)?.text, usize::MAX))
+        };
+        let title = last(&page.text, at + 1).or_else(before);
+        (title, self.go(page, "next", Some(at)).map(|next| next.0))
+    }
+
     pub fn start(&self, book: &Found) -> (u32, usize) {
         let own = Self::own_book(book.range.start).and_then(|id| self.own(id));
         if let Some(scan) = own.filter(|m| m.is_scan()) {
@@ -787,6 +804,24 @@ mod tests {
         std::fs::write(dir.join("books.jsonl"), book.to_string()).unwrap();
         crate::library::build(&[&dir.join("books.jsonl")], dir).unwrap();
         Shelf::open(dir).unwrap()
+    }
+
+    #[test]
+    fn knows_the_chapter_of_a_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let shelf = empty_shelf(dir.path());
+        let book = Imported {
+            title: "River".into(),
+            author: "Me".into(),
+            language: "en-IN".into(),
+            pages: vec!["CHAPTER I\nIt was calm.\nCHAPTER II\nIt rose.\nIt fell.".into()],
+        };
+        let id = shelf.keep("reader", "file", book).unwrap();
+        let page = shelf.page(Shelf::first_of_own(id)).unwrap();
+        let (title, next) = shelf.chapter(&page, 1);
+        assert_eq!((title.as_deref(), next), (Some("CHAPTER I"), Some(page.id)));
+        let (title, next) = shelf.chapter(&page, 3);
+        assert_eq!((title.as_deref(), next), (Some("CHAPTER II"), None));
     }
 
     #[test]

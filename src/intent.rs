@@ -17,7 +17,7 @@ const ALWAYS: &[(&str, &str)] = &[
     ),
     (
         "material",
-        "names something to read about: a topic, a person, a place, news, or how something works or is done, or asks for an article, an essay, a poem, facts or information, not one scene of a story",
+        "names something to read about: a topic, a person, a place, news, or how something works or is done, asks any question about the world, such as why or when something happens, or asks for an article, an essay, a poem, facts or information, not one scene of a story",
     ),
     (
         "mood",
@@ -30,9 +30,18 @@ const ALWAYS: &[(&str, &str)] = &[
     ("home", "go to the first screen"),
     (
         "library",
-        "open the library, the shelf of the reader's books",
+        "open the shelf of the reader's books, also called the library",
     ),
     ("finished", "see the list of scenes the reader has finished"),
+    (
+        "searches",
+        "see the list of everything they searched or asked for before",
+    ),
+    ("add", "add a book or a file of their own to the app"),
+    (
+        "remove",
+        "take a book off their shelf, or delete it from the app",
+    ),
     (
         "language",
         "change the language the app and the book are shown or read in",
@@ -88,6 +97,14 @@ const READING: &[(&str, &str)] = &[
     ("goto_chapter", "go to one exact chapter by its number"),
     ("start", "go to the beginning of this book"),
     ("read", "start reading aloud, or keep on reading"),
+    (
+        "myself",
+        "wants to read the book by themselves, as pages, instead of listening",
+    ),
+    (
+        "bookmark",
+        "put a bookmark here, remember this place, or take the bookmark off",
+    ),
     ("close", "close the open book or tab"),
     ("done", "says they have finished reading this page or scene"),
     (
@@ -119,6 +136,14 @@ const FOUND: &[(&str, &str)] = &[
         "refuses all the found pages on the screen and says nothing about what they want instead",
     ),
 ];
+const FURTHER: (&str, &str) = (
+    "more",
+    "asks to see more results, or others like the found pages",
+);
+const BEHIND: (&str, &str) = (
+    "goback",
+    "return to the screen before this one, such as the results, the shelf or the last screen, never a page of the book",
+);
 const BEFORE: (&str, &str) = (
     "past",
     "go back to a book that is already open or was read before, such as the last book, yesterday's book, or one of the listed books",
@@ -147,7 +172,7 @@ const COUNTS: [u32; 17] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 30, 50
 const FAINTLY_MEANT: f32 = 0.15;
 const SURELY_ONE: f32 = 0.9;
 const UNKNOWN: f64 = 0.5;
-const MEANT: &str = "Could these words be meant for the reading app? Answer no when they are said to a person in the room, such as a child or a family member, or are about the home, food, sleep, a television, a fan, a light, a door or a phone. Answer yes for a command about the book, the page, the reading voice or the app, even a very short one, for a question about the story, when they ask for a story, a scene or a book to be found, opened or shown, and when they name the app's own side lights, its microphone or its first screen.";
+const MEANT: &str = "Could these words be meant for the reading app? Answer no when they are said to a person in the room, such as a child or a family member, or are about the home, food, sleep, a television, a fan, a light, a door or a phone. Answer yes for a command about the book, the page, the reading voice or the app, even a very short one, for a question about the story, for a question about nature, science, history or the world that an article answers, when they ask for a story, a scene or a book to be found, opened or shown, and when they name the app's own side lights, its microphone or its first screen.";
 const STORY: &str = "Do the words describe an event, a character or an image from a story, a fable, a novel or a poem that the reader half remembers? Answer yes when a person, an animal or a thing does something or something happens to them, even in a few words. Answer no when they name a topic, a real person or a place to learn about, ask for facts, advice or news, or only give a title, a writer or a type of book.";
 const MISTAKE: &str = "Does the reader say that the app did the wrong thing, or ask to undo or take back what it just did?";
 
@@ -164,6 +189,8 @@ pub struct Screen {
     pub last: Option<String>,
     pub talk: Option<String>,
     pub recent: Vec<String>,
+    /// The screen that going back leads to.
+    pub back: Option<String>,
     pub now: Now,
 }
 
@@ -179,6 +206,8 @@ pub struct Now {
     pub letters: f64,
     pub lights: bool,
     pub night: bool,
+    /// Whether the book is shown as pages to read by oneself.
+    pub held: bool,
 }
 
 impl Default for Now {
@@ -193,6 +222,7 @@ impl Default for Now {
             letters: 0.0,
             lights: true,
             night: false,
+            held: false,
         }
     }
 }
@@ -244,11 +274,11 @@ impl Intent {
             "none" | "chat" => return self.unclear(aloud),
             _ if self.searches() && reading => (0.75, 0.4),
             _ if self.searches() => (0.35, 0.0),
-            "close" | "mute" | "sleep" | "home" | "language" | "done" => (0.65, 0.4),
+            "close" | "mute" | "sleep" | "home" | "language" | "done" | "remove" => (0.65, 0.4),
             _ => (0.4, 0.4),
         };
         let about_the_room = match self.kind.as_str() {
-            "question" | "mute" => false,
+            "question" | "mute" | "searches" | "add" => false,
             "yes" | "no" => self.meant < 0.5,
             "undo" => self.meant < 0.3,
             "bigger" | "smaller" | "original" | "goto" | "goto_chapter" | "end" => false,
@@ -290,6 +320,10 @@ fn kinds(screen: &Screen) -> Map<String, Value> {
     }
     if !screen.cards.is_empty() {
         list.extend(FOUND);
+        list.push(FURTHER);
+    }
+    if screen.back.is_some() {
+        list.push(BEHIND);
     }
     if screen.last.is_some() {
         list.push(UNDO);

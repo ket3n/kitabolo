@@ -69,6 +69,71 @@
     "lights": true,
     "night": false
    }
+  },
+  "held": {
+   "open": "Alice's Adventures in Wonderland, page 26 of 55",
+   "past": [
+    "Alice's Adventures in Wonderland: एक बिल्ली, open now",
+    "Dracula: छिपकली की तरह उतरता काउंट",
+    "Treasure Island: सेब का पीपा"
+   ],
+   "now": {
+    "title": "Alice's Adventures in Wonderland",
+    "page": 26,
+    "of": 55,
+    "language": "hi-IN",
+    "speed": 1,
+    "volume": 75,
+    "letters": 0,
+    "lights": true,
+    "night": false,
+    "held": true
+   },
+   "back": "Results"
+  },
+  "listening": {
+   "open": "Alice's Adventures in Wonderland, page 26 of 55",
+   "past": [
+    "Alice's Adventures in Wonderland: एक बिल्ली, open now",
+    "Dracula: छिपकली की तरह उतरता काउंट",
+    "Treasure Island: सेब का पीपा"
+   ],
+   "aloud": true,
+   "now": {
+    "title": "Alice's Adventures in Wonderland",
+    "page": 26,
+    "of": 55,
+    "language": "hi-IN",
+    "speed": 1,
+    "volume": 75,
+    "letters": 0,
+    "lights": true,
+    "night": false
+   },
+   "back": "My shelf"
+  },
+  "results": {
+   "cards": [
+    "Dracula, page 46",
+    "The Turn of the Screw, page 38",
+    "Dream, from Wikipedia"
+   ],
+   "back": "Home",
+   "past": [
+    "Kim: Rudyard Kipling",
+    "Emma: Jane Austen"
+   ],
+   "now": {
+    "title": "",
+    "page": 0,
+    "of": 0,
+    "language": "hi-IN",
+    "speed": 1,
+    "volume": 75,
+    "letters": 0,
+    "lights": true,
+    "night": false
+   }
   }
  },
  "phrases": [
@@ -1079,6 +1144,253 @@
    "want": [
     "open Treasure Island; chapter =2",
     "open Treasure Island; chapter =2; read"
+   ]
+  },
+  {
+   "set": "shelf",
+   "screen": "held",
+   "say": "results pe wapas chalo",
+   "want": [
+    "goback"
+   ]
+  },
+  {
+   "set": "shelf",
+   "screen": "held",
+   "say": "वापस नतीजों पर चलो",
+   "want": [
+    "goback"
+   ]
+  },
+  {
+   "set": "shelf",
+   "screen": "held",
+   "say": "go back to the results",
+   "want": [
+    "goback"
+   ]
+  },
+  {
+   "set": "shelf",
+   "screen": "listening",
+   "say": "मागे शेल्फवर जाऊया",
+   "want": [
+    "goback",
+    "library"
+   ]
+  },
+  {
+   "set": "shelf",
+   "screen": "listening",
+   "say": "मैं खुद पढ़ूँगा अब",
+   "want": [
+    "myself"
+   ]
+  },
+  {
+   "set": "shelf",
+   "screen": "listening",
+   "say": "I want to read it on my own now",
+   "want": [
+    "myself"
+   ]
+  },
+  {
+   "set": "shelf",
+   "screen": "listening",
+   "say": "நானே படிக்கிறேன், நீ நிறுத்து",
+   "want": [
+    "myself",
+    "stop; myself",
+    "myself; stop"
+   ]
+  },
+  {
+   "set": "shelf",
+   "screen": "held",
+   "say": "read it out to me",
+   "want": [
+    "read"
+   ]
+  },
+  {
+   "set": "shelf",
+   "screen": "held",
+   "say": "यहाँ बुकमार्क लगा दो",
+   "want": [
+    "bookmark"
+   ]
+  },
+  {
+   "set": "shelf",
+   "screen": "held",
+   "say": "ei jaygata mone rekho",
+   "want": [
+    "bookmark"
+   ]
+  },
+  {
+   "set": "shelf",
+   "screen": "listening",
+   "say": "keep my place here",
+   "want": [
+    "bookmark"
+   ]
+  },
+  {
+   "set": "shelf",
+   "screen": "results",
+   "say": "और दिखाओ",
+   "want": [
+    "more"
+   ]
+  },
+  {
+   "set": "shelf",
+   "screen": "results",
+   "say": "show me some others like these",
+   "want": [
+    "more"
+   ]
+  },
+  {
+   "set": "shelf",
+   "screen": "results",
+   "say": "ఇంకా చూపించు",
+   "want": [
+    "more"
+   ]
+  },
+  {
+   "set": "shelf",
+   "screen": "results",
+   "say": "இன்னும் வேறு இருக்கா",
+   "want": [
+    "more"
+   ]
+  },
+  {
+   "set": "shelf",
+   "screen": "results",
+   "say": "दूसरी वाली खोलो",
+   "want": [
+    "pick 2",
+    "Do pick"
+   ]
+  },
+  {
+   "set": "shelf",
+   "screen": "results",
+   "say": "मैंने पहले क्या क्या खोजा था",
+   "want": [
+    "searches"
+   ]
+  },
+  {
+   "set": "shelf",
+   "screen": "held",
+   "say": "what did I search for before",
+   "want": [
+    "searches"
+   ]
+  },
+  {
+   "set": "shelf",
+   "screen": "first",
+   "say": "show my old searches",
+   "want": [
+    "searches"
+   ]
+  },
+  {
+   "set": "shelf",
+   "screen": "first",
+   "say": "मुझे अपनी एक किताब डालनी है",
+   "want": [
+    "add"
+   ]
+  },
+  {
+   "set": "shelf",
+   "screen": "first",
+   "say": "I have a PDF I want to add",
+   "want": [
+    "add"
+   ]
+  },
+  {
+   "set": "shelf",
+   "screen": "results",
+   "say": "મારે મારી પોતાની ચોપડી ઉમેરવી છે",
+   "want": [
+    "add"
+   ]
+  },
+  {
+   "set": "shelf",
+   "screen": "results",
+   "say": "take Kim off my shelf",
+   "want": [
+    "remove Kim"
+   ]
+  },
+  {
+   "set": "shelf",
+   "screen": "results",
+   "say": "Emma को मेरी शेल्फ़ से हटा दो",
+   "want": [
+    "remove Emma"
+   ]
+  },
+  {
+   "set": "shelf",
+   "screen": "held",
+   "say": "delete this book from my shelf",
+   "want": [
+    "remove",
+    "remove Alice's Adventures in Wonderland"
+   ]
+  },
+  {
+   "set": "shelf",
+   "screen": "held",
+   "say": "दो पन्ने पीछे",
+   "want": [
+    "page -2"
+   ]
+  },
+  {
+   "set": "shelf",
+   "screen": "held",
+   "say": "पीछे जाओ",
+   "want": [
+    "page -1"
+   ]
+  },
+  {
+   "set": "shelf",
+   "screen": "results",
+   "say": "why is the sky blue",
+   "want": [
+    "Do material",
+    "find *"
+   ]
+  },
+  {
+   "set": "shelf",
+   "screen": "first",
+   "say": "मेंढक टर्र टर्र क्यों करते हैं",
+   "want": [
+    "Do material",
+    "find *"
+   ]
+  },
+  {
+   "set": "shelf",
+   "screen": "first",
+   "say": "meri shelf dikhao",
+   "want": [
+    "library"
    ]
   }
  ]

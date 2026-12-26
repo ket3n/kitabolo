@@ -238,7 +238,7 @@ fn names_chapter(line: &str) -> bool {
 }
 
 /// Vowel signs and the like, which belong to the letter before them.
-fn is_sign(c: char) -> bool {
+pub fn is_sign(c: char) -> bool {
     matches!(c as u32, 0x900..=0xD7F) && !c.is_alphanumeric() && !matches!(c, '।' | '॥')
 }
 

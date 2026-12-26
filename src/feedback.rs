@@ -2,7 +2,9 @@ use crate::intent::Screen;
 use serde_json::{Value, json};
 
 /// Steps that open something else, after which the old page and title mean nothing.
-const MOVING: [&str; 7] = ["open", "pick", "find", "home", "library", "close", "done"];
+const MOVING: [&str; 10] = [
+    "open", "pick", "find", "home", "library", "close", "done", "goback", "searches", "add",
+];
 
 pub fn moves(step: &Value) -> bool {
     step["do"].as_str().is_some_and(|s| MOVING.contains(&s))

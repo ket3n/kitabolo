@@ -14,13 +14,14 @@ const SURE_MEANT: f32 = 0.8;
 /// Wishes that need no plan, so they are carried out at once and also when no plan could be made.
 const INSTANT: [&str; 6] = ["stop", "sleep", "undo", "help", "next", "back"];
 const LEAVING: [&str; 3] = ["close", "home", "done"];
+const SCREENS: [&str; 6] = ["library", "home", "searches", "add", "help", "goback"];
 const VAGUE_WORDS: usize = 5;
-const PLAIN: [&str; 13] = [
-    "original", "read", "again", "stop", "library", "finished", "home", "help", "close", "done",
-    "mute", "sleep", "undo",
+const PLAIN: [&str; 19] = [
+    "myself", "bookmark", "goback", "more", "searches", "add", "original", "read", "again", "stop",
+    "library", "finished", "home", "help", "close", "done", "mute", "sleep", "undo",
 ];
 const PLACEHOLDERS: [&str; 3] = ["TITLE", "WORDS", "QUESTION"];
-const SHOTS: [(&str, &str); 9] = [
+const SHOTS: [(&str, &str); 10] = [
     (
         "The book \"Emma\" is being read aloud, at page 30 of 120, shown in Hindi. Its pace is 1.1, loudness 50, letter size 1, side lights lit, day colours. Earlier books: none.\nAlready done: Reader: अक्षर बड़े करो. Steps: letters +1. Reader: तेज़ पढ़ो. Steps: speed +0.1. Reader: यह कौन है. Steps: explain यह कौन है.\nReader: दो पन्ने आगे",
         "page +2",
@@ -34,6 +35,10 @@ const SHOTS: [(&str, &str); 9] = [
         "chapter =4",
     ),
     (
+        "The book \"Kim\" is open, silent, at page 9 of 84, shown in Hindi. Its pace is 1, loudness 75, letter size 0, side lights lit, day colours. Earlier books: none.\nAlready done: nothing\nReader: आधी किताब तक पहुँचा दो",
+        "page =50%",
+    ),
+    (
         "The book \"Emma\" is being read aloud, at page 8 of 120, shown in Marathi. Its pace is 1, loudness 50, letter size 1, side lights lit, day colours. Earlier books: none.\nAlready done: nothing\nReader: पुढच्या चार पानांनंतर जा आणि अक्षरं लहान कर",
         "page +4\nletters -1",
     ),
@@ -43,7 +48,7 @@ const SHOTS: [(&str, &str); 9] = [
     ),
     (
         "The book \"Kim\" is being read aloud, at page 40 of 200, shown in Hindi. Its pace is 1, loudness 75, letter size 0, side lights lit, day colours. Earlier books: none.\nAlready done: Reader: अगला पन्ना. Steps: page +1\nReader: इसे मेरे दोस्त को भेज दो",
-        "say मैं किताब भेज नहीं सकता। क्या मैं यह पन्ना ज़ोर से पढ़ूँ?",
+        "say मैं किताब भेज नहीं सकती। क्या मैं यह पन्ना ज़ोर से पढ़ूँ?",
     ),
     (
         "The book \"Kim\" is open, silent, at page 40 of 200, shown in Hindi. Its pace is 1, loudness 75, letter size 0, side lights lit, day colours. Earlier books: none.\nAlready done: nothing\nReader: ज़रा आगे ले चलो ना",
@@ -76,6 +81,10 @@ impl Plan {
 
     /// Opens the earlier book that was meant, because the model may name one from its examples.
     pub fn open_instead(&mut self, title: &str) {
+        if self.steps.is_empty() && self.say.is_none() {
+            self.steps.push(json!({"do": "open", "text": ""}));
+            self.wrote = format!("open {title}");
+        }
         for step in &mut self.steps {
             if step["do"] == "open" {
                 step["text"] = title.into();
@@ -90,7 +99,7 @@ impl Plan {
             .iter()
             .filter_map(|s| s["do"].as_str())
             .find(|&step| match step {
-                "mute" => heard != "mute",
+                "mute" | "remove" => heard != step,
                 "sleep" => !["sleep", "stop", "mute"].contains(&heard),
                 "language" => {
                     let command = !["none", "chat", "no"].contains(&heard);
@@ -100,11 +109,16 @@ impl Plan {
             })
     }
 
-    /// Whether this is only a search, which the finder does best from the reader's own words.
+    /// Whether this is only a search, which the finder does best from the reader's own words. Reading
+    /// what was found aloud is left to the page.
     pub fn only_searches(&self) -> bool {
-        self.steps
-            .iter()
-            .all(|s| s["do"] == "find" || s["do"] == "open")
+        let searches = |s: &Value| s["do"] == "find" || s["do"] == "open";
+        self.steps.iter().any(searches)
+            && self.steps.iter().all(|s| searches(s) || s["do"] == "read")
+    }
+
+    pub fn has(&self, name: &str) -> bool {
+        self.steps.iter().any(|s| s["do"] == name)
     }
 }
 
@@ -152,6 +166,10 @@ fn step(line: &str) -> Option<Value> {
             (!text.is_empty() && !PLACEHOLDERS.contains(&text))
                 .then(|| json!({"do": name, "text": text}))
         }
+        "remove" => {
+            let text = Some(rest.trim_matches(['"', '“', '”']));
+            Some(json!({"do": name, "text": text.filter(|t| !t.is_empty() && *t != "TITLE")}))
+        }
         plain => PLAIN.contains(&plain).then(|| json!({"do": name})),
     }
 }
@@ -168,6 +186,7 @@ fn changes(step: &Value, now: &Now) -> bool {
         "night" => step["to"] != now.night,
         "language" => step["to"] != now.language.as_str(),
         "open" => step["text"] != now.title.as_str(),
+        "myself" => !now.held,
         _ => true,
     }
 }
@@ -327,6 +346,9 @@ fn describe(screen: &Screen) -> String {
     } else {
         format!(" Found pages to pick from:{found}")
     };
+    let behind = screen.back.as_ref().map_or(String::new(), |b| {
+        format!(" The screen before this one: {b}.")
+    });
     let asked = screen.confirming.as_ref().map_or(String::new(), |q| {
         format!(" Kitabolo is waiting for an answer to: {q}")
     });
@@ -338,7 +360,7 @@ fn describe(screen: &Screen) -> String {
         .filter(|b| *b != now.title)
         .collect();
     format!(
-        "{place} Its pace is {}, loudness {}, letter size {}, side lights {}, {} colours. Earlier books: {}.{found}{asked}",
+        "{place} Its pace is {}, loudness {}, letter size {}, side lights {}, {} colours. Earlier books: {}.{behind}{found}{asked}",
         now.speed,
         now.volume,
         now.letters,
@@ -371,7 +393,33 @@ pub async fn respond(
     // A wish without a value can be carried out as it is, and any other only if no number was heard.
     let whole = intent.single || PLAIN.contains(&intent.kind.as_str());
     let known = || simple(&intent.kind, screen).filter(|_| whole);
-    match planned.await {
+    let planned = planned.await.map(|plan| {
+        if agreed {
+            return plan;
+        }
+        // One screen is easily planned instead of another, so a screen that was clearly heard wins.
+        let elsewhere = plan.steps.len() == 1
+            && !plan.only(&intent.kind)
+            && SCREENS.iter().any(|s| plan.only(s));
+        if elsewhere && intent.sure >= SURE_MEANT && SCREENS.contains(&intent.kind.as_str()) {
+            return simple(&intent.kind, screen).unwrap_or(plan);
+        }
+        if intent.kind == "goback" || !plan.has("goback") {
+            return plan;
+        }
+        // Leaving the screen is easily mistaken for other moves, so it is done only if it was heard.
+        let rest: Vec<&str> = plan.wrote.split("; ").filter(|s| *s != "goback").collect();
+        if rest.is_empty() {
+            let line = match intent.kind.as_str() {
+                "back" => format!("page -{}", intent.count.max(1)),
+                "next" => format!("page +{}", intent.count.max(1)),
+                kind => return simple(kind, screen).unwrap_or(read("", screen)),
+            };
+            return read(&line, screen);
+        }
+        read(&rest.join("\n"), screen)
+    });
+    match planned {
         // The reader has said yes to this, so it is done even if the words alone were not clear.
         Ok(plan) if agreed && plan.steps.is_empty() => Ok(known().unwrap_or(plan)),
         // Asking a silent book for another pace means it should start reading.
@@ -443,6 +491,19 @@ mod tests {
     }
 
     #[test]
+    fn opens_the_earlier_book_even_when_the_plan_is_empty() {
+        let mut plan = Plan {
+            steps: Vec::new(),
+            wrote: String::new(),
+            say: None,
+        };
+        plan.open_instead("Emma");
+        assert_eq!(plan.steps, [json!({"do": "open", "text": "Emma"})]);
+        plan.open_instead("Dracula");
+        assert_eq!(plan.steps, [json!({"do": "open", "text": "Dracula"})]);
+    }
+
+    #[test]
     fn reads_steps_with_any_number() {
         let plan = read(
             "page -5\nspeed =1.2\nchapter =3\npage =50%\npage =last\nlanguage ta-IN",
@@ -467,6 +528,33 @@ mod tests {
             Value::from(plan.steps),
             json!([{"do": "night", "to": true}])
         );
+    }
+
+    #[tokio::test]
+    async fn goes_back_a_screen_only_when_that_was_heard() {
+        let heard = |kind: &str| Intent {
+            kind: kind.into(),
+            sure: 0.95,
+            count: 2,
+            ..Intent::default()
+        };
+        let steps = async |kind: &str, wrote: &str| {
+            let screen = screen();
+            let plan = async { Ok(read(wrote, &screen)) };
+            let intent = heard(kind);
+            let plan = respond(&intent, false, "a few more words here", &screen, plan);
+            plan.await.unwrap().wrote
+        };
+        assert_eq!(steps("back", "goback\npage -5").await, "page -5");
+        assert_eq!(steps("back", "goback").await, "page -2");
+        assert_eq!(steps("library", "goback").await, "library");
+        assert_eq!(steps("library", "home").await, "library");
+        assert_eq!(
+            steps("library", "library\nnight on").await,
+            "library; night on"
+        );
+        assert_eq!(steps("goback", "goback").await, "goback");
+        assert_eq!(steps("pick", "goback").await, "");
     }
 
     #[test]

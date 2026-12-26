@@ -11,7 +11,7 @@ use crate::{
     limits::{Kind, Limits, Stop},
     sarvam::{Busy, Gone, Heard, Unsure},
     shelf::{No, Shelf},
-    sources::{self, Site},
+    sources::{self, Seen, Site},
     told::{self, Refused},
 };
 use anyhow::{Context, Result, ensure};
@@ -42,6 +42,7 @@ use tokio::sync::OwnedSemaphorePermit;
 const BARE_NO: usize = 2;
 const LONGEST_SAID: usize = 600;
 const MOST_AHEAD: u32 = 2;
+const MOST_SEEN: usize = 100;
 const GUEST: &str = "guest";
 const LARGEST_UPLOAD: usize = 30 << 20;
 const LONGEST_UPLOAD: Duration = Duration::from_secs(90);
@@ -250,8 +251,19 @@ async fn go(
     )))
 }
 
+async fn chapter(
+    desk: Desk,
+    Param(id): Param<u32>,
+    Query(place): Query<Place>,
+) -> Result<Json<Value>, Fail> {
+    let page = desk.page(id)?;
+    let at = place.scene.unwrap_or(0);
+    let (title, next) = desk.app.shelf.chapter(&page, at);
+    Ok(Json(json!({"title": title, "next": next})))
+}
+
 /// Serves the page that is built in, or the folder named in `KITABOLO_PAGES`.
-async fn file(State(app): State<Arc<App>>, uri: Uri) -> Response {
+async fn file(State(app): State<Arc<App>>, uri: Uri, asked: HeaderMap) -> Response {
     let path = uri.path().trim_start_matches('/');
     let whole = path.is_empty() || app.pages.is_some() && !path.contains('.');
     if path.starts_with("api/") {
@@ -260,6 +272,7 @@ async fn file(State(app): State<Arc<App>>, uri: Uri) -> Response {
     let path = if whole { "index.html" } else { path };
     let kind = match path.rsplit_once('.').map(|p| p.1) {
         Some("html") => "text/html; charset=utf-8",
+        Some("txt") => "text/plain; charset=utf-8",
         Some("css") => "text/css",
         Some("js" | "mjs") => "text/javascript",
         Some("json" | "map") => "application/json",
@@ -285,14 +298,25 @@ async fn file(State(app): State<Arc<App>>, uri: Uri) -> Response {
         (Some(_), None) => None,
         (None, _) => WEB.get_file(path).map(|f| Bytes::from_static(f.contents())),
     };
+    let Some(bytes) = bytes else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let tag = format!("\"{}\"", &desk::digest(&bytes)[..16]);
+    let keep = if path.starts_with("fonts/") {
+        "max-age=2592000"
+    } else {
+        "no-cache"
+    };
     let headers = [
         (header::CONTENT_TYPE, kind),
-        (header::CACHE_CONTROL, "no-cache"),
+        (header::CACHE_CONTROL, keep),
+        (header::ETAG, &tag),
     ];
-    bytes.map_or_else(
-        || StatusCode::NOT_FOUND.into_response(),
-        |bytes| (headers, bytes).into_response(),
-    )
+    let known = asked.get(header::IF_NONE_MATCH);
+    if known.is_some_and(|k| k.as_bytes() == tag.as_bytes()) {
+        return (StatusCode::NOT_MODIFIED, headers).into_response();
+    }
+    (headers, bytes).into_response()
 }
 
 #[derive(Deserialize)]
@@ -403,6 +427,7 @@ impl Ask {
             last,
             talk,
             recent,
+            back,
             now,
             ..
         } = &self.screen;
@@ -423,6 +448,7 @@ impl Ask {
                 .chain(last)
                 .chain(talk)
                 .chain(recent)
+                .chain(back)
                 .chain([&now.title])
                 .chain(&self.agreed),
         )
@@ -513,6 +539,7 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
         Act::Do
     };
     let mut plan = None;
+    let mut aloud = false;
     if act == Act::Do || act == Act::Reply {
         let agreed = ask.agreed.is_some();
         let made = agent::respond(&intent, agreed, said, &screen, async {
@@ -531,17 +558,22 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
                 .map(|mut p| {
                     if intent.searches() {
                         p.without_language(&ask.language);
+                        aloud = p.only_searches() && p.has("read");
                     }
                     p
                 })
-                .filter(|p| p.say.is_none() && !p.steps.is_empty() && !p.only_searches())
+                .filter(|p| p.say.is_none() && !p.steps.is_empty())
+                .filter(|p| !p.only_searches() || p.has("read") && !intent.searches())
                 .filter(|_| intent.kind != "no" || !bare(said))
                 // The page holds what the reader is agreeing to, so a new plan would only ask again.
                 .filter(|_| intent.kind != "yes");
         }
     }
     if let Some(mut plan) = plan {
+        let nothing = plan.steps.is_empty() && plan.say.is_none();
+        let latest = || screen.past.iter().find(|p| !p.ends_with(", open now"));
         let past = screen.past.get(intent.item.wrapping_sub(1));
+        let past = past.or_else(|| latest().filter(|_| nothing));
         if let Some(book) = past.filter(|_| intent.kind == "past") {
             plan.open_instead(book.split(": ").next().unwrap_or(book));
         }
@@ -588,14 +620,15 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
     }
 
     let looking = Instant::now();
+    let unseen = Seen::default();
     let look = || {
         let sources = &desk.app.sources;
-        sources.look(&desk.sarvam, &request, &ask.language, spoken)
+        sources.look(&desk.sarvam, &request, &ask.language, spoken, &unseen)
     };
     if intent.kind == "material" {
         let pieces = look().await?;
         return Ok(Json(json!({
-            "act": act, "intent": intent, "cards": [], "pieces": pieces, "missing": null, "exact": true,
+            "act": act, "intent": intent, "cards": [], "pieces": pieces, "missing": null, "exact": true, "read": aloud,
             "ms": {"understand": understood, "find": ms(looking)},
         })));
     }
@@ -627,18 +660,22 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
         .filter(|b| intent.kind == "scene" && !desk.app.shelf.whole(b.1.range.start))
         .map(|b| json!({"book": b.0, "title": b.2.title, "scan": desk.progress(b.0)}))
         .collect();
-    let unseen = answer
+    let nowhere = answer
         .missing
         .as_ref()
         .map_or(cards.is_empty(), |m| m["add"].is_null());
-    let looked = if unseen { look().await } else { Ok(Vec::new()) };
+    let looked = if nowhere {
+        look().await
+    } else {
+        Ok(Vec::new())
+    };
     let silent = looked
         .as_ref()
         .inspect_err(|e| eprintln!("Nothing to read was searched: {e:#}"))
         .is_err();
     let pieces = looked.unwrap_or_default();
     Ok(Json(json!({
-        "act": act, "intent": intent, "cards": cards, "pieces": pieces, "missing": answer.missing, "exact": answer.exact, "unread": unread, "silent": silent,
+        "act": act, "intent": intent, "cards": cards, "pieces": pieces, "missing": answer.missing, "exact": answer.exact, "unread": unread, "silent": silent, "read": aloud,
         "plan": plan, "ms": {"understand": understood, "find": ms(looking)},
     })))
 }
@@ -652,22 +689,79 @@ struct Bring {
     plan: Plan,
 }
 
+/// The plan of a search comes back from the page, so its size is checked again.
+fn check_plan(plan: &Plan) -> Result<()> {
+    let Plan {
+        scene,
+        books,
+        words,
+    } = plan;
+    require(
+        books.len() <= 10 && words.chars().count() <= 4 * LONGEST_SAID,
+        "That is too much at once.",
+    )?;
+    short(
+        [scene]
+            .into_iter()
+            .chain(books.iter().flat_map(|(t, a)| [t, a])),
+    )
+}
+
+#[derive(Deserialize)]
+struct More {
+    text: String,
+    language: String,
+    kind: String,
+    #[serde(default)]
+    plan: Option<Plan>,
+    #[serde(default)]
+    seen: Seen,
+}
+
+/// Further results for an earlier search, without the ones the reader has seen.
+async fn more(desk: Desk, Json(more): Json<More>) -> Result<Json<Value>, Fail> {
+    desk.pace(Kind::Ask)?;
+    let More {
+        text,
+        language: code,
+        kind,
+        plan,
+        seen,
+    } = &more;
+    let shown = [seen.pages.len(), seen.titles.len(), seen.urls.len()];
+    require(
+        shown.iter().all(|n| *n <= MOST_SEEN) && seen.urls.iter().all(|u| u.len() <= 2000),
+        "That is too much at once.",
+    )?;
+    short([text].into_iter().chain(&seen.titles))?;
+    let clock = Instant::now();
+    let finder = desk.finder(code)?;
+    let (_, name, _) = *language(code)?;
+    let (mut picks, mut missing) = (Vec::new(), Vec::new());
+    let mut pieces = Vec::new();
+    match (kind.as_str(), plan) {
+        ("scene", Some(plan)) => {
+            check_plan(plan)?;
+            let sense = finder.sense(text).await;
+            picks = finder.further(text, plan, &sense, &seen.pages).await?;
+        }
+        ("book", _) => (picks, missing) = finder.others(text, &seen.titles).await?,
+        _ => {}
+    }
+    if picks.is_empty() && missing.is_empty() {
+        let sources = &desk.app.sources;
+        pieces = sources.look(&desk.sarvam, text, code, name, seen).await?;
+    }
+    let cards: Vec<Value> = picks.iter().filter_map(|p| desk.card(p)).collect();
+    Ok(Json(
+        json!({"cards": cards, "missing": missing, "pieces": pieces, "ms": {"find": ms(clock)}}),
+    ))
+}
+
 impl Bring {
     fn check(&self) -> Result<()> {
-        let Plan {
-            scene,
-            books,
-            words,
-        } = &self.plan;
-        require(
-            books.len() <= 10 && words.chars().count() <= 4 * LONGEST_SAID,
-            "That is too much at once.",
-        )?;
-        short(
-            [&self.text, &self.wanted, scene]
-                .into_iter()
-                .chain(books.iter().flat_map(|(t, a)| [t, a])),
-        )
+        check_plan(&self.plan)?;
+        short([&self.text, &self.wanted])
     }
 }
 
@@ -719,7 +813,7 @@ async fn article(desk: Desk, Json(wanted): Json<Wanted>) -> Result<Json<Value>, 
             shelf.keep_article(&found)?
         }
     };
-    Ok(Json(page_json(&desk.page(id)?)))
+    Ok(Json(desk.opened(&desk.page(id)?)))
 }
 
 #[derive(Deserialize)]
@@ -890,7 +984,7 @@ async fn remove(desk: Desk, Param(id): Param<u32>) -> Result<Json<Value>, Fail> 
 
 async fn page(desk: Desk, Param(id): Param<u32>) -> Response {
     match desk.page(id) {
-        Ok(page) => Json(page_json(&page)).into_response(),
+        Ok(page) => Json(desk.opened(&page)).into_response(),
         Err(_) => Fail(No::Missing.into()).into_response(),
     }
 }
@@ -959,6 +1053,16 @@ async fn part(
     Ok(Json(json!(
         desk.translated(&page, part, &q.language).await?
     )))
+}
+
+async fn contents(
+    desk: Desk,
+    Param(id): Param<u32>,
+    Query(q): Query<In>,
+) -> Result<Json<Vec<String>>, Fail> {
+    desk.pace(Kind::Read)?;
+    let page = desk.read_page(id)?;
+    Ok(Json(desk.parts_named(&page, &q.language).await?))
 }
 
 async fn translate(
@@ -1049,9 +1153,11 @@ async fn serve(dir: &Path) -> Result<()> {
         .route("/api/info", get(info))
         .route("/api/examples", get(examples))
         .route("/api/page/{id}/go/{to}", get(go))
+        .route("/api/page/{id}/chapter", get(chapter))
         .route("/api/labels", get(labels))
         .route("/api/hear", post(hear))
         .route("/api/ask", post(ask))
+        .route("/api/more", post(more))
         .route("/api/bring", post(bring))
         .route("/api/article", post(article))
         .route("/api/answer", post(answer))
@@ -1063,6 +1169,7 @@ async fn serve(dir: &Path) -> Result<()> {
         )
         .route("/api/page/{id}/part/{part}", get(part))
         .route("/api/page/{id}/translate", get(translate))
+        .route("/api/page/{id}/contents", get(contents))
         .route("/api/speak", post(speak))
         .route_layer(from_fn_with_state(app.clone(), timed))
         .layer(from_fn_with_state(hosts, only_ours))

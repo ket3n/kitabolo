@@ -165,6 +165,12 @@ async fn carries_out_requests_in_every_language() {
 
 #[tokio::test]
 #[ignore = "calls Sarvam"]
+async fn moves_around_the_shelf_and_the_results() {
+    carries_out("shelf", 0.85).await;
+}
+
+#[tokio::test]
+#[ignore = "calls Sarvam"]
 async fn never_repeats_what_is_done() {
     carries_out("history", 0.9).await;
 }

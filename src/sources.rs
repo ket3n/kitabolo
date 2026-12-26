@@ -1,4 +1,8 @@
-use crate::{desk::LANGUAGES, import::html_text, sarvam::Sarvam};
+use crate::{
+    desk::{LANGUAGES, minutes},
+    import::html_text,
+    sarvam::Sarvam,
+};
 use anyhow::{Context, Result, ensure};
 use futures::future::join_all;
 use reqwest::{StatusCode, redirect::Policy};
@@ -34,6 +38,8 @@ const WEB_SEARCH: &str = "http://127.0.0.1:29483";
 const WAIT: Duration = Duration::from_secs(5);
 const BUSY: Duration = Duration::from_millis(1200);
 const FEWEST_WORDS: u64 = 120;
+/// Of 100 words these sites count, about this many are text, and the rest are references and tables.
+const TO_READ: u64 = 65;
 const FEWEST_LETTERS: usize = 400;
 const MOST_SHOWN: usize = 5;
 const MOST_REMEMBERED: usize = 200;
@@ -75,6 +81,22 @@ pub struct Piece {
     pub url: String,
     pub language: String,
     pub site: Option<Site>,
+    pub minutes: Option<u64>,
+}
+
+/// What the reader has been shown for a request, which must not come again.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub struct Seen {
+    pub pages: Vec<u32>,
+    pub titles: Vec<String>,
+    pub urls: Vec<String>,
+}
+
+impl Seen {
+    fn has(&self, piece: &Piece) -> bool {
+        self.urls.contains(&piece.url) || self.titles.contains(&piece.title)
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -175,7 +197,13 @@ impl Sources {
         Ok(reply)
     }
 
-    async fn open_site(&self, site: Site, language: &str, words: &str) -> Result<Vec<Piece>> {
+    async fn open_site(
+        &self,
+        site: Site,
+        language: &str,
+        words: &str,
+        most: &str,
+    ) -> Result<Vec<Piece>> {
         let url = format!("https://{}/w/api.php", site.host(language));
         let any = words.split_whitespace().collect::<Vec<_>>().join(" OR ");
         let mut hits = Vec::new();
@@ -185,7 +213,7 @@ impl Sources {
                 ("action", "query"),
                 ("list", "search"),
                 ("format", "json"),
-                ("srlimit", "6"),
+                ("srlimit", most),
                 ("srnamespace", "0"),
                 ("srsearch", words),
             ];
@@ -200,6 +228,12 @@ impl Sources {
         Ok(hits
             .iter()
             .filter(|h| h["wordcount"].as_u64().unwrap_or(0) >= FEWEST_WORDS)
+            // Lists of pages with the same name are not something to read.
+            .filter(|h| {
+                !h["snippet"]
+                    .as_str()
+                    .is_some_and(|s| s.contains("may refer to"))
+            })
             .filter_map(|h| {
                 let title = h["title"].as_str()?.to_owned();
                 Some(Piece {
@@ -208,6 +242,9 @@ impl Sources {
                     url: link(site, language, &title),
                     language: language.to_owned(),
                     site: Some(site),
+                    minutes: h["wordcount"]
+                        .as_u64()
+                        .map(|words| minutes(words * TO_READ / 100)),
                     name: title.clone(),
                     title,
                 })
@@ -274,6 +311,7 @@ impl Sources {
                     url: format!("{STORYWEAVER}/stories/{}", s["slug"].as_str()?),
                     language: name.to_owned(),
                     site: None,
+                    minutes: None,
                 })
             })
             .collect())
@@ -286,6 +324,7 @@ impl Sources {
         request: &str,
         language: &str,
         name: &str,
+        seen: &Seen,
     ) -> Result<Vec<Piece>> {
         let system = TOPIC.replace("{language}", name);
         let mut reply = sarvam.follow(&system, &[EXAMPLE], request, 120).await?;
@@ -325,11 +364,13 @@ impl Sources {
             let own_site = |s: &&Site| [Site::Wikipedia, Site::Wikisource].contains(s);
             places.extend(sites.iter().filter(own_site).map(|&s| (s, language, &own)));
         }
+        let first = seen.urls.is_empty() && seen.titles.is_empty();
+        let most = if first { "6" } else { "20" };
         let open = join_all(
             places
                 .into_iter()
                 .filter(|p| !p.2.is_empty())
-                .map(|(site, language, words)| self.open_site(site, language, words)),
+                .map(|(site, language, words)| self.open_site(site, language, words, most)),
         );
         let children = async {
             if named.contains("storyweaver") {
@@ -353,6 +394,7 @@ impl Sources {
         // The web search is an extra that many installations do not run.
         let extra = web.inspect_err(|error| eprintln!("The web search gave nothing: {error}"));
         found.extend(extra.unwrap_or_default());
+        found.retain(|p: &Piece| !seen.has(p));
         if found.is_empty() {
             ensure!(!silent, "The reading sites did not answer. Try again.");
             return Ok(found);
@@ -450,6 +492,7 @@ fn websites(results: &Value, about: impl Fn(&Value) -> String) -> Vec<Piece> {
                 url: url.into(),
                 language: "en-IN".to_owned(),
                 site: None,
+                minutes: None,
             })
         })
         .take(5)
@@ -586,6 +629,24 @@ mod tests {
     }
 
     #[test]
+    fn leaves_out_what_was_shown() {
+        let seen: Seen =
+            serde_json::from_value(json!({"urls": ["https://a"], "titles": ["Rain"]})).unwrap();
+        let piece = |title: &str, url: &str| Piece {
+            title: title.into(),
+            name: title.into(),
+            about: String::new(),
+            from: "Wikipedia".into(),
+            url: url.into(),
+            language: "en-IN".into(),
+            site: None,
+            minutes: None,
+        };
+        assert!(seen.has(&piece("Cloud", "https://a")) && seen.has(&piece("Rain", "https://b")));
+        assert!(!seen.has(&piece("Cloud", "https://b")));
+    }
+
+    #[test]
     fn reads_the_choice_in_order() {
         let piece = |n: u32| Piece {
             title: format!("T{n}"),
@@ -595,6 +656,7 @@ mod tests {
             url: format!("https://en.wikipedia.org/{n}"),
             language: "en-IN".into(),
             site: Some(Site::Wikipedia),
+            minutes: None,
         };
         let found = [piece(1), piece(2), piece(3)];
         let out = chosen(

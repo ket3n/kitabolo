@@ -41,7 +41,7 @@ const ENGLISH: &str = "Say this reader's request in plain simple English, in one
 
 const SUITS: &str = "truly suit this reader's `wish`? A book that only shares a word with the wish, or is about another country, people or time than the wish names, does not suit it.";
 
-const REAL: &str = "Is this a real published book by this writer? Answer only yes or no. If you do not know it, answer no.";
+const REAL: &str = "Did the person in `writer` write a published book with the title in `title`?";
 
 const CONFIRM: &str = "A reader describes a scene. Does this scene really happen in the named book? Answer only yes or no. If you are not sure, answer no.";
 
@@ -580,11 +580,10 @@ impl Finder<'_> {
         if self.shelf.catalogue.find(title, author).is_some() {
             return true;
         }
-        let ask = format!("{title} by {author}");
-        self.sarvam
-            .chat(REAL, &ask, 4)
-            .await
-            .is_ok_and(|r| r.to_lowercase().starts_with("yes"))
+        let state = json!({"title": title, "writer": author});
+        let questions = json!({"real": {"type": "noul", "instructions": REAL}});
+        let reply = self.sarvam.decide(&state, &questions).await;
+        reply.is_ok_and(|r| r["real"]["noul"].as_f64() >= Some(0.5))
     }
 
     fn missing(&self, title: &str, author: &str) -> Value {
@@ -646,25 +645,46 @@ impl Finder<'_> {
         }
     }
 
-    /// Puts the book by the writer who was named first, because the model prefers a better known book of
-    /// the same title.
-    pub async fn keep_writer(&self, plan: &mut Plan) {
-        let Some((writer, (title, author))) = plan.writer.as_ref().zip(plan.books.first()) else {
+    /// Of books with the title that was said, puts the one by the writer who was named first, if there is
+    /// one. The model may prefer a better known book, or make one up for a writer named by mistake.
+    pub async fn keep_writer(&self, plan: &mut Plan, request: &str) {
+        let Some(title) = plan.named_title().map(str::to_owned) else {
             return;
         };
-        if !plan.named || same_writer(writer, author) != Some(false) {
-            return;
-        }
-        let words = title_words(title);
-        let meant = |(t, a): &(String, String)| {
-            title_words(t) == words && same_writer(writer, a) == Some(true)
+        let words = title_words(&title);
+        let said = title_words(request);
+        let named = |author: &str| {
+            let surname = author.split_whitespace().next_back().unwrap_or_default();
+            let surname = title_words(surname);
+            !surname.is_empty()
+                && surname
+                    .iter()
+                    .all(|w| said.contains(w) && !words.contains(w))
         };
-        if let Some(at) = plan.books.iter().position(meant) {
-            plan.books[..=at].rotate_right(1);
-        } else if self.real(title, writer).await {
-            let book = (title.clone(), writer.clone());
-            plan.books.insert(0, book);
+        let (mut alike, rest): (Vec<_>, Vec<_>) = plan
+            .books
+            .drain(..)
+            .partition(|b| title_words(&b.0) == words);
+        let listed = || alike.iter().find(|b| named(&b.1)).map(|b| b.1.clone());
+        if let Some(writer) = plan.writer.clone().or_else(listed) {
+            let theirs = |b: &(String, String)| same_writer(&writer, &b.1) != Some(false);
+            if !alike.iter().all(theirs) {
+                let (mut kept, others): (Vec<_>, Vec<_>) = alike.into_iter().partition(theirs);
+                if kept.is_empty() {
+                    kept.push((title, writer));
+                }
+                let (title, author) = &kept[0];
+                let exists = self.shelf.book(self.reader, title, author).is_some()
+                    || self.real(title, author).await;
+                alike = if exists {
+                    [kept, others].concat()
+                } else {
+                    others
+                };
+            }
         }
+        alike.extend(rest);
+        plan.books = alike;
     }
 
     /// Free books that come close to the wish, for a reader who would otherwise see only books for sale.
@@ -1003,6 +1023,8 @@ mod tests {
                 .book("", "Historic Tales: Vol. 05, German", "")
                 .is_none()
         );
+        let any = shelf.book("", "Historic Tales", "").unwrap();
+        assert_eq!(any.title, "Historic Tales: Vol. 01, American");
     }
 
     #[tokio::test]
@@ -1034,20 +1056,35 @@ mod tests {
     #[tokio::test]
     async fn the_writer_who_was_named_decides_between_books_of_one_title() {
         let dir = tempfile::tempdir().unwrap();
-        let books = library(dir.path());
+        let mut books = library(dir.path());
+        books.0.library.books[0].title = "The Lost World".into();
+        books.0.library.books[0].author = "Michael Crichton".into();
         let finder = finder(&books);
-        let kept = async |writer: &str| {
-            let mut plan = read_plan(&format!(
-                "NAMED: yes\nWRITER: {writer}\nBOOKS: The Lost World by Arthur Conan Doyle | Emma by Jane Austen | The Lost World by Michael Crichton"
-            ));
-            finder.keep_writer(&mut plan).await;
-            assert_eq!(plan.books.len(), 3);
+        let first = async |writer: &str, request: &str, list: &str| {
+            let mut plan = read_plan(&format!("NAMED: yes\nWRITER: {writer}\nBOOKS: {list}"));
+            finder.keep_writer(&mut plan, request).await;
             plan.books[0].1.clone()
         };
-        assert_eq!(kept("Michael Crichton").await, "Michael Crichton");
-        for other in ["Conan Doyle", "NONE", "Jane Austen"] {
-            assert_eq!(kept(other).await, "Arthur Conan Doyle", "{other}");
+        let list = "The Lost World by Conan Doyle | Emma by Jane Austen | The Lost World by Michael Crichton";
+        for (writer, request, wanted) in [
+            ("Michael Crichton", "", "Michael Crichton"),
+            (
+                "NONE",
+                "open The Lost World by Michael Crichton",
+                "Michael Crichton",
+            ),
+            ("NONE", "open The Lost World", "Conan Doyle"),
+        ] {
+            assert_eq!(first(writer, request, list).await, wanted);
         }
+        // Without an answer from Sarvam the writer cannot be confirmed, so a known book stays first.
+        for list in [
+            "Emma by Charles Dickens | Emma by Jane Austen",
+            "Emma by Jane Austen",
+        ] {
+            assert_eq!(first("Charles Dickens", "", list).await, "Jane Austen");
+        }
+        assert_eq!(first("Ann New", "", "Fresh by Ann New").await, "Ann New");
     }
 
     #[test]

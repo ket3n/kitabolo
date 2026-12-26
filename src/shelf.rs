@@ -1,5 +1,8 @@
 use crate::{
-    catalogue::{Catalogue, Entry, likeness, same_volume, title_words, unnamed_translator},
+    catalogue::{
+        Catalogue, Entry, fits_volume, likeness, title_words, unnamed_translator, volume_order,
+        words_beside,
+    },
     import::{Imported, Leaf, language_of, one_page},
     index,
     library::{Library, front_matter, is_heading, opening, split_pages},
@@ -687,23 +690,28 @@ impl Shelf {
         let own = self
             .own_books(reader)
             .into_iter()
-            .filter(|(_, _, m)| same_volume(title, &m.title))
-            .find(|(_, _, m)| likeness(&asked, author, &title_words(&m.title), &m.author) >= 0.75);
+            .filter(|(_, _, m)| fits_volume(title, &m.title))
+            .find(|(_, _, m)| {
+                likeness(&asked, author, &words_beside(title, &m.title), &m.author) >= 0.75
+            });
         if let Some((_, found, _)) = own {
             return Some(found);
         }
         self.library
             .books
             .iter()
-            .filter(|b| same_volume(title, &b.title))
+            .filter(|b| fits_volume(title, &b.title))
             .map(|b| {
                 (
-                    likeness(&asked, author, &title_words(&b.title), &b.author),
+                    likeness(&asked, author, &words_beside(title, &b.title), &b.author),
                     b,
                 )
             })
             .filter(|(score, _)| *score >= 0.6)
-            .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.first.cmp(&a.1.first)))
+            .max_by(|a, b| {
+                let order = |b: &crate::library::Book| (volume_order(&b.title), b.first);
+                a.0.total_cmp(&b.0).then(order(b.1).cmp(&order(a.1)))
+            })
             .map(|(_, b)| Found {
                 title: b.title.clone(),
                 range: b.range(),
@@ -733,7 +741,7 @@ impl Shelf {
                         .any(|w| w.chars().count() > 3 && heard.contains(&format!(" {w} ")))
                 };
                 whole > 0
-                    && same_volume(&heard, title)
+                    && fits_volume(&heard, title)
                     && heard.contains(&spoken(main))
                     && (whole > 1 || writer())
             })

@@ -63,20 +63,42 @@ fn subjects(text: &str, mut each: impl FnMut(String)) {
     });
 }
 
-pub fn volume(title: &str) -> Option<&str> {
+/// The title before its volume, and the volume.
+fn parts(title: &str) -> (&str, Option<&str>) {
     let mut words = title
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty());
-    words.find(|w| w.eq_ignore_ascii_case("vol") || w.eq_ignore_ascii_case("volume"))?;
-    words.next().map(|n| n.trim_start_matches('0'))
+    let mark = |w: &&str| w.eq_ignore_ascii_case("vol") || w.eq_ignore_ascii_case("volume");
+    match (words.find(mark), words.next()) {
+        (Some(mark), Some(number)) => {
+            let end = mark.as_ptr() as usize - title.as_ptr() as usize;
+            (&title[..end], Some(number.trim_start_matches('0')))
+        }
+        _ => (title, None),
+    }
 }
 
-pub fn same_volume(a: &str, b: &str) -> bool {
-    match (volume(a), volume(b)) {
+pub fn volume(title: &str) -> Option<&str> {
+    parts(title).1
+}
+
+/// The words of a book's title, without its volume when none was asked for.
+pub fn words_beside(asked: &str, title: &str) -> Vec<String> {
+    let whole = volume(asked).is_some();
+    title_words(if whole { title } else { parts(title).0 })
+}
+
+/// Whether a book may be the one asked for. Without a volume in what was asked, any volume may be.
+pub fn fits_volume(asked: &str, title: &str) -> bool {
+    match (volume(asked), volume(title)) {
         (Some(x), Some(y)) => x.eq_ignore_ascii_case(y),
-        (None, None) => true,
-        _ => false,
+        (asked, _) => asked.is_none(),
     }
+}
+
+/// Books in one volume go first, then the first volume.
+pub fn volume_order(title: &str) -> u32 {
+    volume(title).map_or(0, |v| v.parse().unwrap_or(u32::MAX))
 }
 
 pub fn title_words(title: &str) -> Vec<String> {
@@ -303,7 +325,7 @@ impl Catalogue {
         found.map(|(e, _)| e)
     }
 
-    /// The best match, the oldest edition first, and whether another writer has one as good.
+    /// The best match, a book in one volume and the oldest edition first, and whether another writer has one as good.
     fn best(
         &self,
         title: &str,
@@ -323,12 +345,14 @@ impl Catalogue {
         let mut ambiguous = false;
         for n in candidates {
             let (words, entry) = &self.entries[n as usize];
+            if !fits_volume(title, &entry.title) {
+                continue;
+            }
+            let beside = volume(&entry.title).map(|_| words_beside(title, &entry.title));
+            let words = beside.as_ref().unwrap_or(words);
             let Some(mut rank) = score(&asked, words, entry) else {
                 continue;
             };
-            if !same_volume(title, &entry.title) {
-                continue;
-            }
             if title.eq_ignore_ascii_case(&entry.title) {
                 rank += 1.0;
             }
@@ -340,7 +364,8 @@ impl Catalogue {
                 && let Some(old) = best
             {
                 ambiguous |= old.author != entry.author;
-                if entry.id < old.id {
+                let order = |e: &Entry| (volume_order(&e.title), e.id);
+                if order(entry) < order(old) {
                     best = Some(entry);
                 }
             }
@@ -435,8 +460,10 @@ mod tests {
         let file = folder.path().join("list.csv");
         let rows = [
             "Text#,Type,Issued,Title,Language,Authors,Subjects",
-            "7586,Text,,The Caxtons: A Family Picture — Volume 01,en,\"Lytton, Edward, 1803-1873\",Kings",
-            "7587,Text,,The Caxtons: A Family Picture — Volume 02,en,\"Lytton, Edward, 1803-1873\",Kings",
+            "7587,Text,,The Caxtons: A Family Picture — Volume 01,en,\"Lytton, Edward, 1803-1873\",Kings",
+            "7586,Text,,The Caxtons: A Family Picture — Volume 02,en,\"Lytton, Edward, 1803-1873\",Kings",
+            "41,Text,,\"Old Lives, Volume 2 (of 2)\",en,\"Lytton, Edward, 1803-1873\",Lives",
+            "42,Text,,\"Old Lives, Volume 1 (of 2)\",en,\"Lytton, Edward, 1803-1873\",Lives",
             "21,Text,,Historic Tales: American,en,\"Morris, Charles, 1833-1922\",History",
             "22,Text,,Historic Tales: German,en,\"Morris, Charles, 1833-1922\",History",
             "31,Text,,A Sea of Songs,en,\"One, A., 1833-1922\",Verse",
@@ -449,14 +476,19 @@ mod tests {
     #[test]
     fn a_volume_is_a_different_book() {
         let list = volumes();
-        let second = &list.get(7587).unwrap().title;
-        assert_eq!(list.titled(second, None).map(|e| e.id), Some(7587));
-        assert_eq!(list.find(second, "Edward Lytton").map(|e| e.id), Some(7587));
+        let second = &list.get(7586).unwrap().title;
+        assert_eq!(list.titled(second, None).map(|e| e.id), Some(7586));
+        assert_eq!(list.find(second, "Edward Lytton").map(|e| e.id), Some(7586));
         assert!(list.titled("A Sea of Songs", None).is_none());
         let two = list.titled("A Sea of Songs", Some(&"B. Two".to_owned()));
         assert_eq!(two.map(|e| e.id), Some(32));
-        assert!(list.titled("The Caxtons", None).is_none());
-        assert!(list.find("The Caxtons", "Edward Lytton").is_none());
+        let first = list.find("The Caxtons", "Edward Lytton");
+        assert_eq!(first.map(|e| e.id), Some(7587));
+        assert_eq!(list.titled("The Caxtons", None).map(|e| e.id), Some(7587));
+        assert_eq!(
+            list.find("Old Lives", "Edward Lytton").map(|e| e.id),
+            Some(42)
+        );
         assert!(
             list.find("The Caxtons: A Family Picture — Volume 03", "Edward Lytton")
                 .is_none()

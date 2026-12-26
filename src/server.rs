@@ -837,7 +837,7 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
         };
         let mut plan = books_asked(&desk.sarvam, &wish, known.as_deref(), here).await?;
         finder.as_heard(&mut plan, titled.as_deref());
-        finder.keep_writer(&mut plan).await;
+        finder.keep_writer(&mut plan, &request).await;
         let mut answer = finder.suggest(&request, &plan).await?;
         finder
             .add_free(&request, known.as_deref(), &mut answer)

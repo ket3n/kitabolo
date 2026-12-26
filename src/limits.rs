@@ -1,8 +1,9 @@
 use crate::usage::Usage;
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, VecDeque},
+    io::ErrorKind,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -62,6 +63,8 @@ struct State {
     held: f64,
     held_listening: f64,
     readers: HashMap<String, Reader>,
+    /// The last amount is not on the disk yet.
+    unsaved: bool,
 }
 
 pub struct Limits {
@@ -124,12 +127,22 @@ fn today() -> u64 {
 }
 
 impl Limits {
-    pub fn open(file: PathBuf, cap: Option<f64>) -> Self {
-        let day = std::fs::read(&file)
-            .ok()
-            .and_then(|raw| serde_json::from_slice(&raw).ok())
-            .unwrap_or_default();
-        Self {
+    pub fn open(file: PathBuf, cap: Option<f64>) -> Result<Self> {
+        ensure!(
+            cap.is_none_or(|c| c.is_finite() && c > 0.0),
+            "The daily limit must be a number of rupees above zero"
+        );
+        let day = match std::fs::read(&file) {
+            Ok(raw) => serde_json::from_slice(&raw).with_context(|| {
+                format!(
+                    "{} holds what was spent today and is damaged. Repair or delete it",
+                    file.display()
+                )
+            })?,
+            Err(error) if error.kind() == ErrorKind::NotFound => Day::default(),
+            Err(error) => return Err(error).with_context(|| file.display().to_string()),
+        };
+        Ok(Self {
             usage: Usage::open(file.parent().unwrap_or(Path::new("."))),
             cap,
             file,
@@ -138,7 +151,20 @@ impl Limits {
                 held: 0.0,
                 held_listening: 0.0,
                 readers: HashMap::new(),
+                unsaved: false,
             }),
+        })
+    }
+
+    fn save(&self, state: &mut State) {
+        let new = self.file.with_extension("new");
+        let saved = serde_json::to_vec(&state.day)
+            .map_err(std::io::Error::from)
+            .and_then(|raw| std::fs::write(&new, raw))
+            .and_then(|()| std::fs::rename(new, &self.file));
+        state.unsaved = saved.is_err();
+        if let Err(error) = saved {
+            eprintln!("The amount spent today could not be saved: {error}");
         }
     }
 
@@ -186,9 +212,17 @@ impl Limits {
                 held: state.held,
                 held_listening: state.held_listening,
                 readers: HashMap::new(),
+                unsaved: state.unsaved,
             };
         }
         let Some(cap) = self.cap else { return Ok(()) };
+        if state.unsaved {
+            self.save(&mut state);
+        }
+        // Without a record a restart would forget the money, so nothing more is spent.
+        if state.unsaved {
+            bail!(Stop::DayDone);
+        }
         let over = |used: f64, share: f64| used >= share || used + most > share;
         if over(state.day.spent + state.held, cap) {
             bail!(Stop::DayDone);
@@ -241,10 +275,7 @@ impl Limits {
             state.day.listening += rupees;
         }
         state.readers.entry(reader.to_owned()).or_default().spent += rupees;
-        if let Ok(raw) = serde_json::to_vec(&state.day) {
-            let new = self.file.with_extension("new");
-            let _ = std::fs::write(&new, raw).and_then(|()| std::fs::rename(new, &self.file));
-        }
+        self.save(&mut state);
     }
 }
 
@@ -258,7 +289,7 @@ mod tests {
 
     fn limits(cap: Option<f64>) -> (tempfile::TempDir, Limits) {
         let dir = tempfile::tempdir().unwrap();
-        let limits = Limits::open(dir.path().join("spent.json"), cap);
+        let limits = Limits::open(dir.path().join("spent.json"), cap).unwrap();
         (dir, limits)
     }
 
@@ -313,11 +344,36 @@ mod tests {
         let (dir, limits) = limits(Some(10.0));
         limits.afford_on(5, "a", false).unwrap();
         limits.spend("a", 10.0, false);
-        let again = Limits::open(dir.path().join("spent.json"), Some(10.0));
+        let again = Limits::open(dir.path().join("spent.json"), Some(10.0)).unwrap();
         assert_eq!(
             stopped(again.afford_on(5, "b", false)),
             Some(Stop::DayDone.to_string())
         );
+    }
+
+    #[test]
+    fn refuses_a_limit_that_is_none() {
+        let dir = tempfile::tempdir().unwrap();
+        for cap in [f64::NAN, f64::INFINITY, 0.0, -5.0] {
+            assert!(Limits::open(dir.path().join("spent.json"), Some(cap)).is_err());
+        }
+    }
+
+    #[test]
+    fn never_forgets_what_was_spent() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("spent.json");
+        std::fs::write(&file, "{\"number\": 5").unwrap();
+        assert!(Limits::open(file.clone(), Some(10.0)).is_err());
+        std::fs::remove_file(&file).unwrap();
+
+        let limits = Limits::open(file.clone(), Some(100.0)).unwrap();
+        limits.afford_on(5, "a", false).unwrap();
+        std::fs::create_dir(file.with_extension("new")).unwrap();
+        limits.spend("a", 1.0, false);
+        assert!(limits.afford_on(5, "b", false).is_err());
+        std::fs::remove_dir(file.with_extension("new")).unwrap();
+        assert!(limits.afford_on(5, "b", false).is_ok() && file.exists());
     }
 
     #[test]

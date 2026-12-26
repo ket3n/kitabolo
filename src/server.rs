@@ -1,17 +1,18 @@
 use crate::{
     agent,
     desk::{
-        self, App, Desk, LANGUAGES, Unread, WEB, groups, language, language_name, page_json,
-        word_times,
+        self, App, Desk, LANGUAGES, Unread, WEB, groups, language, language_name, one_line,
+        page_json, word_times,
     },
     feedback::{allowed, feedback},
     finder::{Plan, books_for, english, recall},
     import::{self, Opened},
     intent::{Act, Intent, Screen, call, understand, wakes},
     limits::{Kind, Limits, Stop},
-    sarvam::{Busy, Heard},
+    sarvam::{Busy, Gone, Heard, Unsure},
     shelf::{No, Shelf},
     sources::{self, Site},
+    told::{self, Refused},
 };
 use anyhow::{Context, Result, ensure};
 use axum::{
@@ -20,8 +21,8 @@ use axum::{
     extract::{
         DefaultBodyLimit, FromRequestParts, MatchedPath, Path as Param, Query, Request, State,
     },
-    http::{HeaderMap, StatusCode, Uri, header, request::Parts},
-    middleware::{Next, from_fn, from_fn_with_state},
+    http::{HeaderMap, HeaderValue, StatusCode, Uri, header, request::Parts},
+    middleware::{Next, from_fn_with_state},
     response::{IntoResponse, Response},
     routing::{delete, get, post},
 };
@@ -53,27 +54,16 @@ impl<E: Into<anyhow::Error>> From<E> for Fail {
     }
 }
 
-#[derive(Debug)]
-struct Refused(&'static str);
-
-impl std::fmt::Display for Refused {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        f.write_str(self.0)
-    }
-}
-
-impl std::error::Error for Refused {}
-
 fn require(right: bool, otherwise: &'static str) -> Result<()> {
-    ensure!(right, Refused(otherwise));
+    ensure!(right, Refused(otherwise.to_owned()));
     Ok(())
 }
 
 impl IntoResponse for Fail {
     fn into_response(self) -> Response {
         eprintln!("{:#}", self.0);
-        let (status, code) = reason(&self.0);
-        failure(status, &self.0.to_string(), code)
+        let (status, code, text) = reason(&self.0);
+        failure(status, &text, code)
     }
 }
 
@@ -81,8 +71,9 @@ fn failure(status: StatusCode, error: &str, code: &str) -> Response {
     (status, Json(json!({"error": error, "code": code}))).into_response()
 }
 
-fn reason(error: &anyhow::Error) -> (StatusCode, &'static str) {
-    if let Some(stop) = error.downcast_ref::<Stop>() {
+/// The status, the code and the words of a failure. Anything unexpected is only written to the log.
+fn reason(error: &anyhow::Error) -> (StatusCode, &'static str, String) {
+    let (status, code) = if let Some(stop) = error.downcast_ref::<Stop>() {
         (StatusCode::TOO_MANY_REQUESTS, stop.code())
     } else if error.is::<Busy>() {
         (StatusCode::SERVICE_UNAVAILABLE, "busy")
@@ -103,8 +94,15 @@ fn reason(error: &anyhow::Error) -> (StatusCode, &'static str) {
     } else if error.is::<Refused>() {
         (StatusCode::BAD_REQUEST, "trouble")
     } else {
-        (StatusCode::BAD_GATEWAY, "trouble")
-    }
+        let known = error.is::<Unsure>() || error.is::<Gone>();
+        let text = match told::plain(error) {
+            Some(text) => text.to_owned(),
+            None if known => error.to_string(),
+            None => told::TROUBLE.to_owned(),
+        };
+        return (StatusCode::BAD_GATEWAY, "trouble", text);
+    };
+    (status, code, error.to_string())
 }
 
 fn reader_of(headers: &HeaderMap) -> &str {
@@ -135,13 +133,60 @@ fn from_elsewhere(headers: &HeaderMap) -> bool {
         || origin.is_some() && origin != text("host")
 }
 
-async fn only_ours(request: Request, next: Next) -> Response {
-    if request.uri().path().starts_with("/api/") && from_elsewhere(request.headers()) {
-        let error = "Other websites cannot use Kitabolo.";
-        return failure(StatusCode::FORBIDDEN, error, "trouble");
+/// The names this app answers to: this computer, and those in `KITABOLO_HOSTS`. A page that points
+/// its own name at this computer would otherwise pass as Kitabolo in the reader's browser.
+struct Hosts(Vec<String>);
+
+impl Hosts {
+    fn from(listed: &str) -> Self {
+        let own = ["localhost", "127.0.0.1", "[::1]"].map(str::to_owned);
+        let more = listed.split(',').map(|h| h.trim().to_lowercase());
+        Self(
+            own.into_iter()
+                .chain(more.filter(|h| !h.is_empty()))
+                .collect(),
+        )
     }
+
+    fn know(&self, host: &str) -> bool {
+        let host = host.to_lowercase();
+        let port = |p: &str| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit());
+        let bare = host.rsplit_once(':').filter(|(_, p)| port(p)).map(|h| h.0);
+        [Some(host.as_str()), bare]
+            .into_iter()
+            .flatten()
+            .any(|h| self.0.iter().any(|known| known == h))
+    }
+}
+
+const POLICY: &str = "default-src 'self'; script-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+
+/// Tells the browser what a page may load, and to keep replies about the reader out of its cache.
+fn guarded(mut reply: Response, api: bool) -> Response {
+    let headers = reply.headers_mut();
+    let mut set = |name, value| _ = headers.insert(name, HeaderValue::from_static(value));
+    set(header::X_CONTENT_TYPE_OPTIONS, "nosniff");
+    set(header::REFERRER_POLICY, "no-referrer");
+    set(header::CONTENT_SECURITY_POLICY, POLICY);
+    if api {
+        set(header::CACHE_CONTROL, "no-store");
+    }
+    reply
+}
+
+async fn only_ours(State(hosts): State<Arc<Hosts>>, request: Request, next: Next) -> Response {
     let api = request.uri().path().starts_with("/api/");
-    let reply = next.run(request).await;
+    let host = request.headers().get(header::HOST);
+    let host = host.and_then(|h| h.to_str().ok()).unwrap_or_default();
+    if !hosts.know(host) || api && from_elsewhere(request.headers()) {
+        let error = "Other websites cannot use Kitabolo.";
+        return guarded(failure(StatusCode::FORBIDDEN, error, "trouble"), api);
+    }
+    guarded(explained(next.run(request).await, api), api)
+}
+
+/// Gives a request that could not even be read the same kind of answer as any other failure.
+fn explained(reply: Response, api: bool) -> Response {
     let kind = reply.headers().get(header::CONTENT_TYPE);
     let json = kind.is_some_and(|k| k.as_bytes() == b"application/json");
     if api && reply.status().is_client_error() && !json {
@@ -586,13 +631,14 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
         .missing
         .as_ref()
         .map_or(cards.is_empty(), |m| m["add"].is_null());
-    let pieces = if unseen {
-        look().await.unwrap_or_default()
-    } else {
-        Vec::new()
-    };
+    let looked = if unseen { look().await } else { Ok(Vec::new()) };
+    let silent = looked
+        .as_ref()
+        .inspect_err(|e| eprintln!("Nothing to read was searched: {e:#}"))
+        .is_err();
+    let pieces = looked.unwrap_or_default();
     Ok(Json(json!({
-        "act": act, "intent": intent, "cards": cards, "pieces": pieces, "missing": answer.missing, "exact": answer.exact, "unread": unread,
+        "act": act, "intent": intent, "cards": cards, "pieces": pieces, "missing": answer.missing, "exact": answer.exact, "unread": unread, "silent": silent,
         "plan": plan, "ms": {"understand": understood, "find": ms(looking)},
     })))
 }
@@ -708,13 +754,17 @@ async fn answer(desk: Desk, Json(q): Json<Question>) -> Result<Json<Value>, Fail
         }
         None => {
             let system = format!(
-                "A reader asks about the page they are reading from \"{}\". Answer in simple spoken {name}, in at most 3 short sentences, using only what this page says. If the page does not answer it, say so. Do not use lists or symbols.",
-                page.title
+                "A reader asks about the page they are reading in a book. Answer in simple spoken {name}, in at most 3 short sentences, using only what this page says. If the page does not answer it, say so. Do not use lists or symbols."
             );
             desk.sarvam
                 .chat(
                     &system,
-                    &format!("Page:\n{}\n\nReader: {}", page.text, cut(&q.text, 600)),
+                    &format!(
+                        "Book: {}\nPage:\n{}\n\nReader: {}",
+                        one_line(&page.title),
+                        page.text,
+                        cut(&q.text, 600)
+                    ),
                     300,
                 )
                 .await?
@@ -766,7 +816,7 @@ async fn upload(desk: Desk, Query(file): Query<Upload>, body: Body) -> Result<Js
         .ok()
         .and_then(Result::ok)
         .context(Refused(
-            "The file did not arrive. It must be smaller than 30 MB.",
+            "The file did not arrive. It must be smaller than 30 MB.".to_owned(),
         ))?;
     let work = {
         let desk = desk.clone();
@@ -774,6 +824,15 @@ async fn upload(desk: Desk, Query(file): Query<Upload>, body: Body) -> Result<Js
     };
     let id = tokio::spawn(work).await??;
     Ok(Json(own_json(&desk, id).context("The book was not kept")?))
+}
+
+/// Does slow work on the disk without holding up other readers.
+async fn blocking<T: Send + 'static>(
+    desk: &Desk,
+    work: impl FnOnce(&Desk) -> Result<T> + Send + 'static,
+) -> Result<T> {
+    let desk = desk.clone();
+    tokio::task::spawn_blocking(move || work(&desk)).await?
 }
 
 async fn add(desk: &Desk, name: &str, bytes: Bytes, slot: OwnedSemaphorePermit) -> Result<u32> {
@@ -800,13 +859,20 @@ async fn add(desk: &Desk, name: &str, bytes: Bytes, slot: OwnedSemaphorePermit) 
     drop(slot);
     match opened {
         Opened::Book(book) => {
-            let id = shelf.keep(&desk.reader, &file, book)?;
+            let id = blocking(desk, move |desk| {
+                desk.app.shelf.keep(&desk.reader, &file, book)
+            })
+            .await?;
             let own = shelf.own_books(&desk.reader).into_iter();
             desk.prepare(own.filter(|b| b.0 == id).map(|b| b.1.range).collect());
             Ok(id)
         }
         Opened::Scan(title, leaves) => {
-            let id = shelf.keep_scan(&desk.reader, &file, title, leaves, &bytes)?;
+            let keep = move |desk: &Desk| {
+                let shelf = &desk.app.shelf;
+                shelf.keep_scan(&desk.reader, &file, title, leaves, &bytes)
+            };
+            let id = blocking(desk, keep).await?;
             desk.read_first(Shelf::first_of_own(id)).await;
             Ok(id)
         }
@@ -814,8 +880,11 @@ async fn add(desk: &Desk, name: &str, bytes: Bytes, slot: OwnedSemaphorePermit) 
 }
 
 async fn remove(desk: Desk, Param(id): Param<u32>) -> Result<Json<Value>, Fail> {
-    desk.app.shelf.remove(&desk.reader, id)?;
-    desk.app.forget(id)?;
+    blocking(&desk, move |desk| {
+        desk.app.shelf.remove(&desk.reader, id)?;
+        desk.app.forget(id)
+    })
+    .await?;
     Ok(Json(json!({})))
 }
 
@@ -863,7 +932,7 @@ async fn read_whole(
     Json(agreed): Json<Agreed>,
 ) -> Result<Json<Value>, Fail> {
     desk.pace(Kind::Upload)?;
-    desk.page(Shelf::first_of_own(book))?;
+    desk.owns(book)?;
     let progress = desk.progress(book);
     let price = progress["rupees"].as_f64().context(No::Missing)?;
     require(
@@ -875,7 +944,7 @@ async fn read_whole(
 }
 
 async fn stop_reading(desk: Desk, Param(book): Param<u32>) -> Result<Json<Value>, Fail> {
-    desk.page(Shelf::first_of_own(book))?;
+    desk.owns(book)?;
     desk.app.scans.stop(book);
     Ok(Json(desk.progress(book)))
 }
@@ -907,7 +976,10 @@ async fn translate(
             async move {
                 let line = match desk.translated(&page, part, &code).await {
                     Ok(lines) => json!({"part": part, "lines": lines, "ms": ms(clock)}),
-                    Err(e) => json!({"part": part, "error": e.to_string(), "code": reason(&e).1}),
+                    Err(e) => {
+                        let (_, code, text) = reason(&e);
+                        json!({"part": part, "error": text, "code": code})
+                    }
                 };
                 Ok::<_, std::convert::Infallible>(format!("{line}\n"))
             }
@@ -964,7 +1036,10 @@ async fn serve(dir: &Path) -> Result<()> {
         .ok()
         .map(|c| c.parse().context("KITABOLO_DAILY_RUPEES must be a number"))
         .transpose()?;
-    let limits = Limits::open(dir.join("spent.json"), cap);
+    let limits = Limits::open(dir.join("spent.json"), cap)?;
+    let hosts = Arc::new(Hosts::from(
+        &std::env::var("KITABOLO_HOSTS").unwrap_or_default(),
+    ));
     let app = Arc::new(App::open(dir, limits)?);
     let routes = Router::new()
         .route("/", get(file))
@@ -990,7 +1065,7 @@ async fn serve(dir: &Path) -> Result<()> {
         .route("/api/page/{id}/translate", get(translate))
         .route("/api/speak", post(speak))
         .route_layer(from_fn_with_state(app.clone(), timed))
-        .layer(from_fn(only_ours))
+        .layer(from_fn_with_state(hosts, only_ours))
         .layer(DefaultBodyLimit::max(5 << 20))
         .with_state(app);
     let port = std::env::var("PORT").unwrap_or_else(|_| "4100".to_owned());
@@ -1003,6 +1078,40 @@ async fn serve(dir: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn answers_only_to_its_own_names() {
+        let hosts = Hosts::from("kitabolo.example, Books.Example:8443");
+        for host in [
+            "localhost:4100",
+            "127.0.0.1",
+            "[::1]:4100",
+            "LOCALHOST",
+            "kitabolo.example",
+            "books.example:8443",
+        ] {
+            assert!(hosts.know(host), "{host}");
+        }
+        for host in [
+            "",
+            "evil.example",
+            "localhost.evil.example",
+            "books.example",
+            "localhost:80:80",
+            "::1",
+        ] {
+            assert!(!hosts.know(host), "{host}");
+        }
+    }
+
+    #[test]
+    fn hides_what_it_did_not_expect() {
+        let secret = std::fs::read("/home/someone/file").unwrap_err().into();
+        assert_eq!(reason(&secret).2, told::TROUBLE);
+        let refused = Refused("Too long".to_owned()).into();
+        let (status, _, text) = reason(&refused);
+        assert_eq!((status, &*text), (StatusCode::BAD_REQUEST, "Too long"));
+    }
 
     #[test]
     fn knows_a_bare_no() {

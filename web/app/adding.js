@@ -1,6 +1,7 @@
 import { $, button, call, nap, t } from "./base.js";
 import { cover } from "./covers.js";
 import { busy, reason, setMood, tell, trouble } from "./mood.js";
+import { drawPlaces } from "./places.js";
 import { added, all, draw, settleOn, showShelf, whileAdding } from "./shelf.js";
 import { settleDown } from "./stage.js";
 import { enter } from "./trail.js";
@@ -13,7 +14,7 @@ let open = () => {};
 export function onReady(take) { open = take; }
 
 // `words` gives the title, the text and the buttons, so that the same stage can be written again in another language.
-let written = null;
+let written = null, wanted = "";
 function stage(name, words) {
   adding.dataset.state = name;
   written = words;
@@ -23,12 +24,15 @@ export function redraw() {
   const [title, more, buttons = []] = written();
   $("adds").textContent = title;
   $("addsmore").textContent = more;
+  drawPlaces(wanted);
   $("addsdo").replaceChildren(...buttons.map(([text, act], i) => button(text, act, i ? "act lined" : "act lined main")));
 }
 const choose = () => $("file").click();
 const fill = part => bar.style.setProperty("--read", part);
 
-export function offer() {
+// `title` is a book the reader looked for and that is not here.
+export function offer(title = "") {
+  wanted = title;
   halt();
   settleDown();
   view("add");
@@ -75,7 +79,7 @@ async function take(file) {
 }
 
 $("file").onchange = e => { const [file] = e.target.files; e.target.value = ""; if (file) take(file); };
-$("addbook").onclick = offer;
+$("addbook").onclick = () => offer();
 blank.onclick = () => { if (adding.dataset.state === "empty") choose(); };
 let over = 0;
 const files = e => [...e.dataTransfer?.types ?? []].includes("Files");

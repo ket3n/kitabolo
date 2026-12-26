@@ -59,6 +59,7 @@ export function reason(error) {
   return t("trouble");
 }
 export function trouble(error, actions = [], time = 7000) {
+  if (error.name === "AbortError") return;
   setMood("unsure");
   tell(reason(error), actions, time);
   setTimeout(() => { if (mood === "unsure") setMood("ready"); }, 1600);

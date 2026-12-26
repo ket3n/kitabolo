@@ -1,7 +1,8 @@
 import { $, button, held, make, memory, nap, reading, remember, still, t } from "./base.js";
 import { cover } from "./covers.js";
 import { hush, setMood, stay, tell, trouble } from "./mood.js";
-import { LETTER, chapterAt, first, last, load, mine, numberOf, open, prepare, same, sentenceAt, shortName, shown, stayed, underline, wordless } from "./text.js";
+import { LETTER, chapterAt, first, languageOf, last, load, mine, numberOf, onItsWay, open, prepare, same, sentenceAt, shortName, shown, stayed, underline, wordless } from "./text.js";
+import { during } from "./wait.js";
 
 const GAP = 40, STRIPS = 9, MOST_LOADED = 40;
 const box = $("book");
@@ -24,11 +25,12 @@ const letters = () => 20 + memory.letters * 2;
 function measure(code = shown()) {
   const app = $("app").getBoundingClientRect();
   book.single = app.width < 900;
-  const high = book.single ? app.height - 150 : Math.min(860, app.height - 190), page = book.single ? app.width - 28 : Math.min(high * .74, (app.width - 150) / 2);
+  const top = book.single ? 66 : 82, room = app.height - top - (document.body.classList.contains("stack") ? 170 : 124), high = Math.min(860, room), page = book.single ? app.width - 28 : Math.min(high * .74, (app.width - 150) / 2);
   const line = letters() * (code === "en-IN" ? 1.6 : 1.75), side = book.single ? 24 : 46;
   book.wide = Math.floor(page - side * 2);
   book.high = Math.floor((high - (book.single ? 84 : 112)) / line) * line;
-  for (const [name, value] of Object.entries({ page, high, side, text: book.wide, lines: book.high, row: line })) box.style.setProperty(`--${name}`, `${value}px`);
+  book.from = top + (room - high) / 2;
+  for (const [name, value] of Object.entries({ from: book.from, page, high, side, text: book.wide, lines: book.high, row: line })) box.style.setProperty(`--${name}`, `${value}px`);
   box.classList.toggle("single", book.single);
 }
 
@@ -47,8 +49,8 @@ function hyphenates() {
 
 export function lying() {
   measure(memory.language);
-  const app = $("app").getBoundingClientRect(), width = parseFloat(box.style.getPropertyValue("--page")), height = parseFloat(box.style.getPropertyValue("--high")), up = book.single ? 22 : 14;
-  return { left: app.left + (app.width - width) / 2, top: app.top - up + (app.height + up - height) / 2, width, height };
+  const app = $("app").getBoundingClientRect(), width = parseFloat(box.style.getPropertyValue("--page")), height = parseFloat(box.style.getPropertyValue("--high"));
+  return { left: app.left + (app.width - width) / 2, top: app.top + book.from, width, height };
 }
 
 function spot(el, offset) {
@@ -66,7 +68,7 @@ function lay(fresh = 0) {
   const flow = book.flow = make("div", "", "flow");
   flow.lang = shown();
   book.rows = book.blocks.flatMap(block => block.state === "ready"
-    ? block.paras.map((words, i) => ({ id: block.id, i, el: Object.assign(make("p", words, block.heads.has(i) ? "head" : ""), block.heads.has(i) && { role: "heading", ariaLevel: 3 }) })).filter(row => row.el.firstChild)
+    ? block.paras.map((words, i) => ({ id: block.id, i, el: Object.assign(make("p", words, block.heads.has(i) ? "head" : ""), { lang: languageOf(block, i) }, block.heads.has(i) && { role: "heading", ariaLevel: 3 }) })).filter(row => row.el.firstChild)
     : [{ id: block.id, i: 0, el: wordless(block, retry), plain: true }]);
   if (fresh) book.rows.find(row => row.id === fresh)?.el.classList.add("fresh");
   const begins = book.top && book.rows.findIndex(row => row.id === book.top.id && row.i === book.top.i);
@@ -119,9 +121,22 @@ function draw(left = book.at, right = book.at + 1) {
   tab.setAttribute("aria-pressed", marked() >= 0);
   tab.onpointerdown = e => e.stopPropagation();
   pages.append(tab);
-  box.replaceChildren(book.flow, pages);
+  if (!pages.querySelector(".plain")) pages.querySelectorAll(".face").forEach(el => el.setAttribute("aria-hidden", true));
+  box.replaceChildren(book.flow, readable(), pages);
   ink();
   return pages;
+}
+
+// The words on the open pages once and in order, because the drawn pages repeat and cut them.
+function readable() {
+  const words = make("div", "", "sr"), from = place(), next = isHere(book.at + step()) ? place(book.at + step()) : null;
+  const start = book.rows.findIndex(row => row.id === from.id && row.i === from.i), end = next ? book.rows.findIndex(row => row.id === next.id && row.i === next.i) : book.rows.length - 1;
+  words.lang = shown();
+  for (let n = Math.max(0, start); n <= end; n++) {
+    const row = book.rows[n], text = row.plain ? "" : row.el.textContent.slice(n === start ? from.offset : 0, next && n === end ? next.offset : undefined);
+    if (text) words.append(make(row.el.role === "heading" ? "h3" : "p", text));
+  }
+  return words;
 }
 
 async function label() {
@@ -149,13 +164,14 @@ async function fill() {
   for (;;) {
     const end = book.blocks.at(-1).id;
     if (book.columns.length >= book.at + step() + (open.item.scan ? 0 : 1) || end >= last()) return;
-    const block = await load(end + 1);
+    const block = await load(end + 1, false, book.columns.length >= book.at + step());
     if (flow !== book.flow || book.leaf || !held() || !reading()) return;
     book.blocks.push(block);
     const at = book.at;
     lay(book.fresh);
     book.at = at;
     draw();
+    label();
     return fill();
   }
 }
@@ -171,6 +187,7 @@ export async function build(to, blocks) {
   lay();
   show(to);
   if (blocks.some(block => block.trouble)) tell(blocks.find(block => block.trouble).trouble, [[t("retry"), () => { hush(); build(place()).catch(trouble); }]], 0);
+  else if (blocks.some(block => block.late)) tell(t("slow_words"), [], 0);
   return true;
 }
 function show(to) {
@@ -187,6 +204,8 @@ export async function again(to = place()) {
   const near = loaded.filter(id => id >= scene.id).slice(0, 3);
   return build(scene, await Promise.all((near.length ? near : [scene.id]).map(id => load(id))));
 }
+// Shows a translation that arrived after its page was already open.
+export function better(block) { if (book.blocks.includes(block)) return again(); }
 async function retry(block) {
   setMood("thinking");
   try { await load(block.id, true); await build({ id: block.id, i: 0 }); } catch (error) { return trouble(error); }
@@ -213,6 +232,8 @@ function paper(front, back, strips = STRIPS) {
   return Object.assign(leaf, { parts });
 }
 
+// Whether there is another page that way.
+export const can = way => !beyond(book.at + way * step()) || Boolean(book.blocks.length) && (way > 0 ? book.blocks.at(-1).id < last() : book.blocks[0].id > first());
 const beyond = next => next + step() <= 0 || next >= book.columns.length;
 function lift(way) {
   if (book.leaf) return false;
@@ -267,10 +288,7 @@ function settle(done, time = 720) {
 async function reach(way) {
   const flow = book.flow, end = way > 0 ? book.blocks.at(-1).id : book.blocks[0].id;
   if (way > 0 ? end >= last() : end <= first()) return false;
-  const slow = setTimeout(() => setMood("thinking"), 350);
-  let block;
-  try { block = await load(end + way); } finally { clearTimeout(slow); }
-  setMood("ready");
+  const block = await during(onItsWay(), () => load(end + way));
   if (flow !== book.flow || !held() || !reading()) return false;
   if (way > 0) {
     if (book.blocks.length >= MOST_LOADED) return build({ id: end + 1, i: 0 }, [block]);
@@ -325,7 +343,7 @@ export async function openAt(item, to) {
     Object.assign(book, { leaf: null, pages });
     pages.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300 });
   }
-  const [block] = await Promise.all([load(to.id), document.fonts.load("19px Page", item.title), nap(still.matches ? 0 : 520)]);
+  const [block] = await Promise.all([during(onItsWay(), () => load(to.id), true), document.fonts.load("19px Page", item.title), nap(still.matches ? 0 : 520)]);
   if (run !== book.turning) return;
   await build(to, [block]);
   if (still.matches || run + 1 !== book.turning) return;
@@ -394,12 +412,12 @@ export function mark() {
   return { on, undo: () => put(!on) };
 }
 
-export function place() {
+export function place(at = book.at) {
   if (!book.rows.length) return { id: open.item.id, i: open.item.i ?? 0, offset: open.item.offset ?? 0 };
-  const here = isHere(Math.max(0, book.at)) || book.columns.find(Boolean), row = book.rows[here.from];
+  const here = isHere(Math.max(0, at)) || book.columns.find(Boolean), row = book.rows[here.from];
   if (!here.skip || row.plain) return { id: row.id, i: row.i, offset: 0 };
   let low = 0, high = row.el.firstChild.length - 1;
-  while (low < high) { const middle = low + high >> 1; columnOf(row, middle) >= book.at ? high = middle : low = middle + 1; }
+  while (low < high) { const middle = low + high >> 1; columnOf(row, middle) >= at ? high = middle : low = middle + 1; }
   return { id: row.id, i: row.i, offset: low };
 }
 export const wordsHere = () => [book.at, book.at + 1].flatMap(column => isHere(column) ? book.rows.slice(book.columns[column].from, book.columns[column].to + 1).map(row => row.el.textContent) : []).join(" ");
@@ -491,7 +509,7 @@ addEventListener("pointermove", e => {
     if (Math.abs(gone) < 9 || Math.abs(gone) < Math.abs(e.clientY - hold.y)) return;
     closeMeaning();
     const way = gone < 0 ? 1 : -1;
-    if (!lift(way)) { hold = null; turn(way).catch(trouble); return; }
+    if (still.matches || !lift(way)) { hold = null; turn(way).catch(trouble); return; }
   }
   const across = box.querySelector(".pages").offsetWidth * .9, part = Math.min(1, Math.max(0, -gone * book.way / across));
   bend(book.way > 0 ? part : 1 - part);

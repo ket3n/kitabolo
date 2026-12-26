@@ -5,10 +5,11 @@ import { bring, fetchArticle, passOthers } from "./results.js";
 import * as scroll from "./scroll.js";
 import { draw, joinRecent, known, onTake, settleOn, touch, travel } from "./shelf.js";
 import { askWay, choseWay, home, settleDown } from "./stage.js";
-import { first, numberOf, open } from "./text.js";
+import { first, numberOf, onBetter, onItsWay, open } from "./text.js";
 import { enter, show, showsAs, way } from "./trail.js";
 import { clear, onChange, onLeave, view } from "./view.js";
 import { halt, onHalt } from "./voice.js";
+import { during } from "./wait.js";
 
 const GLIDE = "cubic-bezier(.2,.8,.2,1)", MOST_CHAPTERS = 100;
 export const waiting = { item: null };
@@ -19,6 +20,12 @@ function drawModes() {
   $("play").setAttribute("aria-label", t(aloud.on ? "pause" : "listen"));
   $("play").firstElementChild.firstElementChild.setAttribute("d", aloud.on ? "M8.5 6v12M15.5 6v12" : "M8 5.5v13l10.5-6.5z");
 }
+onBetter(block => {
+  if (!reading()) return;
+  if ($("caption").textContent === t("slow_words")) hush();
+  Promise.resolve((held() ? paper : scroll).better(block)).catch(trouble);
+  if (block.trouble) tell(block.trouble, [[t("retry"), () => { hush(); reload().catch(trouble); }]], 0);
+});
 export function drawOriginal() {
   if (!open.item) return;
   const here = open.item.language, chosen = open.item.shown || memory.language;
@@ -98,8 +105,7 @@ export async function opening(item, mode, { from = null, place = null, quiet = f
       setMood("ready");
       $("book").focus({ preventScroll: true });
     } else {
-      const wait = setTimeout(() => setMood("thinking"), 500);
-      try { await scroll.show(to, mode === "tome"); } finally { clearTimeout(wait); }
+      await during(onItsWay(), () => scroll.show(to, mode === "tome"));
       if (run !== visit) return false;
       setMood("ready");
       if (article && from && !back) flyTo("headline", from);
@@ -202,7 +208,7 @@ export async function reload() {
   scroll.closeNote();
   paper.closeMeaning();
   dressReader();
-  await (held() ? paper.build({ id, i, offset: 0 }) : scroll.show({ id, i }, true));
+  await during(onItsWay(), () => held() ? paper.build({ id, i, offset: 0 }) : scroll.show({ id, i }, true));
   if (!still.matches) was.animate([{ opacity: .15 }, { opacity: 1 }], { duration: 500 });
 }
 export async function original(on = !open.original) {
@@ -214,10 +220,11 @@ export async function relay() { if (reading() && held()) await paper.again(); }
 
 export async function toPlace(to) {
   if (!held()) return scroll.goTo(to);
-  await paper.build(to);
+  await during(onItsWay(), () => paper.build(to));
   if (!still.matches) $("book").animate([{ opacity: .15 }, { opacity: 1 }], { duration: 400 });
 }
 export async function movePages({ by, to, part, last: end }) {
+  if (isArticle() && by) { $("reader").scrollBy({ top: $("reader").clientHeight * .8 * Math.sign(by), behavior: still.matches ? "instant" : "smooth" }); return true; }
   const { id } = placeNow(), of = open.item.of, number = numberOf(id);
   if (held() && Math.abs(by) === 1) return await paper.turn(by) !== false;
   const wanted = by !== undefined ? number + by : part !== undefined ? of * part / 100 : to ?? of - end, goal = Math.round(between(1, wanted, of));

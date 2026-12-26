@@ -1,8 +1,10 @@
 import { $, Trouble, button, fly, forgetOld, get, make, memory, minutes, nap, progress, remember, send, still, t } from "./base.js";
+import { offer } from "./adding.js";
 import { small } from "./covers.js";
 import { busy, hush, setMood, tell, trouble } from "./mood.js";
 import { all } from "./shelf.js";
 import { answer, settleDown } from "./stage.js";
+import { draw as drawTalk } from "./talk.js";
 import { enter, showsAs } from "./trail.js";
 import { clear, view } from "./view.js";
 import { halt } from "./voice.js";
@@ -17,9 +19,8 @@ export function itemsOf(found) {
   const items = [], { missing } = found;
   for (const card of found.cards ?? []) items.push({ kind: "book", title: card.title, by: card.author, first: card.id - card.number + 1, id: card.id, i: card.scene, at: card.number, of: card.of, part: card.part, why: card.why || "", scan: card.scan });
   for (const lost of [missing].flat().filter(Boolean)) {
-    const away = lost.add ? "bring" : "link", about = encodeURIComponent(`${lost.title} ${lost.author}`);
-    const item = { kind: "book", title: lost.title, by: lost.author, away, add: lost.add, why: "", shop: lost.buy?.[0]?.shop, url: lost.add ? null : lost.buy?.[0]?.url ?? `https://openlibrary.org/search?q=${about}` };
-    items.push(item);
+    const away = lost.add ? "bring" : "link", shops = lost.buy ?? [];
+    items.push({ kind: "book", title: lost.title, by: lost.author, away, add: lost.add, why: "", shops, url: shops[0]?.url ?? null });
   }
   for (const piece of found.pieces ?? []) items.push({ kind: "article", title: piece.name, name: piece.title, by: piece.from, site: piece.site, language: piece.language, minutes: piece.minutes, why: piece.about, away: piece.site ? null : "link", url: piece.url });
   return items.map(item => ({ ...item, whyIn: memory.language }));
@@ -27,7 +28,7 @@ export function itemsOf(found) {
 const sameItem = (one, other) => one.first !== undefined ? one.id === other.id : one.url && one.url === other.url || one.title === other.title && one.by === other.by && one.kind === other.kind;
 
 function rowOf(item, i, from) {
-  const li = make("li", "", i < from ? "found settled" : "found"), away = item.away === "link";
+  const li = make("li", "", i < from ? "found settled" : "found"), away = item.away === "link", shops = item.shops ?? [];
   const open = away ? Object.assign(make("a"), { href: item.url, target: "_blank", rel: "noreferrer" }) : button("", () => opened(item, li)), words = make("span", "", "about");
   li.style.setProperty("--i", i - from);
   const owned = item.first !== undefined && all().some(one => one.first === item.first);
@@ -38,8 +39,13 @@ function rowOf(item, i, from) {
   why.lang = kept ? item.whyIn ?? memory.language : memory.language;
   words.append(make("b", item.title), make("small", [item.by, place, owned && t("on_shelf")].filter(Boolean).join(", ")), why);
   open.append(make("span", String(i + 1), "n"), small(item), words);
-  if (item.away) { li.classList.add("away"); open.append(make("span", item.shop ? t("buy_at", { shop: item.shop }) : t(away ? "visit" : "bring_it"), "bring act lined")); }
+  if (item.away) { li.classList.add("away"); if (!shops.length) open.append(make("span", t(away ? "visit" : "bring_it"), "bring act lined")); }
   li.append(open);
+  if (shops.length) {
+    const buy = make("span", "", "buy");
+    buy.append(...shops.map(({ shop, url }, n) => Object.assign(make("a", n ? shop : t("buy_at", { shop }), "act lined"), { href: url, target: "_blank", rel: "noreferrer" })), button(t("add_copy"), () => offer(item.title), "act lined"));
+    li.append(buy);
+  }
   if (!kept && !item.away && item.id !== undefined) taste(item, why);
   return li;
 }
@@ -75,7 +81,7 @@ export async function explore() {
   let more;
   try {
     more = await send("/api/more", {
-      text: search.request, language: memory.language, kind: search.kind, plan: search.plan ?? null,
+      text: search.request, language: memory.language, kind: search.kind, plan: search.plan ?? null, taste: memory.taste,
       seen: { pages: search.found.map(item => item.id).filter(Number.isInteger), titles: search.found.map(item => item.name ?? item.title), urls: search.found.map(item => item.url).filter(Boolean) },
     });
   } catch (error) { if (last.isConnected) last.replaceWith(moreRow(search, had)); throw error; }
@@ -221,7 +227,7 @@ function drawHistory() {
   }) : [make("p", t("no_searches"))]);
 }
 export function forget(gone, words) {
-  const about = entry => gone.some(({ words, request }) => [words, request].includes(entry.heard)), redraw = () => { remember(); drawSearches(); drawHistory(); };
+  const about = entry => gone.some(({ words, request }) => [words, request].includes(entry.heard)), redraw = () => { remember(); drawSearches(); drawHistory(); drawTalk(); };
   const whole = gone.length === memory.searches.length, heard = memory.history.filter(entry => whole || about(entry));
   memory.searches = memory.searches.filter(one => !gone.includes(one));
   memory.history = memory.history.filter(entry => !heard.includes(entry));

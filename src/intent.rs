@@ -58,7 +58,10 @@ const ALWAYS: &[(&str, &str)] = &[
         "awake",
         "only calls the app or asks it to listen, such as: Kitabolo, Kitabolo suno, wake up, utho",
     ),
-    ("help", "asks what the app can do or how to use it"),
+    (
+        "help",
+        "asks what the app can do, how to use it, or what they can say to it, such as: what can I say",
+    ),
     (
         "chat",
         "speaks to the app but asks for nothing in this list: a greeting, thanks, a question about the app itself, a half-said command, or a wish the app cannot carry out",
@@ -116,6 +119,10 @@ const READING: &[(&str, &str)] = &[
     ("bigger", "make the letters bigger"),
     ("smaller", "make the letters smaller"),
     ("lights", "turn the side lights on or off"),
+    (
+        "night",
+        "make the page dark or black, or white and light again",
+    ),
 ];
 const ALOUD: &[(&str, &str)] = &[
     ("again", "read the same part aloud again"),
@@ -144,9 +151,14 @@ const BEHIND: (&str, &str) = (
     "goback",
     "return to the screen before this one, such as the results, the shelf or the last screen, never a page of the book",
 );
+/// With no book open there is no page to go back to, so a bare "go back" means the screen.
+const BEHIND_ONLY: (&str, &str) = (
+    "goback",
+    "go back, or return to the screen before this one, such as the results or the first screen",
+);
 const BEFORE: (&str, &str) = (
     "past",
-    "go back to a book that is already open or was read before, such as the last book, yesterday's book, or one of the listed books",
+    "go back to a book that is already open, was read before or was found earlier, such as the last book, yesterday's book, or one of the listed books, also when they only say what it was about. Never only to go back",
 );
 const OWN: (&str, &str) = (
     "own",
@@ -175,12 +187,17 @@ const FAINTLY_MEANT: f32 = 0.15;
 /// wish for an article 1.36 or more.
 const ASKS_FOR_ARTICLE: f32 = 1.2;
 const SURELY_ONE: f32 = 0.9;
+const SURELY_TASTE: f32 = 0.6;
+const SURELY_CHANGES: f32 = 0.6;
+const PERHAPS_CHANGES: f32 = 0.3;
 const UNKNOWN: f64 = 0.5;
 const MEANT: &str = "Could these words be meant for the reading app? Answer no when they are said to a person in the room, such as a child or a family member, or are about the home, food, sleep, a television, a fan, a light, a door or a phone. Answer yes for a command about the book, the page, the reading voice or the app, even a very short one, for a question about the story, for a question about nature, science, history or the world that an article answers, when they ask for a story, a scene or a book to be found, opened or shown, and when they name the app's own side lights, its microphone or its first screen.";
 const STORY: &str = "Do the words describe an event, a character or an image from a story, a fable, a novel or a poem that the reader half remembers? Answer yes when a person, an animal or a thing does something or something happens to them, even in a few words. Answer no when they name a topic, a real person or a place to learn about, ask for facts, advice or news, or only give a title, a writer or a type of book.";
 const ARTICLE: &str = "Does the reader ask for an article, an essay, Wikipedia, a website, news, today's facts or practical instructions, or ask a question about the real world that a few facts answer? Answer no when they only name a subject, a person or a place they want to read about, because a book can cover it, and when they want a book, a story or a poem.";
 const VAGUE: &str = "Would a librarian have to ask what kind of thing the reader wants before looking for it? Answer yes when they only want something, anything, a book or a story, even a good, new or interesting one. Answer no when anything they said, first or last, even a single word, names or hints at a title, a writer, a subject, a kind of story, a person it is for, a feeling, a purpose or an event.";
 const CHOOSE: &str = "Do the reader's last words leave the choice to the librarian, such as: you choose, anything is fine, surprise me, I do not know?";
+const TASTE: &str = "Does the reader say something lasting about themselves as a reader: what they always, usually or never like to read, a favourite kind of book or writer, or who they read with? Answer no for a wish for one book or story now, for a feeling, and for a command.";
+const CHANGES: &str = "Do these words only change or narrow that same wish, and make no full wish by themselves, such as shorter, funnier, easier, for children, by an Indian writer, not so sad, or an older one? Answer no when they choose a result, ask for more of the same, refuse everything, give a command, or name a new subject, title, story or event.";
 const MISTAKE: &str = "Does the reader say that the app did the wrong thing, or ask to undo or take back what it just did?";
 
 #[derive(Default, Clone, Deserialize)]
@@ -198,6 +215,8 @@ pub struct Screen {
     pub recent: Vec<String>,
     /// The screen that going back leads to.
     pub back: Option<String>,
+    /// The words that brought the found pages on the screen.
+    pub search: Option<String>,
     pub now: Now,
 }
 
@@ -242,6 +261,10 @@ pub struct Intent {
     pub count: u32,
     pub language: Option<String>,
     pub meant: f32,
+    /// Whether the reader told something about their taste that is worth remembering.
+    pub taste: bool,
+    /// How surely the words only change the last search, so that they mean nothing without it.
+    pub changes: f32,
     /// What kind of small talk this is, if it is any.
     #[serde(skip)]
     pub occasion: String,
@@ -272,6 +295,17 @@ impl Intent {
         ["scene", "book", "material", "mood", "unsure"].contains(&self.kind.as_str())
     }
 
+    /// Whether this is the last wish with a change, such as a shorter book. What makes little sense by
+    /// itself is more likely a change than a whole wish.
+    pub fn changes_search(&self) -> bool {
+        let needed = match self.kind.as_str() {
+            "unsure" | "other" | "chat" | "none" => PERHAPS_CHANGES,
+            "book" | "scene" | "material" | "mood" | "more" => SURELY_CHANGES,
+            _ => return false,
+        };
+        self.changes >= needed
+    }
+
     /// What to do when no command is clear: answer if the words were for the app, else stay silent.
     fn unclear(&self, aloud: bool) -> Act {
         let (meant, chat) = if aloud { (0.7, 0.85) } else { (0.5, 0.5) };
@@ -288,13 +322,19 @@ impl Intent {
             _ if self.searches() && reading => (0.75, 0.4),
             _ if self.searches() => (0.0, 0.0),
             "close" | "mute" | "sleep" | "home" | "language" | "done" | "remove" => (0.65, 0.4),
+            // Showing the help does no harm.
+            "help" => (0.3, 0.3),
             _ => (0.4, 0.4),
         };
         let about_the_room = match self.kind.as_str() {
             "question" | "mute" | "searches" | "add" | "help" => false,
+            // Both can be taken back, and the words name the shelf.
+            "remove" | "library" if self.sure >= 0.9 => false,
             "yes" | "no" => self.meant < 0.5,
             "undo" => self.meant < 0.3,
             "bigger" | "smaller" | "original" | "goto" | "goto_chapter" | "end" => false,
+            // The end of a news programme sounds like a wish for news.
+            "material" if self.meant < FAINTLY_MEANT => true,
             // On the first screen a wish is acted on even when it was barely understood.
             _ if self.searches() => !reading && self.meant < FAINTLY_MEANT && self.sure < 0.35,
             _ => self.meant < FAINTLY_MEANT,
@@ -338,7 +378,11 @@ fn kinds(screen: &Screen) -> Map<String, Value> {
         list.push(FURTHER);
     }
     if screen.back.is_some() {
-        list.push(BEHIND);
+        list.push(if screen.open.is_some() {
+            BEHIND
+        } else {
+            BEHIND_ONLY
+        });
     }
     if screen.last.is_some() {
         list.push(UNDO);
@@ -384,7 +428,7 @@ fn questions(screen: &Screen) -> Value {
         (
             "past",
             &screen.past,
-            "Which book read before does the reader mean? They are listed newest first, and number 1 is the one read last.",
+            "Which book read or found before does the reader mean? They are listed newest first, and number 1 is the one read last, so 'the last book' is number 1. Those marked as never opened were only found.",
         ),
         (
             "own",
@@ -446,6 +490,18 @@ fn questions(screen: &Screen) -> Value {
     out.insert(
         "talk".to_owned(),
         json!({"type": "choice", "instructions": "If this is small talk with the app, what kind is it?", "criteria": talk}),
+    );
+    if let Some(search) = &screen.search {
+        let about =
+            format!("The reader searched for: {search} The results are on the screen. {CHANGES}");
+        out.insert(
+            "changes".to_owned(),
+            json!({"type": "noul", "instructions": about}),
+        );
+    }
+    out.insert(
+        "taste".to_owned(),
+        json!({"type": "noul", "instructions": TASTE}),
     );
     out.insert(
         "choose".to_owned(),
@@ -643,6 +699,11 @@ pub async fn understand(sarvam: &Sarvam, said: &str, screen: &Screen) -> Result<
         kind = "scene".to_owned();
         sure += sureness("want", "scene");
     }
+    // Going back to a book is easily heard in a bare "go back", which then has some weight of its own.
+    if kind == "past" && screen.open.is_none() && sureness("want", "goback") > 0.1 {
+        sure += sureness("want", "goback");
+        kind = "goback".to_owned();
+    }
     // "Bring a book" sounds like a call to the app, and without the name it is a wish for a book.
     if kind == "awake" && !named && said.split_whitespace().any(is_book) {
         kind = "unsure".to_owned();
@@ -672,6 +733,8 @@ pub async fn understand(sarvam: &Sarvam, said: &str, screen: &Screen) -> Result<
         (kind, sure) = ("undo".to_owned(), mistake);
     }
     Ok(Intent {
+        taste: noul("taste") >= SURELY_TASTE,
+        changes: noul("changes"),
         occasion: choice("talk"),
         leaves_choice: noul("choose") >= 0.6,
         item: choice(&kind).parse().unwrap_or(0),

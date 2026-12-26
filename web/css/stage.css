@@ -62,7 +62,11 @@ body:not([data-view=home]) :is(#asked, #recent), body:has(#cards:not(:empty)) :i
 .small.article i:last-child { width: 55%; }
 .found.away .small { box-shadow: none; outline: 1.5px dashed color-mix(in srgb, var(--ink) 28%, transparent); }
 .found.away .art { opacity: .4; }
-.found .bring { font-size: 16px; }
+.found .bring, .buy a { font-size: 16px; }
+.found:has(.buy) { display: flex; align-items: center; gap: 20px; }
+.found:has(.buy) > a { flex: 1; min-width: 0; }
+.buy { display: grid; grid-template-columns: auto auto; gap: 0 20px; justify-items: start; }
+.buy .act { font-size: 16px; text-decoration: none; }
 .found > :is(button, a):hover .bring { --fill: 100%; --tone: var(--ink); }
 .found:has(.progress) .bring { visibility: hidden; }
 .found .progress { position: absolute; left: 0; right: 0; bottom: 0; }
@@ -88,6 +92,8 @@ body:not([data-view=home]) :is(#asked, #recent), body:has(#cards:not(:empty)) :i
   body:has(.found) #stage { inset: 86px 0 116px; padding: 0 34px; }
   .found > :is(button, a) { grid-template-columns: 58px minmax(0, 1fr); gap: 0 14px; padding: 13px 3px; }
   .found .n { display: none; }
+  .found:has(.buy) { display: block; }
+  .buy { grid-template-columns: repeat(2, max-content); gap: 0 22px; padding-left: 75px; }
   .found b { font-size: 20px; }
   .found .why { font-size: 16px; }
   .found .bring { grid-column: 2; justify-self: start; margin-top: 8px; }

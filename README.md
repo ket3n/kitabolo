@@ -33,19 +33,24 @@ To find scenes better from the first request, also run `cargo run --release -- p
   - **a title, a writer, a kind of story or a subject**: books that are here, and free ones from Project Gutenberg that it can bring in
   - **a scene you remember**: the books it may be from, each opening at the page where it happens
   - **an article, news or a question about the world**: articles from Wikipedia, guides from Wikibooks and Wikivoyage, and links to other websites
-  - **a book with no free copy that it knows of**: links that search for it at Amazon and Flipkart, where you can buy it
+  - **a book with no free copy that it knows of**: links that search for it at Amazon, Flipkart and Google Play, and a way to add a copy that you have
+- Change what you asked for without starting again: "something shorter", "not so sad", "by an Indian writer".
+- Tell it once what you like and what you never want to read. It keeps a short note of that, uses it when it chooses books, and shows it in "Conversation", where you can take things off. The note and the books it found for you earlier are kept only in your browser, so "open that fisherman book I found last week" works too.
 - When no book fits, it looks for articles and for Indian originals on Wikisource, such as Premchand's "ईदगाह".
 - Read it in one of nine languages. Articles are often fetched in English, where there is more to read, and translated. Works first written in an Indian language are offered in the original when it is found.
 - Change the language you speak at any time. Kitabolo notices and answers in it, without being told. An open book stays in its language until you ask to change it.
 - Send it to sleep with "Kitabolo, stop" or "Kitabolo, bandh ho jao", and wake it with "Kitabolo, suno", in any of the nine languages. The word "Listening" at the bottom does the same when you tap it. The usual calls are matched by their sound, without a language model.
 - Choose how to read. "Read myself" is a book in your hands, with pages that turn, a bookmark and underlines. "Read to me" reads aloud and follows the voice with a line under the words. An article is one long page with its parts listed beside it and the minutes that are left.
 - Tap a word for its meaning, or ask about the page.
-- Take back what Kitabolo just did, by voice or with "Undo".
-- Do all of it by voice, in your own words, with no button to press. There is no list of commands to learn: "go back five pages and read slower", "take me to the middle", "open the second one in Marathi".
+- See what you can say on every screen, just above the controls. "Help" opens the full list of examples, and tapping one does the same as saying it.
+- See your last request, what it really did and a way to take back only that. "Conversation" shows all of them with the full answers. They are kept only in your browser.
+- Do all of it by voice, in your own words, with no button to press. The examples are only a start, and there is no list to learn: "go back five pages and read slower", "take me to the middle", "open the second one in Marathi".
 - When Kitabolo does not understand, or cannot do something, it says so aloud, asks a short question and then goes on reading.
 - See all your searches again with what they found, and ask for more results without repeats. The list is kept only in your browser.
 - Keep reading while the room talks. Kitabolo tries to ignore speech that is not meant for it, and asks when it is unsure. So far this is tested with typed phrases, not with real voices in a noisy room.
 - Add your own EPUB, PDF or text books, a scanned PDF of up to 1,000 pages, or a photo of a printed page. A scan opens as soon as its first page is read. Kitabolo reads the next two pages while you read, and other pages when you open them. The page numbers are those of the PDF. In a scan you can search only the pages read so far. In all your books you can ask for a scene in one language and find it in a book in another. Only your browser can open your books.
+- No file of your own yet? "Add a book" lists sites with free ebooks, such as Project Gutenberg, Standard Ebooks and Wikisource, and shops. A bought ebook opens only if its file is not locked.
+- Turn pages as fast as you like. Kitabolo keeps its requests under what Sarvam allows in a minute, puts the page you are on first, drops pages you have already passed, and asks a second model when the first one is full. If a translation is still slow, you see the original until it arrives.
 - Find the books and articles you opened, and the books you added, on one shelf, each with how far you are.
 
 ## Your voice and your searches
@@ -56,7 +61,8 @@ Each request also carries what is needed to understand it:
 
 - the open book, page and settings, and any pages just found
 - up to four requests from the last ten minutes, so that "a little more" makes sense
-- the titles and authors of up to ten books and articles on your shelf
+- the titles and authors of the last eight books and articles on your shelf, and of up to four older ones, or ones it found before, that your words may be about
+- the short note about your taste, if there is one, and the words of the search whose results are on the screen
 - the titles and authors of books you added yourself
 
 When you ask for something to read, the search words go to Wikipedia and its sister sites, to StoryWeaver for children's stories, and to Exa or RustXNG if you set them up. Your voice and name do not.

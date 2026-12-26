@@ -80,6 +80,7 @@ pub async fn reply(
     sarvam: &Sarvam,
     before: &[(String, String)],
     said: &str,
+    known: Option<&str>,
     occasion: &str,
     language: &str,
 ) -> Result<Option<(String, Vec<String>)>> {
@@ -91,7 +92,11 @@ pub async fn reply(
         .map(|(reader, answer)| (reader.as_str(), format!("REPLY: {answer}\nCHOICES: NONE")))
         .collect();
     let before: Vec<(&str, &str)> = before.iter().map(|(r, a)| (*r, a.as_str())).collect();
-    Ok(read(&sarvam.follow(&system, &before, said, 200).await?))
+    let said = match known {
+        Some(known) => format!("(What you know about them: {known})\n{said}"),
+        None => said.to_owned(),
+    };
+    Ok(read(&sarvam.follow(&system, &before, &said, 200).await?))
 }
 
 #[cfg(test)]

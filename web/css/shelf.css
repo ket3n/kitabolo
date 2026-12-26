@@ -94,3 +94,16 @@ li:is(:hover, :focus-within) > .remove { opacity: 1; }
   .stand .cover, #blank { transition: none; }
   #blank .art path { animation: none; }
 }
+
+/* Sites with books for those who have no file yet. */
+#places { display: none; margin-top: 30px; padding-top: 20px; border-top: 1px solid var(--rule); max-width: 760px; color: var(--soft); }
+[data-state=empty] #places { display: block; }
+#places p { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 22px; }
+#places a { font-size: 17px; text-decoration: none; }
+#places small { display: block; margin-top: 10px; font-size: 15px; }
+[data-view=add] #adding { justify-content: safe center; overflow: auto; scrollbar-width: none; }
+#blank { flex: none; }
+@media (max-width: 760px), (max-height: 800px) {
+  [data-state=empty] #blank { --w: 74px; }
+  #adding { padding-top: 6px; }
+}

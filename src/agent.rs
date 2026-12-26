@@ -297,8 +297,9 @@ fn at_once(intent: &Intent, said: &str, screen: &Screen) -> Option<Plan> {
     let (most, sure) = match intent.kind.as_str() {
         "stop" => (3, 0.6),
         "sleep" => (4, 0.6),
-        "help" => (8, 0.7),
+        "help" => (8, 0.3),
         "undo" => (3, 0.85),
+        "goback" if screen.open.is_none() => (4, 0.6),
         "next" | "back" if intent.single => (2, 0.8),
         _ => return None,
     };
@@ -410,7 +411,8 @@ pub async fn respond(
         let elsewhere = plan.steps.len() == 1
             && !plan.only(&intent.kind)
             && SCREENS.iter().any(|s| plan.only(s));
-        if elsewhere && intent.sure >= SURE_MEANT && SCREENS.contains(&intent.kind.as_str()) {
+        let heard = SCREENS.contains(&intent.kind.as_str()) || intent.kind == "more";
+        if elsewhere && intent.sure >= SURE_MEANT && heard {
             return simple(&intent.kind, screen).unwrap_or(plan);
         }
         if intent.kind == "goback" || !plan.has("goback") {

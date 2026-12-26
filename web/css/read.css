@@ -45,7 +45,7 @@ body:not([data-view=read]) :is(#reader, #book) { display: none; }
 #contents button:hover, #contents .here button { color: var(--ink); }
 .calm #contents, .noted #contents { opacity: 0; pointer-events: none; }
 
-#book { position: absolute; z-index: 1; inset: 0; top: -14px; margin: auto; width: min-content; height: var(--high); perspective: 3800px; touch-action: pan-y; user-select: none; cursor: default; }
+#book { position: absolute; z-index: 1; inset: var(--from) 0 auto; margin: auto; width: min-content; height: var(--high); perspective: 3800px; touch-action: pan-y; user-select: none; cursor: default; }
 .flow { position: absolute; left: 0; top: 0; width: var(--text); font: 400 var(--letters, 20px)/var(--row) Page, Anek, serif; font-optical-sizing: auto; text-align: left; hyphens: auto; hyphenate-limit-chars: 7 3 3; }
 #book > .flow { height: var(--lines); columns: var(--text); column-gap: 40px; column-fill: auto; orphans: 1; widows: 1; visibility: hidden; }
 .flow p { margin: 0; text-indent: 1.5em; }
@@ -101,9 +101,6 @@ body:not([data-view=read]) :is(#reader, #book) { display: none; }
   .noted #text { translate: none; }
   .note { position: static; width: auto; margin: 14px 0 6px; padding-left: 18px; border-left: 2px solid var(--you); }
 }
-@media (max-width: 899px) {
-  #book { top: -22px; }
-}
 @media (max-width: 760px) {
   #reader { inset: 86px 0 124px; }
   #text { padding-top: 20vh; }
@@ -112,3 +109,15 @@ body:not([data-view=read]) :is(#reader, #book) { display: none; }
 @media (prefers-reduced-motion: reduce) {
   #marker, #text { transition: none; }
 }
+
+/* While a page is on its way the old one steps back and does not take taps. */
+#book, #reader { transition: opacity .3s; }
+.changing :is(#book, #reader) { opacity: .16; pointer-events: none; }
+.changing :is(#back, #next, #own, #tome, #original) { opacity: .4; cursor: default; }
+#changing { position: absolute; z-index: 3; left: 50%; top: 44%; display: grid; justify-items: center; gap: 16px; translate: -50% -50%; padding: 22px 34px; text-align: center; font-size: 21px; background: var(--bg); box-shadow: 0 0 26px 22px var(--bg); animation: come .3s both; }
+#changing p { padding: 0 24px; }
+#changing .progress { width: 220px; }
+#changing .progress i { transition-duration: 5s; transition-timing-function: cubic-bezier(.1, .7, .3, 1); }
+body:not(.changing) #changing .progress i { transition-duration: .25s; }
+.changing:has(#changing.low) :is(#book, #reader) { opacity: 1; }
+#changing.low { padding: 0; background: none; box-shadow: none; top: auto; bottom: 126px; gap: 10px; font-size: 18px; }

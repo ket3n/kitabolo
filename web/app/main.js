@@ -8,11 +8,17 @@ import { dressReader, goBack, goHome, listen, onRowBack, onWord, openFound, orig
 import { backToRow, drawSearches, forget, onOpen, showHistory } from "./results.js";
 import * as scroll from "./scroll.js";
 import { draw, refresh, showShelf } from "./shelf.js";
+import { close as closeTalk, draw as drawTalk } from "./talk.js";
 import { home } from "./stage.js";
 import { drawBack, way } from "./trail.js";
+import { changing } from "./wait.js";
 
 const TRY_AGAIN = 3000;
+let lastEar = "";
 const byHand = act => (...given) => { cancel(); return Promise.resolve(act(...given)).catch(trouble); };
+
+// Turning again while a page is still on its way would only pile up requests.
+const inTurn = act => (...given) => changing() ? undefined : byHand(act)(...given);
 
 async function dress(code) {
   state.labels = await get(`/api/labels?language=${code}`);
@@ -29,16 +35,18 @@ async function dress(code) {
   dressReader();
   draw();
   drawSearches();
+  drawTalk();
+  if (lastEar) showEar(lastEar);
 }
 onDress(dress);
 onFull(() => tell(t("not_kept"), [], 9000));
 addEventListener("storage", () => { draw(); drawSearches(); });
 
-let lastEar = "";
 function showEar(ear) {
   if (ear !== lastEar && way.here.place === "home" && !$("said").textContent) home();
   lastEar = ear;
   $("micoff").hidden = ear !== "dozing";
+  $("rest").textContent = ear === "on" ? t("short_sleep") : ear === "dozing" ? t("short_wake") : "";
   $("ear").setAttribute("aria-label", `${t({ on: "ear_on", dozing: "ear_dozing" }[ear] ?? "ear_off")}. ${t(ear === "on" ? "sleep" : "wake")}`);
   if (ear === "blocked") tell(t("blocked"), [], 0);
   else if (ear === "off" && $("caption").textContent === t("goodnight")) hush();
@@ -59,18 +67,18 @@ $("goback").onclick = byHand(goBack);
 $("library").onclick = byHand(() => showShelf());
 $("all").onclick = byHand(showHistory);
 $("forgetall").onclick = () => forget([...memory.searches], t("searches_cleared"));
-$("own").onclick = byHand(() => setMode("own"));
-$("tome").onclick = byHand(() => aloud.on || listen());
+$("own").onclick = inTurn(() => setMode("own"));
+$("tome").onclick = inTurn(() => aloud.on || listen());
 $("play").onclick = byHand(() => aloud.on ? pause() : listen());
-$("next").onclick = byHand(() => held() ? paper.turn(1) : scroll.skip(1));
-$("back").onclick = byHand(() => held() ? paper.turn(-1) : scroll.skip(-1));
+$("next").onclick = inTurn(() => held() ? paper.turn(1) : scroll.skip(1));
+$("back").onclick = inTurn(() => held() ? paper.turn(-1) : scroll.skip(-1));
 $("smaller").onclick = byHand(() => changeLetters(memory.letters - 1));
 $("bigger").onclick = byHand(() => changeLetters(memory.letters + 1));
 $("speed").oninput = () => changeSpeed(Number($("speed").value));
 $("opens").onchange = () => { memory.opens = $("opens").value; remember(); };
 $("follow").onchange = () => { memory.follow = $("follow").value; look(); scroll.spoken(); };
 $("rustle").onchange = () => { memory.rustle = $("rustle").checked; remember(); };
-$("original").onclick = byHand(() => original());
+$("original").onclick = inTurn(() => original());
 document.querySelectorAll("#papers button").forEach(el => { el.onclick = () => changePaper(el.value); });
 $("language").onchange = byHand(() => changeLanguage($("language").value));
 
@@ -90,6 +98,7 @@ $("typing").onsubmit = e => {
 
 addEventListener("keydown", e => {
   if (e.key === "Escape") {
+    if (closeTalk()) return;
     if (!$("typing").hidden) return typing(false);
     if (!$("options").hidden) return settings(false);
     if (document.querySelector(".note, .meaning")) { scroll.closeNote(); return paper.closeMeaning(); }
@@ -99,7 +108,7 @@ addEventListener("keydown", e => {
   const way = { ArrowRight: 1, PageDown: 1, " ": 1, ArrowLeft: -1, PageUp: -1 }[e.key];
   if (!way || !reading() || !held() || e.key === " " && e.target.matches("button, a")) return;
   e.preventDefault();
-  byHand(paper.turn)(way);
+  inTurn(paper.turn)(way);
 });
 
 async function begin() {

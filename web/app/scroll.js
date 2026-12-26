@@ -1,6 +1,6 @@
 import { $, button, get, isArticle, make, memory, minutes, own, reading, remember, send, still, t } from "./base.js";
 import { aloud, confirm, hush, moodNow, setMood, tell, trouble } from "./mood.js";
-import { first, last, load, mine, numberOf, open, prepare, same, sentenceAt, shown, stayed, underline, wordless } from "./text.js";
+import { first, languageOf, last, load, mine, numberOf, open, prepare, same, sentenceAt, shown, stayed, underline, wordless } from "./text.js";
 import { halt, sing, speak, voice } from "./voice.js";
 
 const SCENE_LETTERS = 700, SHORT_SCENE = 450, MOST_WORDLESS = 3;
@@ -42,12 +42,14 @@ function sectionOf(block, near) {
     if (!words.length) return;
     const p = make("p", "", block.heads.has(i) ? "head" : ""), gap = near === undefined ? -1 : i - near + 1;
     Object.assign(p.dataset, { id: block.id, i });
+    p.lang = languageOf(block, i);
     if (block.heads.has(i)) Object.assign(p, { role: "heading", ariaLevel: 3 });
     if (gap >= 0 && gap < 3) { p.classList.add("lit"); p.style.setProperty("--i", gap); p.onanimationend = e => { if (e.target === p) p.classList.remove("lit"); }; }
     p.append(...words.flatMap(word => [make("span", word), " "]));
     section.append(p);
   });
   if (block.trouble) tell(block.trouble, [[t("retry"), () => { hush(); retry(block); }]], 0);
+  else if (block.late) tell(t("slow_words"), [], 0);
   return section;
 }
 async function retry(block) {
@@ -55,6 +57,8 @@ async function retry(block) {
   try { const again = await load(block.id, block.state === "failed" || Boolean(block.trouble)); replace(again); } catch (error) { return trouble(error); }
   setMood("ready");
 }
+// Shows a translation that arrived late, unless its page is being read aloud and the words must stay.
+export function better(block) { if (page.blocks.includes(block) && !aloud.on) replace(block); }
 function replace(block) {
   page.blocks = page.blocks.map(one => one.id === block.id ? block : one);
   text.querySelector(`[data-block="${block.id}"]`)?.replaceWith(sectionOf(block));
@@ -277,7 +281,7 @@ export async function readAloud(again = false) {
   setMood("ready");
   const fetched = new Map(), sound = (line, id) => {
     if (!line) return null;
-    if (!fetched.has(line[0])) { const got = send("/api/speak", { text: said(line), language: shown(), page: id }); got.catch(() => {}); fetched.set(line[0], got); }
+    if (!fetched.has(line[0])) { const got = send("/api/speak", { text: said(line), language: line[0].parentNode.lang || shown(), page: id }); got.catch(() => {}); fetched.set(line[0], got); }
     return fetched.get(line[0]);
   };
   const after = async at => { const all = paras(), n = all.indexOf(at); if (all[n + 1]) return all[n + 1]; return await add(1) ? paras()[n + 1] : null; };

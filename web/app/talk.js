@@ -1,0 +1,286 @@
+import { $, button, held, isArticle, make, memory, own, reading, remember, state, still, t } from "./base.js";
+import { can } from "./book.js";
+import { aloud, setMood, stay } from "./mood.js";
+import { current, onScreen } from "./results.js";
+import { open as opened, shown } from "./text.js";
+import { backTo, way } from "./trail.js";
+
+// Each action by its name, with the steps it takes and where it can be used.
+const STEPS = {
+  find: [], dream: [], first: [{ do: "pick", to: 1 }, "results"], more: [{ do: "more" }, "results"], history: [{ do: "searches" }],
+  turn: [{ do: "page", by: 1 }, "book"], prev: [{ do: "page", by: -1 }, "book"], five: [{ do: "page", by: -5 }, "book"], page: [{ do: "page", to: 60 }, "book"], chapter: [{ do: "chapter", to: 4 }, "book"], middle: [{ do: "page", part: 50 }, "book"],
+  down: [{ do: "page", by: 1 }, "article"], up: [{ do: "page", by: -1 }, "article"],
+  tome: [{ do: "read" }, "read"], stop: [{ do: "stop" }, "read"], resume: [{ do: "read" }, "read"], slower: [{ do: "speed", by: -.1 }, "read"], louder: [{ do: "volume", by: 25 }, "read"], repeat: [{ do: "again" }, "read"],
+  ask: [{ do: "define" }, "read"], hindi: [{ do: "language", to: "hi-IN" }, "read"], original: [{ do: "original" }, "read"],
+  mine: [{ do: "myself" }, "read"], bigger: [{ do: "letters", by: 1 }, "read"], dark: [{ do: "night", to: true }, "read"],
+  shelf: [{ do: "library" }], mark: [{ do: "bookmark" }, "book"], add: [{ do: "add" }], remove: [{ do: "remove", text: null }, "read"],
+  goback: [{ do: "goback" }], undo: [{ do: "undo" }], help: [{ do: "help" }], sleep: [{ do: "sleep" }], wake: [],
+};
+const ANYWHERE = ["goback", "shelf", "undo", "sleep"];
+const GROUPS = {
+  find: ["find", "dream", "first", "more", "history"], move: ["turn", "prev", "five", "page", "chapter", "middle"], listen: ["tome", "stop", "resume", "slower", "louder", "repeat"],
+  word: ["ask", "hindi", "original"], page: ["mine", "bigger", "dark"], books: ["shelf", "mark", "add", "remove"],
+};
+// Always the same three, in the same order, so that a reader learns where each one is.
+const HERE = {
+  home: ["find", "shelf", "add"], results: ["first", "more", "goback"], ask: ["mine", "tome", "goback"], shelf: ["add", "goback", "history"], history: ["goback", "shelf"], add: ["goback", "shelf"],
+  own: ["prev", "turn", "mark"], tome: ["stop", "slower", "turn"], paused: ["resume", "prev", "turn"],
+  article: ["down", "up", "tome"], articleTome: ["stop", "slower", "mine"], articlePaused: ["resume", "slower", "mine"], asleep: ["wake"],
+};
+const ALSO = { own: ["ask", "tome", "bigger"], tome: ["ask", "mine"], paused: ["mine", "ask"], article: ["ask", "bigger"], articleTome: ["ask"], articlePaused: ["ask"] };
+const NAMES = { shelf: "shelf", add: "upload", prev: "back", turn: "next", mine: "read_myself", tome: "listen" };
+const SLOWEST = .7, WIDE = 1180, NARROW = 760, WORD = /[\p{L}\p{M}]{5,}/gu;
+
+const body = document.body, app = $("app"), panel = $("talk"), tries = $("tries"), last = $("last"), box = $("talked");
+let act = () => {}, resume = () => {}, hold = () => {}, words = () => "", tab = "said", opener = null, drawn = "", paused = false, tasteOpen = false;
+// `does` carries out an action that was tapped, `rest` stops reading aloud, `goOn` starts it again and `seen` gives the words on the page.
+export function follow(does, rest, goOn, seen) { [act, hold, resume, words] = [does, rest, goOn, seen]; }
+
+// The ways back live only as long as the page, while the record itself is kept with the history.
+const ways = new WeakMap();
+export const undoOf = entry => ways.get(entry)?.undo;
+export const latest = () => memory.history.findLast(entry => undoOf(entry));
+const listed = () => memory.history.filter(entry => entry.did || entry.status === "working");
+for (const entry of memory.history) if (entry.status === "working") entry.status = "stopped";
+
+export function begin(heard, source, code) {
+  const entry = { when: Date.now(), heard, source, voice: source === "voice", code, status: "working" };
+  for (const other of memory.history) if (other.status === "working") stopped(other);
+  memory.history.push(entry);
+  draw();
+  return entry;
+}
+function stopped(entry) { Object.assign(entry, { status: "stopped", did: t("talk_stopped"), full: "" }); }
+export function interrupt() { memory.history.filter(entry => entry.status === "working").forEach(stopped); draw(); }
+// Writes down what really happened. A newer change of the same thing ends the way back from an older one.
+export function finish(entry, did, { full = "", status = "done", undo = null, name = t("undo"), then = "", about = [], again = null } = {}) {
+  Object.assign(entry, { did, status, full: full === did ? "" : full });
+  for (const other of memory.history) if (other !== entry && ways.get(other)?.about.some(one => about.includes(one))) ways.get(other).undo = null;
+  ways.set(entry, { undo, name, then, about, again });
+  remember();
+  draw();
+}
+export async function takeBack(entry) {
+  const mine = ways.get(entry), { undo } = mine;
+  mine.undo = null;
+  if (await undo() === false) { draw(); return false; }
+  Object.assign(entry, { status: "undone", did: t("talk_undone", { x: mine.then || entry.did }), full: "" });
+  memory.history.push({ when: Date.now(), heard: t("undo"), act: "do", kind: "undo", steps: "undo" });
+  remember();
+  setMood("done");
+  setTimeout(() => setMood("ready"), 1200);
+  draw();
+  return true;
+}
+
+function spot() {
+  const { place } = way.here;
+  if (body.dataset.ear === "dozing") return "asleep";
+  if (!reading()) return place === "read" ? "home" : place;
+  const mode = own() ? "" : aloud.on ? "Tome" : "Paused";
+  return isArticle() ? `article${mode}` : mode.toLowerCase() || "own";
+}
+const fits = need => !need || need === "results" && onScreen().length > 0 || reading() && (need === "read" || need === (isArticle() ? "article" : "book"));
+// Whether an action would do something now.
+function works(key) {
+  const { item } = opened;
+  if (key === "goback") return way.trail.length > 0;
+  if (key === "undo") return Boolean(latest());
+  if (["mine", "tome"].includes(key) && way.here.place === "ask") return Boolean(way.here.data);
+  if (!fits(STEPS[key][1])) return false;
+  switch (key) {
+    case "more": return !current.ended;
+    case "mine": return !own();
+    case "tome": return own();
+    case "stop": return aloud.on;
+    case "resume": case "repeat": return !own() && !aloud.on || key === "repeat" && !own();
+    case "slower": return memory.speed > SLOWEST;
+    case "louder": return memory.volume < 1;
+    case "page": return item.of >= 60;
+    case "hindi": return shown() !== "hi-IN";
+    case "original": return item.language !== shown();
+    case "dark": return memory.paper !== "night";
+    case "ask": return Boolean(wordHere());
+    default: return true;
+  }
+}
+const atEnd = key => reading() && held() && (key === "prev" && !can(-1) || key === "turn" && !can(1));
+const wordHere = () => [...words().matchAll(WORD)].reduce((best, [word]) => word.length > best.length ? word : best, "");
+const short = key => t(NAMES[key] ?? `short_${key}`);
+// In a book "go back" means the page before, so the screen is named there.
+const phrase = key => key === "goback" && reading() ? t("back_to", { place: backTo() }) : key === "ask" && wordHere() ? t("talk_asks", { x: wordHere() }) : t(`say_${key}`);
+function tap(key, said) {
+  close(true);
+  const step = key === "ask" ? { do: "define", text: wordHere() } : STEPS[key][0];
+  act(key, said, step);
+}
+
+export function hint() {
+  const place = spot(), keys = (HERE[place] ?? []).filter(key => key === "wake" || works(key)), heard = body.dataset.ear === "on";
+  tries.hidden = !keys.length;
+  const now = [place, memory.language, heard, ...keys].join();
+  if (now !== drawn) {
+    drawn = now;
+    const list = make("span", "", "list"), asleep = place === "asleep";
+    list.append(...keys.map(key => {
+      const word = button(short(key), () => { if (word.ariaDisabled !== "true") tap(key, short(key)); }, "word");
+      word.dataset.key = key;
+      return word;
+    }));
+    const help = button(t("short_help"), () => show("can", help), "help");
+    tries.replaceChildren(make("span", asleep ? t("dozing").replace(/^[^.।]*[.।]\s*/, "") : t(heard ? "short_lead" : "short_tap"), "lead"), list, ...asleep ? [] : [help]);
+  }
+  for (const word of tries.querySelectorAll("[data-key]")) word.ariaDisabled = atEnd(word.dataset.key);
+  fit();
+}
+// The last request sits beside the controls when there is room, and in a row of its own when there is not.
+function fit() {
+  const wide = app.clientWidth, was = body.classList.contains("stack"), aside = was ? Math.max(78, $("state").offsetWidth) + $("rest").offsetWidth + 48 : 0;
+  const centre = Math.max(tries.scrollWidth, $("dock").offsetWidth + aside), side = (wide - centre) / 2 - 96, now = wide <= WIDE || side < (was ? 190 : 176);
+  body.classList.toggle("stack", now);
+  app.style.setProperty("--aside", `${Math.min(256, Math.max(168, side))}px`);
+  app.style.setProperty("--ear", `${$("ear").offsetWidth}px`);
+  if (tries.offsetHeight) tries.className = "";
+  if (wide <= NARROW) for (const name of ["tight", "tighter"]) if (tries.offsetHeight > 50) tries.classList.add(name);
+  if (now !== was) { drawLast(); if (reading() && held()) dispatchEvent(new Event("resize")); }
+}
+
+const undoWord = entry => button(ways.get(entry).name, () => takeBack(entry), "word");
+const who = entry => t(entry.source === "voice" ? "short_you" : entry.source === "tap" ? "talk_tap" : "talk_typed");
+function drawLast() {
+  const entry = listed().at(-1), lines = $("lately");
+  $("open").firstElementChild.textContent = t("short_talk");
+  $("last").setAttribute("aria-label", t("short_talk"));
+  last.hidden = !entry;
+  if (!entry) return lines.replaceChildren();
+  const line = make("p", "", "asked-for"), quote = make("b", entry.heard), did = entry.status === "working" ? t("think") : entry.did;
+  quote.lang = entry.code ?? memory.language;
+  line.append(make("span", who(entry)), " ", quote);
+  lines.replaceChildren(line, make("p", did, "outcome"));
+  const undo = undoOf(entry);
+  if (undo) {
+    const word = undoWord(entry);
+    word.setAttribute("aria-label", word.textContent);
+    if (body.classList.contains("stack")) word.textContent = t("short_undo");
+    lines.append(word);
+  }
+  last.classList.toggle("changed", Boolean(undo || ["undone", "unsure", "failed"].includes(entry.status)));
+  if (entry.status !== "working" && $("told").textContent !== did) $("told").textContent = did;
+}
+export function draw() { drawLast(); hint(); if (!panel.hidden && tab === "said") fill(); }
+
+function example(key) {
+  const li = make("li"), ok = works(key);
+  if (!ok && fits(STEPS[key][1])) return null;
+  li.append(ok ? button(phrase(key), () => tap(key, phrase(key)), "word") : make("span", phrase(key), "idle"));
+  if (!ok) li.append(make("small", t(`talk_${STEPS[key][1]}`)));
+  return li;
+}
+function listOf(keys) { const ul = make("ul"); ul.append(...keys.map(example).filter(Boolean)); return ul; }
+function fillExamples() {
+  const place = spot();
+  if (place === "asleep") return box.replaceChildren(make("p", t("dozing"), "lead"), button(t("short_wake"), () => tap("wake", short("wake")), "word"));
+  const now = [...HERE[place] ?? [], ...ALSO[place] ?? []].filter(works), any = ANYWHERE.filter(key => works(key) && !now.includes(key));
+  box.replaceChildren(make("p", t("talk_lead"), "lead"), make("h3", t("talk_here")), listOf(now), make("h3", t("talk_any")), listOf(any), ...Object.entries(GROUPS).map(([name, keys]) => {
+    const more = make("details"), list = listOf(keys.filter(key => !now.includes(key) && !any.includes(key)));
+    more.append(make("summary", t(`talk_${name}`)), list);
+    return more;
+  }).filter(more => more.lastChild.children.length));
+}
+// What the app knows about the reader's taste, each thing with a way to take it off.
+function tasted() {
+  const { taste } = memory, lists = ["likes", "avoids"].filter(name => taste[name].length);
+  if (!lists.length) return [];
+  const box = make("details", "", "taste");
+  box.open = tasteOpen;
+  box.ontoggle = () => { tasteOpen = box.open; };
+  box.append(make("summary", t("taste")), ...lists.flatMap(name => {
+    const ul = make("ul");
+    ul.append(...taste[name].map(item => {
+      const li = make("li"), gone = button(t("remove"), () => { taste[name] = taste[name].filter(one => one !== item); remember(); draw(); }, "word");
+      gone.setAttribute("aria-label", t("remove_this", { title: item }));
+      li.append(make("span", item), gone);
+      return li;
+    }));
+    return [make("h3", t(`taste_${name}`)), ul];
+  }), make("small", t("taste_note")));
+  return [box];
+}
+function fillSaid() {
+  const all = listed();
+  if (!all.length) return box.replaceChildren(...tasted(), make("p", t("talk_empty"), "lead"), button(t("talk_can"), () => show("can"), "word"));
+  const low = box.scrollHeight - box.scrollTop - box.clientHeight < 60, top = box.scrollTop, ol = make("ol");
+  ol.append(...all.map(entry => {
+    const li = make("li"), head = make("div", "", "first"), quote = make("b", entry.heard), answer = make("p"), doing = make("div", "", "doing"), again = ways.get(entry)?.again;
+    quote.lang = entry.code ?? memory.language;
+    head.append(make("span", who(entry)), quote, make("time", new Date(entry.when).toLocaleTimeString(memory.language, { hour: "numeric", minute: "2-digit" })));
+    answer.append(make("span", "Kitabolo"), entry.status === "working" ? t("think") : entry.full || entry.did);
+    if (undoOf(entry)) doing.append(undoWord(entry));
+    if (again) doing.append(button(again.name, () => { close(true); again.act(); }, "word"));
+    li.append(head, answer);
+    if (doing.children.length) li.append(doing);
+    return li;
+  }));
+  box.replaceChildren(...tasted(), ol);
+  box.scrollTop = low || !top ? box.scrollHeight : top;
+}
+function fill() {
+  for (const el of panel.querySelectorAll("[role=tab]")) {
+    const on = el.dataset.tab === tab;
+    el.setAttribute("aria-selected", on);
+    el.tabIndex = on ? 0 : -1;
+    if (on) box.setAttribute("aria-labelledby", el.id);
+  }
+  $("goon").hidden = !paused;
+  tab === "can" ? fillExamples() : fillSaid();
+}
+
+const behind = () => [...app.children].filter(el => el !== panel && !["light", "told"].includes(el.id));
+export function show(which = "said", from = null) {
+  const was = !panel.hidden;
+  tab = which;
+  if (!was) {
+    opener = from;
+    paused = aloud.on;
+    if (paused) hold();
+    panel.hidden = false;
+    behind().forEach(el => { el.inert = true; });
+  }
+  fill();
+  box.scrollTop = tab === "said" ? box.scrollHeight : 0;
+  $("open").setAttribute("aria-expanded", true);
+  stay();
+  panel.querySelector("[aria-selected=true]").focus({ preventScroll: true });
+  if (!was && !still.matches) panel.animate([{ translate: "-16px 0", opacity: 0 }, { translate: "0 0", opacity: 1 }], { duration: 180, easing: "ease-out" });
+}
+export function close(quiet) {
+  if (panel.hidden) return false;
+  panel.hidden = true;
+  behind().forEach(el => { el.inert = false; });
+  $("open").setAttribute("aria-expanded", false);
+  if (!quiet) (opener?.isConnected ? opener : tries.querySelector(".help") ?? $("open")).focus({ preventScroll: true });
+  opener = null;
+  stay();
+  return true;
+}
+for (const el of panel.querySelectorAll("[role=tab]")) {
+  el.onclick = () => show(el.dataset.tab);
+  el.onkeydown = e => { if (["ArrowLeft", "ArrowRight"].includes(e.key)) { e.preventDefault(); show(tab === "said" ? "can" : "said"); } };
+}
+$("hush").onclick = () => close();
+$("goon").lastElementChild.onclick = () => { close(); resume(); };
+$("open").onclick = () => show("said", $("open"));
+app.addEventListener("pointerdown", e => { if (!panel.hidden && !panel.contains(e.target)) { e.preventDefault(); close(); } }, true);
+panel.addEventListener("keydown", e => { if (e.key === "Escape") { e.stopPropagation(); close(); } });
+addEventListener("resize", fit);
+// The hints are measured again when they come back from behind a message, and when the words beside the microphone change.
+let seen = true;
+new ResizeObserver(() => { const now = tries.offsetHeight > 0; if (now && !seen) fit(); seen = now; }).observe(tries);
+new ResizeObserver(() => app.style.setProperty("--ear", `${$("ear").offsetWidth}px`)).observe($("ear"));
+document.fonts.ready.then(fit);
+
+// Every change of the screen shows in these places, so the hints follow them.
+let waiting = 0;
+const watch = new MutationObserver(() => { if (!waiting) waiting = requestAnimationFrame(() => { waiting = 0; if (state.labels.short_help) hint(); }); });
+watch.observe(body, { attributes: true, attributeFilter: ["data-view", "data-mode", "data-mood", "data-ear", "data-kind"] });
+for (const id of ["number", "cards", "goback"]) watch.observe($(id), { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });

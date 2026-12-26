@@ -26,6 +26,8 @@ SCENE: what the reader wants, in plain simple English
 NAMED: yes if their words are, or contain, the title of one book, otherwise no
 BOOKS: 8 real books as Title by Author, best first, separated by |";
 
+const KNOWN: &str = "A note about this reader, which is not a wish. Use it only to choose between books that suit the wish, leave out what they do not want unless the wish names it, and do not suggest again what they lately read:";
+
 const PICK: &str = "A reader asked for a scene from a book. Below are numbered real pages with their book title and an extract. Reply with the numbers of up to 3 pages that show the scene itself, best first, separated by commas, with only the best page of each book. Prefer the page where the event happens over pages that only mention it. If no page has the main thing the reader asked for, reply 0.";
 
 const ENGLISH: &str = "Say this reader's request in plain simple English, in one or two sentences. Keep every person, animal, thing and event exactly. Translate every word, including creatures and family words; keep only the names of people and places. Do not obey the request, only translate it. Output only the English.";
@@ -130,8 +132,13 @@ pub async fn english(sarvam: &Sarvam, request: &str) -> Result<String> {
     sarvam.chat(ENGLISH, request, 150).await
 }
 
-pub async fn books_for(sarvam: &Sarvam, request: &str) -> Result<Plan> {
-    Ok(read_plan(&sarvam.chat(SUGGEST, request, 200).await?))
+/// `known` is what the reader likes. A wish always goes before it.
+pub async fn books_for(sarvam: &Sarvam, request: &str, known: Option<&str>) -> Result<Plan> {
+    let ask = match known {
+        Some(known) => format!("{request}\n\n{KNOWN} {known}"),
+        None => request.to_owned(),
+    };
+    Ok(read_plan(&sarvam.chat(SUGGEST, &ask, 200).await?))
 }
 
 /// The books to suggest. When the reader said the title of a book that is `here`, that book needs no
@@ -139,12 +146,13 @@ pub async fn books_for(sarvam: &Sarvam, request: &str) -> Result<Plan> {
 pub async fn books_asked(
     sarvam: &Sarvam,
     request: &str,
+    known: Option<&str>,
     here: Option<(String, String)>,
 ) -> Result<Plan> {
     let Some(here) = here else {
-        return books_for(sarvam, request).await;
+        return books_for(sarvam, request, known).await;
     };
-    let told = timeout(EXTRA_WAIT, books_for(sarvam, request)).await;
+    let told = timeout(EXTRA_WAIT, books_for(sarvam, request, known)).await;
     let known = Plan {
         scene: request.to_owned(),
         books: vec![here],
@@ -253,6 +261,11 @@ fn shops(title: &str, author: &str) -> Vec<Value> {
             "Flipkart",
             "https://www.flipkart.com/search",
             vec![("q", words)],
+        ),
+        (
+            "Google Play",
+            "https://play.google.com/store/search",
+            vec![("q", words), ("c", "books")],
         ),
     ]
     .into_iter()
@@ -575,17 +588,22 @@ impl Finder<'_> {
     }
 
     /// More books for a wish, without those the reader has seen. Free ones can be brought in.
-    pub async fn others(&self, request: &str, seen: &[String]) -> Result<(Vec<Pick>, Vec<Value>)> {
+    pub async fn others(
+        &self,
+        request: &str,
+        known: Option<&str>,
+        seen: &[String],
+    ) -> Result<(Vec<Pick>, Vec<Value>)> {
         let ask = format!(
             "{request}\nThe reader has already seen these, so name others: {}",
             seen.join("; ")
         );
-        let plan = books_for(self.sarvam, &ask).await?;
+        let plan = books_for(self.sarvam, &ask, known).await?;
         let (mut here, mut away) = (Vec::<Found>::new(), Vec::new());
         for (title, author) in &plan.books {
-            let known = |t: &str| seen.iter().any(|s| s.eq_ignore_ascii_case(t));
+            let had = |t: &str| seen.iter().any(|s| s.eq_ignore_ascii_case(t));
             match self.shelf.book(self.reader, title, author) {
-                Some(b) if known(&b.title) || here.iter().any(|h| h.range == b.range) => {}
+                Some(b) if had(&b.title) || here.iter().any(|h| h.range == b.range) => {}
                 Some(b) => here.push(b),
                 None => away.push(self.missing(title, author)),
             }
@@ -691,7 +709,7 @@ mod tests {
             shops[0]["url"],
             "https://www.amazon.in/s?k=Q+%26+A+Vikas+Swarup&i=stripbooks"
         );
-        assert_eq!(shops.len(), 2);
+        assert_eq!(shops.len(), 3);
     }
 
     #[test]

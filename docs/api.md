@@ -56,13 +56,15 @@ Only `text` and `language` are required, but the more of `screen` is filled in, 
 | --- | --- |
 | `voice` | `true` for speech. Speech not meant for the app is then ignored. |
 | `chat` | the questions and answers so far, as `[question, answer]`, at most 4 |
+| `taste` | what the reader likes, as `{"likes": [], "avoids": []}`, at most 8 of each. It comes from `/api/taste`. |
 | `agreed` | the kind of request the reader said yes to, or `"find"` to carry out a `find` step |
 | `open` | the title, page and page count of the open book, or null |
 | `cards` | the results on the screen, in order, so "the second one" works. At most 12. |
-| `past` | what is on the shelf, newest first, as `title: author`, with `, open now` after the one that is open. At most 12. |
+| `past` | what is on the shelf, newest first, as `title: author`, with `, open now` after the one that is open, and `, never opened, found earlier for: words` after one that was only found. At most 12. |
 | `confirming` | the question on the screen that waits for yes or no |
 | `last` | what the app did last, if it can still be undone |
 | `talk` | the last thing the app said back and the words it answered, as `Reader: … Kitabolo: …`, for about 45 seconds, or null |
+| `search` | the words of the search whose results are on the screen, so that "something shorter" changes it, or null |
 | `back` | the name of the screen that going back leads to, or null |
 | `now.held` | true while the book is shown as pages to read by oneself |
 | `recent` | up to 6 lines, `Reader: words. Steps: wrote.`, using `wrote` from earlier replies |
@@ -83,6 +85,7 @@ The reply always has `act` and `intent`:
 - `read`: true when the reader also asked to hear what is found, such as "tell me the story in which…".
 - `silent`: true when the sites for articles did not answer, so an empty list does not mean that there is nothing.
 - `missing`: a list of books that are not here. If `add` is a number, `/api/bring` can fetch that one. If it is null, no free copy is known, and `buy` lists shops as `{"shop": "Amazon", "url": "…"}`. Each `url` is the search page of that shop for this title and writer.
+- `asked`: the whole wish, when the words only changed the last search. Send it as `search` next time, and as `text` to `/api/more`.
 - `exact`: false when only the book was found, not the page. With `intent.kind` `book` it means that the scene was not found and these are similar books.
 - `beyond`: `asked` and `of`, with `act` `check` and `intent.kind` `beyond`, when the open book has no such page. The step opens its last page.
 - `unread`: scanned books of the reader that were searched only in part, with `scan.read` and `scan.pages`.
@@ -121,7 +124,8 @@ Every reply with steps has `feedback`, so that the reader can see what was done:
 | `GET /api/page/{id}/go/{to}` | `id` and `scene` of a chapter, where `to` is `start`, `next` or `back`, or null. Add `?scene=` with the paragraph the reader is at to find a chapter further down the same page. It is also null when a page on the way has not been read yet. |
 | `GET /api/page/{id}/contents?language=ta-IN` | the names of an article's parts in that language, in the order of `contents`. Ask with the first page. |
 | `GET /api/page/{id}/chapter?scene=4` | `title` of the chapter that paragraph is in, and `next`, the page where the next one starts. Either can be null. |
-| `POST /api/more` with `text`, `language`, `kind`, `plan`, `seen` | further `cards`, `pieces` and a list of `missing` books for an earlier search. `kind` is its `intent.kind`, `plan` comes from its reply, and `seen` has the `pages`, `titles` and `urls` already shown, at most 100 of each. All empty means that there is no more. |
+| `POST /api/taste` with `text`, `language`, `taste` | the note about the reader's taste with what they just said. Ask for it when `intent.taste` is true, and keep it on the page. |
+| `POST /api/more` with `text`, `language`, `kind`, `plan`, `seen`, `taste` | further `cards`, `pieces` and a list of `missing` books for an earlier search. `kind` is its `intent.kind`, `plan` comes from its reply, and `seen` has the `pages`, `titles` and `urls` already shown, at most 100 of each. All empty means that there is no more. |
 | `POST /api/article` with `site`, `language`, `title` from a piece | the first page of the article |
 | `POST /api/bring` with `id`, `text`, `language`, `plan`, `wanted` | fetches a missing book: `cards` and `exact`. `id` is the `add` of a missing book, `plan` comes from the reply and `wanted` is its `intent.kind`. |
 | `POST /api/answer` with `page`, `text`, `language` | `text`, an answer from the page. Add `sentence` to get the meaning of a word in it. |

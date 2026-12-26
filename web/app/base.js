@@ -15,6 +15,7 @@ const STORE = "kitabolo", MOST = { shelf: 120, searches: 60, lines: 2000, marks:
 export const memory = {
   key: [...crypto.getRandomValues(new Uint8Array(16))].map(n => n.toString(16).padStart(2, "0")).join(""),
   language: "", spoken: "", speed: 1, volume: 1, letters: 0, lights: true, paper: "white", follow: "both", rustle: true, opens: "", ear: true, met: false,
+  taste: { likes: [], avoids: [] },
   shelf: [], searches: [], lines: [], marks: [], history: [],
 };
 const kept = load(STORE, {});
@@ -36,7 +37,7 @@ addEventListener("storage", e => {
   });
   memory.shelf = join(told.shelf, (one, other) => one.first === other.first, (item, mine) => item.when > mine.when);
   memory.searches = join(told.searches, (one, other) => one.when === other.when, (item, mine) => item.found.length > mine.found.length);
-  for (const name of ["lines", "marks", "history"]) memory[name] = told[name];
+  for (const name of ["lines", "marks", "history", "taste"]) if (told[name]) memory[name] = told[name];
 });
 
 const body = document.body;

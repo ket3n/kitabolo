@@ -16,7 +16,7 @@ explain QUESTION: answer a question about the open page or its story
 define WORD: say what one word or phrase on the open page means. Write only that word, as it is said
 library, home, help, finished: open the shelf with the reader's books, the first screen, the help, or the list of finished scenes
 goback: return to the screen before this one, only when they speak of the results, the shelf or the last screen, never of pages. searches: the list of all they asked for before
-add: add a book or a file of their own. remove TITLE: take a book off the shelf, or remove alone for the open one
+add: add a book or a file of their own, also when they ask where to download or get free books, or where to buy one without naming it. remove TITLE: take a book off the shelf, or remove alone for the open one
 close: close the open book. done: they finished this scene. sleep: stop listening until called by name, when they tell Kitabolo itself to stop, be off or sleep. mute: turn the microphone itself off
 undo: take back what the app did last, when they say it was wrong. If they also say what they meant, put the right step after it
 say WORDS: speak to the reader, used alone

@@ -13,6 +13,7 @@ use crate::{
     shelf::{No, Shelf},
     sources::{self, Seen, Site},
     talk,
+    taste::Taste,
     told::{self, Refused},
 };
 use anyhow::{Context, Result, ensure};
@@ -42,6 +43,8 @@ use std::{
 };
 use tokio::sync::OwnedSemaphorePermit;
 
+/// How the page marks a book that was found before but not read.
+const NEVER_OPENED: &str = ", never opened, found earlier for: ";
 /// After this many replies the librarian chooses by herself.
 const MOST_QUESTIONS: usize = 2;
 const BARE_NO: usize = 2;
@@ -442,6 +445,8 @@ struct Ask {
     #[serde(default)]
     screen: Screen,
     #[serde(default)]
+    taste: Taste,
+    #[serde(default)]
     voice: bool,
     #[serde(default)]
     agreed: Option<String>,
@@ -466,11 +471,16 @@ impl Ask {
             talk,
             recent,
             back,
+            search,
             now,
             ..
         } = &self.screen;
         require(
-            self.chat.len() <= 4 && cards.len() <= 12 && past.len() <= 12 && recent.len() <= 6,
+            self.chat.len() <= 4
+                && cards.len() <= 12
+                && past.len() <= 12
+                && recent.len() <= 6
+                && self.taste.fits(),
             "That is too much at once.",
         )?;
         short(
@@ -487,6 +497,7 @@ impl Ask {
                 .chain(talk)
                 .chain(recent)
                 .chain(back)
+                .chain(search)
                 .chain([&now.title])
                 .chain(&self.agreed),
         )
@@ -528,7 +539,7 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
         .iter()
         .map(|(q, a)| format!("Librarian: {q}\nReader: {a}\n"))
         .collect();
-    let request = format!("{}\n{talk}", ask.text);
+    let mut request = format!("{}\n{talk}", ask.text);
     let before = conversation(&ask);
     let said = ask.chat.last().map_or(&ask.text, |(_, answer)| answer);
     let own = desk.app.shelf.own_books(&desk.reader);
@@ -540,6 +551,13 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
         ..ask.screen
     };
     let reading = screen.open.is_some();
+    let lately: Vec<&str> = screen
+        .past
+        .iter()
+        .filter(|b| !b.contains(NEVER_OPENED))
+        .map(|b| b.split(": ").next().unwrap_or(b))
+        .collect();
+    let known = ask.taste.told(&lately);
     let (_, spoken, _) = *language(&ask.language)?;
 
     let sorted = async {
@@ -573,7 +591,7 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
         );
         tokio::spawn(async move { agent::plan(&desk.sarvam, &said, &screen, &name).await })
     });
-    let (sorted, early) = tokio::join!(sorted, async {
+    let (sorted, mut early) = tokio::join!(sorted, async {
         if reading {
             None
         } else {
@@ -582,7 +600,20 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
     });
     let mut intent = sorted?;
     let understood = ms(clock);
-    if !ask.chat.is_empty() && intent.leaves_choice {
+    let changed = screen.search.is_some() && intent.changes_search();
+    if let Some(search) = screen.search.as_deref().filter(|_| changed) {
+        request = format!(
+            "{search}\nThe reader now changes that wish, and the change counts more than the wish: {said}"
+        );
+        early = None;
+        if intent.kind != "scene" {
+            intent.kind = "book".to_owned();
+        }
+        (intent.sure, intent.meant) = (1.0, 1.0);
+    }
+    // Someone whose taste is known can be answered at once when they leave the choice to the app.
+    let choosable = !ask.chat.is_empty() || ask.taste != Taste::default() && intent.searches();
+    if choosable && intent.leaves_choice {
         (intent.kind, intent.sure, intent.meant) = ("book".to_owned(), 1.0, 1.0);
     }
     if !ask.voice && intent.kind == "none" {
@@ -654,7 +685,15 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
         let reply = if enough {
             None
         } else {
-            talk::reply(&desk.sarvam, &before, said, occasion, spoken).await?
+            talk::reply(
+                &desk.sarvam,
+                &before,
+                said,
+                known.as_deref(),
+                occasion,
+                spoken,
+            )
+            .await?
         };
         if let Some((text, choices)) = reply {
             desk.said(&text, None);
@@ -728,7 +767,7 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
     }
     let (mut plan, mut answer) = if intent.kind == "book" {
         let here = desk.app.shelf.titled(&desk.reader, said);
-        let plan = books_asked(&desk.sarvam, &request, here).await?;
+        let plan = books_asked(&desk.sarvam, &request, known.as_deref(), here).await?;
         let answer = finder.suggest(&request, &plan).await?;
         (plan, answer)
     } else {
@@ -752,7 +791,7 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
     let scene = intent.kind == "scene";
     if scene && answer.picks.is_empty() && answer.missing.is_empty() {
         intent.kind = "book".to_owned();
-        plan = books_for(&desk.sarvam, &request).await?;
+        plan = books_for(&desk.sarvam, &request, known.as_deref()).await?;
         answer = finder.suggest(&request, &plan).await?;
         answer.exact = false;
     }
@@ -778,8 +817,27 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
     let pieces = looked.unwrap_or_default();
     Ok(Json(json!({
         "act": act, "intent": intent, "cards": cards, "pieces": pieces, "missing": answer.missing, "exact": answer.exact, "unread": unread, "silent": silent, "read": aloud,
-        "plan": plan, "ms": {"understand": understood, "find": ms(looking)},
+        "plan": plan, "asked": changed.then_some(&request), "ms": {"understand": understood, "find": ms(looking)},
     })))
+}
+
+#[derive(Deserialize)]
+struct Told {
+    text: String,
+    language: String,
+    #[serde(default)]
+    taste: Taste,
+}
+
+/// The reader's note about their taste, with what they just said. It is kept only by the page.
+async fn remember(desk: Desk, Json(told): Json<Told>) -> Result<Json<Taste>, Fail> {
+    desk.pace(Kind::Read)?;
+    require(told.taste.fits(), "That is too much at once.")?;
+    short([&told.text])?;
+    let (_, name, _) = *language(&told.language)?;
+    Ok(Json(
+        told.taste.learn(&desk.sarvam, &told.text, name).await?,
+    ))
 }
 
 #[derive(Deserialize)]
@@ -819,6 +877,8 @@ struct More {
     plan: Option<Plan>,
     #[serde(default)]
     seen: Seen,
+    #[serde(default)]
+    taste: Taste,
 }
 
 /// Further results for an earlier search, without the ones the reader has seen.
@@ -830,10 +890,13 @@ async fn more(desk: Desk, Json(more): Json<More>) -> Result<Json<Value>, Fail> {
         kind,
         plan,
         seen,
+        taste,
     } = &more;
     let shown = [seen.pages.len(), seen.titles.len(), seen.urls.len()];
     require(
-        shown.iter().all(|n| *n <= MOST_SEEN) && seen.urls.iter().all(|u| u.len() <= 2000),
+        taste.fits()
+            && shown.iter().all(|n| *n <= MOST_SEEN)
+            && seen.urls.iter().all(|u| u.len() <= 2000),
         "That is too much at once.",
     )?;
     short([text].into_iter().chain(&seen.titles))?;
@@ -848,7 +911,11 @@ async fn more(desk: Desk, Json(more): Json<More>) -> Result<Json<Value>, Fail> {
             let sense = finder.sense(text).await;
             picks = finder.further(text, plan, &sense, &seen.pages).await?;
         }
-        ("book", _) => (picks, missing) = finder.others(text, &seen.titles).await?,
+        ("book", _) => {
+            (picks, missing) = finder
+                .others(text, taste.told(&[]).as_deref(), &seen.titles)
+                .await?
+        }
         _ => {}
     }
     if picks.is_empty() && missing.is_empty() {
@@ -1329,6 +1396,7 @@ async fn serve(dir: &Path) -> Result<()> {
         .route("/api/hear", post(hear))
         .route("/api/ask", post(ask))
         .route("/api/more", post(more))
+        .route("/api/taste", post(remember))
         .route("/api/bring", post(bring))
         .route("/api/article", post(article))
         .route("/api/answer", post(answer))

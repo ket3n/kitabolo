@@ -30,6 +30,10 @@ pub fn letter(c: char) -> bool {
 }
 
 pub fn terms_of(text: &str, mut each: impl FnMut(&str)) {
+    words_of(text, |word, stem| each(stem.unwrap_or(word)));
+}
+
+pub fn words_of(text: &str, mut each: impl FnMut(&str, Option<&str>)) {
     let mut word = String::with_capacity(48);
     for c in text.chars().chain(std::iter::once(' ')) {
         if c.is_ascii_alphabetic() {
@@ -43,9 +47,8 @@ pub fn terms_of(text: &str, mut each: impl FnMut(&str)) {
         if word.len() >= 3 && !STOP.contains(&word.as_str()) {
             let stem = ["ing", "ed", "es", "s"]
                 .iter()
-                .find_map(|end| word.strip_suffix(end))
-                .unwrap_or(&word);
-            each(stem);
+                .find_map(|end| word.strip_suffix(end));
+            each(&word, stem);
         }
         word.clear();
     }

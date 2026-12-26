@@ -571,17 +571,13 @@ fn bears_name(article: &str, names: &[&str], said: &str) -> bool {
         || !whole.is_empty() && whole.iter().all(|w| heard.contains(w))
 }
 
-fn articles(cards: &[Value], missing: &[Value], scene: bool, named: Option<&str>) -> bool {
+fn articles(cards: &[Value], missing: &[Value], scene: bool, named: Option<&Value>) -> bool {
     if missing.is_empty() {
         return cards.is_empty();
     }
-    // The original of a book without a free copy here may still be on a free reading site.
-    let mut sold = missing.iter().filter(|m| m["add"].is_null());
     match named {
-        Some(title) => {
-            !cards.iter().any(|c| c["title"] == title) && sold.any(|m| m["title"] == title)
-        }
-        None => scene && sold.count() == missing.len(),
+        Some(book) => book.get("add").is_some_and(Value::is_null),
+        None => scene && missing.iter().all(|m| m["add"].is_null()),
     }
 }
 
@@ -841,6 +837,7 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
         };
         let mut plan = books_asked(&desk.sarvam, &wish, known.as_deref(), here).await?;
         finder.as_heard(&mut plan, titled.as_deref());
+        finder.keep_writer(&mut plan).await;
         let mut answer = finder.suggest(&request, &plan).await?;
         finder
             .add_free(&request, known.as_deref(), &mut answer)
@@ -877,11 +874,16 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
         .filter(|b| scene && !desk.app.shelf.whole(b.1.range.start))
         .map(|b| json!({"book": b.0, "title": b.2.title, "scan": desk.progress(b.0)}))
         .collect();
-    let asked_for = finder
-        .asked_for(&plan, &answer)
-        .filter(|_| !scene)
-        .map(|title| json!({"title": title, "open": titled.is_some(), "read": aloud}));
-    let looked = if articles(&cards, &answer.missing, scene, plan.named_title()) {
+    let named = answer.asked_for(&cards);
+    let asked_for = named.filter(|_| !scene).map(|(list, at, book)| {
+        json!({"title": book["title"], "list": list, "at": at, "open": titled.is_some(), "read": aloud})
+    });
+    let looked = if articles(
+        &cards,
+        &answer.missing,
+        scene,
+        named.map(|(_, _, book)| book),
+    ) {
         look().await
     } else {
         Ok(Vec::new())
@@ -1065,15 +1067,29 @@ async fn more(desk: Desk, Json(more): Json<More>) -> Result<Json<Value>, Fail> {
         }
         ("book", _) => {
             (picks, missing) = finder
-                .others(text, taste.told(&[]).as_deref(), &seen.titles)
+                .others(text, taste.told(&[]).as_deref(), seen)
                 .await?
         }
         _ => {}
     }
-    let cards: Vec<Value> = picks.iter().filter_map(|p| desk.card(p)).collect();
+    let cards: Vec<Value> = picks
+        .iter()
+        .filter_map(|p| desk.card(p))
+        .filter(|c| {
+            !seen.title(c["title"].as_str().unwrap_or_default())
+                && !seen.pages.iter().any(|id| c["id"] == *id)
+        })
+        .collect();
     if articles(&cards, &missing, false, None) {
         let sources = &desk.app.sources;
         pieces = sources.look(&desk.sarvam, text, code, name, seen).await?;
+        pieces.retain(|p| {
+            !desk
+                .app
+                .shelf
+                .article(&p.url)
+                .is_some_and(|id| seen.added(id))
+        });
     }
     let said = more_found(code, &cards, &missing, &pieces);
     if let Some(said) = &said {
@@ -1684,20 +1700,23 @@ mod tests {
     }
 
     #[test]
+    fn a_different_writers_card_does_not_rule_out_articles() {
+        let here = [json!({"title":"The Lost World", "author":"Arthur Doyle"})];
+        let sold = [json!({"title":"The Lost World", "author":"Michael Crichton", "add":null})];
+        assert!(articles(&here, &sold, false, Some(&sold[0])));
+    }
+
+    #[test]
     fn a_free_alternative_does_not_replace_a_missing_original() {
         let mixed = [
             json!({"title": "Kim", "add": null}),
             json!({"title": "Emma", "add": 1}),
         ];
-        assert!(articles(&[], &mixed, false, Some("Kim")));
-        assert!(!articles(&[], &mixed, false, Some("Emma")));
+        assert!(articles(&[], &mixed, false, Some(&mixed[0])));
+        assert!(!articles(&[], &mixed, false, Some(&mixed[1])));
         assert!(!articles(&[], &mixed, false, None));
-        assert!(!articles(
-            &[json!({"title":"Kim"})],
-            &mixed[..1],
-            false,
-            Some("Kim")
-        ));
+        let here = [json!({"title":"Kim"})];
+        assert!(!articles(&here, &mixed[..1], false, Some(&here[0])));
     }
 
     #[test]
@@ -1709,15 +1728,15 @@ mod tests {
         assert!(!articles(&here, &[], false, None));
         assert!(!articles(&[], &sold, false, None));
         assert!(!articles(&[], &free, false, None));
-        assert!(articles(&here, &sold, false, Some("Kim")));
-        assert!(!articles(&here, &sold, false, Some("Emma")));
-        assert!(!articles(&[], &free, false, Some("Kim")));
+        assert!(articles(&here, &sold, false, Some(&sold[0])));
+        assert!(!articles(&here, &sold, false, Some(&here[0])));
+        assert!(!articles(&[], &free, false, Some(&free[0])));
         assert!(articles(&[], &sold, true, None));
         assert!(!articles(&here, &[], true, None));
         assert!(!articles(&[], &free, true, None));
         let mixed = [free[0].clone(), json!({"title": "Other", "add": null})];
         assert!(!articles(&[], &mixed, true, None));
-        assert!(!articles(&[], &mixed, false, Some("Kim")));
+        assert!(!articles(&[], &mixed, false, Some(&mixed[0])));
     }
 
     #[test]

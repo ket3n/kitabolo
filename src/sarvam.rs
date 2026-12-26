@@ -290,6 +290,9 @@ impl Sarvam {
                 .pool_idle_timeout(Duration::from_secs(300))
                 .tcp_keepalive(Duration::from_secs(30))
                 .build()?,
+            #[cfg(test)]
+            key: None,
+            #[cfg(not(test))]
             key: std::env::var("SARVAM_API_KEY")
                 .ok()
                 .filter(|k| !k.trim().is_empty()),

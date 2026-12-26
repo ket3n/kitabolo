@@ -1,7 +1,10 @@
 use crate::index::{self, letter};
 use anyhow::Result;
 use serde::Serialize;
-use std::{collections::HashMap, path::Path};
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+};
 
 const LAST_FREE_YEAR: u32 = 1965;
 
@@ -13,6 +16,18 @@ const REFUSED: &[u32] = &[2518];
 
 /// Nationalism and nationalist are the same subject.
 const STEM: usize = 7;
+/// A few titles are a whole page long.
+const LONGEST_TITLE: usize = 300;
+
+fn shorter(title: String) -> String {
+    match title.char_indices().nth(LONGEST_TITLE) {
+        Some((end, _)) => {
+            let end = title[..end].rfind(' ').unwrap_or(end);
+            format!("{}…", &title[..end])
+        }
+        None => title,
+    }
+}
 
 #[derive(Default)]
 struct Editions {
@@ -29,12 +44,40 @@ pub struct Entry {
     pub free: bool,
     #[serde(skip)]
     pub people: String,
-    /// The words of the title and the subjects.
-    #[serde(skip)]
-    pub about: Vec<String>,
 }
 
-pub struct Catalogue(Vec<(Vec<String>, Entry)>);
+#[derive(Default)]
+pub struct Catalogue {
+    entries: Vec<(Vec<String>, Entry)>,
+    ids: HashMap<u32, u32>,
+    titles: HashMap<String, Vec<u32>>,
+    subjects: HashMap<String, Vec<u32>>,
+}
+
+fn subjects(text: &str, mut each: impl FnMut(String)) {
+    index::words_of(text, |word, stem| {
+        let root = stem.filter(|s| s.chars().count() >= 3).unwrap_or(word);
+        if root.chars().count() >= 3 {
+            each(root.chars().take(STEM).collect());
+        }
+    });
+}
+
+pub fn volume(title: &str) -> Option<&str> {
+    let mut words = title
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty());
+    words.find(|w| w.eq_ignore_ascii_case("vol") || w.eq_ignore_ascii_case("volume"))?;
+    words.next().map(|n| n.trim_start_matches('0'))
+}
+
+pub fn same_volume(a: &str, b: &str) -> bool {
+    match (volume(a), volume(b)) {
+        (Some(x), Some(y)) => x.eq_ignore_ascii_case(y),
+        (None, None) => true,
+        _ => false,
+    }
+}
 
 pub fn title_words(title: &str) -> Vec<String> {
     let low = title.to_lowercase().replace(['\'', '’'], "");
@@ -172,8 +215,8 @@ impl Catalogue {
                 seen.foreign += (&row[4] != "en" && !translated) as usize;
             }
         }
-        let mut out = Vec::new();
-        for row in rows.iter().filter(|row| &row[4] == "en") {
+        let mut out = Self::default();
+        for row in rows.into_iter().filter(|row| &row[4] == "en") {
             let id: u32 = row[0].parse()?;
             let people: Vec<&str> = row[5]
                 .split(';')
@@ -183,98 +226,126 @@ impl Catalogue {
             let free = out_of_copyright(&row[5])
                 && !REFUSED.contains(&id)
                 && (CHECKED.contains(&id) || !hidden_translator(&row[5], &editions));
-            let title = row[3].replace('\n', ": ");
-            out.push((
-                title_words(&title),
+            let title = row[3].lines().collect::<Vec<_>>().join(": ");
+            let n = out.entries.len() as u32;
+            out.ids.insert(id, n);
+            let words = title_words(&title);
+            for word in &words {
+                out.titles.entry(word.clone()).or_default().push(n);
+            }
+            if free {
+                subjects(&format!("{title} {}", &row[6]), |word| {
+                    let list = out.subjects.entry(word).or_default();
+                    if list.last() != Some(&n) {
+                        list.push(n);
+                    }
+                });
+            }
+            out.entries.push((
+                words,
                 Entry {
                     id,
-                    title,
+                    title: shorter(title),
                     author: people.first().map(|p| spoken_name(p)).unwrap_or_default(),
                     free,
                     people: row[5].to_owned(),
-                    about: index::unique_terms(&format!("{} {}", &row[3], &row[6])),
                 },
             ));
         }
-        Ok(Self(out))
+        Ok(out)
     }
 
     /// Free books whose title or subjects have the most of these words, the rarest words first.
     pub fn about(&self, words: &str, most: usize) -> Vec<&Entry> {
-        let stem = |w: &str| w.chars().take(STEM).collect::<String>();
-        let mut stems: Vec<String> = index::unique_terms(words)
-            .iter()
-            .filter(|w| w.chars().count() > 2)
-            .map(|w| stem(w))
-            .collect();
+        let mut stems = Vec::new();
+        subjects(words, |word| stems.push(word));
         stems.sort_unstable();
         stems.dedup();
-        // A short word stands for itself, because India is not about the Indians of North America.
-        let has = |e: &Entry, stem: &str| {
-            let whole = stem.chars().count() < STEM;
-            let same = |w: &String| w == stem || !whole && w.starts_with(stem);
-            e.about.iter().any(same)
-        };
-        let free: Vec<(&Entry, Vec<bool>)> = self
-            .0
-            .iter()
-            .filter(|(_, e)| e.free)
-            .map(|(_, e)| (e, stems.iter().map(|s| has(e, s)).collect::<Vec<_>>()))
-            .filter(|(_, found)| found.contains(&true))
-            .collect();
-        let weights: Vec<f32> = (0..stems.len())
-            .map(|n| free.iter().filter(|(_, found)| found[n]).count() as f32)
-            .map(|count| (self.0.len() as f32 / (1.0 + count)).ln())
-            .collect();
-        let mut scored: Vec<(f32, &Entry)> = free
-            .into_iter()
-            .map(|(e, found)| {
-                let score = found.iter().zip(&weights).filter(|f| *f.0).map(|f| f.1);
-                (score.sum(), e)
-            })
-            .collect();
-        scored.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.id.cmp(&b.1.id)));
-        let mut out: Vec<&Entry> = Vec::new();
-        for (_, entry) in scored {
-            if out.len() == most {
-                break;
-            }
-            if !out
-                .iter()
-                .any(|o| title_words(&o.title) == title_words(&entry.title))
-            {
-                out.push(entry);
+        let mut scores = rustc_hash::FxHashMap::default();
+        for list in stems.iter().filter_map(|s| self.subjects.get(s)) {
+            let weight = (self.entries.len() as f32 / (1 + list.len()) as f32).ln();
+            for &n in list {
+                *scores.entry(n).or_insert(0.0_f32) += weight;
             }
         }
-        out
+        let mut scored: Vec<_> = scores
+            .into_iter()
+            .map(|(n, score)| (score, &self.entries[n as usize].1))
+            .collect();
+        scored.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then(a.1.id.cmp(&b.1.id)));
+        let mut seen = HashSet::new();
+        scored
+            .into_iter()
+            .map(|(_, e)| e)
+            .filter(|e| seen.insert((&e.title, &e.author)))
+            .take(most)
+            .collect()
     }
 
     /// A free book with exactly this title, by this writer if one is given.
     pub fn titled(&self, title: &str, author: Option<&String>) -> Option<&Entry> {
-        let asked = title_words(title);
-        let mut same = self.0.iter().filter(|(words, _)| *words == asked);
-        let by = |e: &Entry| author.is_none_or(|a| same_writer(a, &e.author) == Some(true));
-        let same = same.find(|(_, e)| e.free && by(e));
-        same.map(|(_, e)| e)
+        let found = self.best(title, |asked, words, e| {
+            let by = author.is_none_or(|a| same_writer(a, &e.author) == Some(true));
+            (asked == words && e.free && by).then_some(1.0)
+        });
+        found.filter(|(_, ambiguous)| !ambiguous).map(|(e, _)| e)
     }
 
     pub fn get(&self, id: u32) -> Option<&Entry> {
-        self.0.iter().map(|e| &e.1).find(|e| e.id == id)
+        Some(&self.entries[*self.ids.get(&id)? as usize].1)
     }
 
     pub fn find(&self, title: &str, author: &str) -> Option<&Entry> {
+        let found = self.best(title, |asked, words, e| {
+            let score = likeness(asked, author, words, &e.author) + 0.05 * e.free as u8 as f32;
+            (score >= 0.75).then_some(score)
+        });
+        found.map(|(e, _)| e)
+    }
+
+    /// The best match, the oldest edition first, and whether another writer has one as good.
+    fn best(
+        &self,
+        title: &str,
+        score: impl Fn(&[String], &[String], &Entry) -> Option<f32>,
+    ) -> Option<(&Entry, bool)> {
         let asked = title_words(title);
-        self.0
+        let mut candidates: Vec<u32> = asked
             .iter()
-            .map(|(words, e)| {
-                (
-                    likeness(&asked, author, words, &e.author) + 0.05 * e.free as u8 as f32,
-                    e,
-                )
-            })
-            .filter(|(score, _)| *score >= 0.75)
-            .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.id.cmp(&a.1.id)))
-            .map(|(_, e)| e)
+            .filter_map(|w| self.titles.get(w))
+            .flatten()
+            .copied()
+            .collect();
+        candidates.sort_unstable();
+        candidates.dedup();
+        let mut best: Option<&Entry> = None;
+        let mut highest = 0.0;
+        let mut ambiguous = false;
+        for n in candidates {
+            let (words, entry) = &self.entries[n as usize];
+            let Some(mut rank) = score(&asked, words, entry) else {
+                continue;
+            };
+            if !same_volume(title, &entry.title) {
+                continue;
+            }
+            if title.eq_ignore_ascii_case(&entry.title) {
+                rank += 1.0;
+            }
+            if rank > highest {
+                highest = rank;
+                best = Some(entry);
+                ambiguous = false;
+            } else if rank == highest
+                && let Some(old) = best
+            {
+                ambiguous |= old.author != entry.author;
+                if entry.id < old.id {
+                    best = Some(entry);
+                }
+            }
+        }
+        best.map(|e| (e, ambiguous))
     }
 }
 
@@ -350,6 +421,70 @@ mod tests {
         assert!(out_of_copyright("Writer, A., 1880-1965"));
         assert!(!out_of_copyright("Writer, A., 1880-1966"));
         assert!(!out_of_copyright("Green, Edwin, active 1880-1932"));
+    }
+
+    #[test]
+    fn a_page_long_title_is_cut_between_words() {
+        let cut = shorter("word ".repeat(200));
+        assert!(cut.ends_with("word…") && cut.chars().count() <= LONGEST_TITLE);
+        assert_eq!(shorter("Kim".to_owned()), "Kim");
+    }
+
+    fn volumes() -> Catalogue {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("list.csv");
+        let rows = [
+            "Text#,Type,Issued,Title,Language,Authors,Subjects",
+            "7586,Text,,The Caxtons: A Family Picture — Volume 01,en,\"Lytton, Edward, 1803-1873\",Kings",
+            "7587,Text,,The Caxtons: A Family Picture — Volume 02,en,\"Lytton, Edward, 1803-1873\",Kings",
+            "21,Text,,Historic Tales: American,en,\"Morris, Charles, 1833-1922\",History",
+            "22,Text,,Historic Tales: German,en,\"Morris, Charles, 1833-1922\",History",
+            "31,Text,,A Sea of Songs,en,\"One, A., 1833-1922\",Verse",
+            "32,Text,,A Sea of Songs,en,\"Two, B., 1833-1922\",Verse",
+        ];
+        std::fs::write(&file, rows.join("\n")).unwrap();
+        Catalogue::open(&file).unwrap()
+    }
+
+    #[test]
+    fn a_volume_is_a_different_book() {
+        let list = volumes();
+        let second = &list.get(7587).unwrap().title;
+        assert_eq!(list.titled(second, None).map(|e| e.id), Some(7587));
+        assert_eq!(list.find(second, "Edward Lytton").map(|e| e.id), Some(7587));
+        assert!(list.titled("A Sea of Songs", None).is_none());
+        let two = list.titled("A Sea of Songs", Some(&"B. Two".to_owned()));
+        assert_eq!(two.map(|e| e.id), Some(32));
+        assert!(list.titled("The Caxtons", None).is_none());
+        assert!(list.find("The Caxtons", "Edward Lytton").is_none());
+        assert!(
+            list.find("The Caxtons: A Family Picture — Volume 03", "Edward Lytton")
+                .is_none()
+        );
+        assert_eq!(list.about("kings", 5).len(), 2);
+    }
+
+    #[test]
+    fn a_full_title_goes_before_the_main_title_alone() {
+        let list = volumes();
+        let first = list.find("Historic Tales", "Charles Morris");
+        assert_eq!(first.map(|e| e.id), Some(21));
+        assert_eq!(
+            list.titled("Historic Tales: German", None).map(|e| e.id),
+            Some(22)
+        );
+        assert_eq!(
+            list.find("Historic Tales: American", "Charles Morris")
+                .map(|e| e.id),
+            Some(21)
+        );
+    }
+
+    #[test]
+    fn short_subjects_keep_their_root() {
+        let list = volumes();
+        assert!(!list.about("king", 5).is_empty());
+        assert_eq!(list.about("king", 5).len(), list.about("kings", 5).len());
     }
 
     #[test]

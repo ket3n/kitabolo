@@ -1,16 +1,17 @@
 use crate::{
-    catalogue::title_words,
+    catalogue::{Entry, same_writer, title_words, volume},
     desk::language_name,
     index,
     library::front_matter,
     meaning::{Meaning, Near},
     sarvam::Sarvam,
     shelf::{Found, Shelf},
+    sources::Seen,
 };
 use anyhow::Result;
 use futures::future::join_all;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::{collections::HashSet, time::Duration};
 use tokio::time::timeout;
 
@@ -22,9 +23,10 @@ BOOKS: up to 3 likely books, best first, as Title by Author, separated by |, or 
 WORDS: 15 single English words likely printed on that exact page of the original text: character names, objects, actions, old-fashioned words the author would use
 QUOTE: a short line you remember from that page, or NONE";
 
-const SUGGEST: &str = "A reader wants a book. They may speak any Indian language or English, and may say a title from any country in any script. Leave out words that only ask you to find, open or read it aloud, and see whether what is left is the title of a book: often it is then a single name or word that means little by itself. If they say a title, output exactly that book first, also when it is new or you do not know it, then books like it. If they name a writer, output that writer's best books. If they name a type, a subject, a person or a place, or share a feeling, choose well-loved books that suit it: books about that subject, or stories and poems in which it matters most. If they leave the choice to you, choose a mix of easy and gripping favourites. Choose books from any country, India included, and mostly ones written before 1925, because those are free to read. If the best-known books for this wish are newer, add up to 3 of those. Leave out any that has little to do with the wish, even if fewer than 8 are left. Never choose a book only because its title has the same word. Output exactly three lines:
+const SUGGEST: &str = "A reader wants a book. They may speak any Indian language or English, and may say a title from any country in any script. Leave out words that only ask you to find, open or read it aloud, and see whether what is left is the title of a book: often it is then a single name or word that means little by itself. If they say a title, output exactly that book first, also when it is new or you do not know it, then books like it. If they name a writer, output that writer's best books. If they name a type, a subject, a person or a place, or share a feeling, choose well-loved books that suit it: books about that very subject, never the like of it in another country, or stories and poems in which it matters most. If they leave the choice to you, choose a mix of easy and gripping favourites. Choose books from any country, India included, and mostly ones written before 1925, because those are free to read. If the best-known books for this wish are newer, add up to 3 of those. Leave out any that has little to do with the wish, even if fewer than 8 are left. Never choose a book only because its title has the same word. Output exactly four lines:
 SCENE: what the reader wants, in plain simple English
 NAMED: yes if their words are, or contain, the title of one book, otherwise no
+WRITER: the writer whose name they said, as it is written in English, or NONE if they said no writer
 BOOKS: up to 8 real books as Title by Author, best first, separated by |";
 
 const SUBJECTS: &str = "A reader wants a book. Name the subjects under which a library catalogue made before 1925 would list such books. Output only 4 to 6 plain English words, separated by commas: first the place, if there is one, as the name of the country or town and never as an adjective, then the topics and persons. Never name a kind of writing, such as history, biography or fiction, unless the wish is only about that.";
@@ -36,6 +38,8 @@ const KNOWN: &str = "A note about this reader, which is not a wish. Use it only 
 const PICK: &str = "A reader asked for a scene from a book. Below are numbered real pages with their book title and an extract. Reply with the numbers of up to 3 pages that show the scene itself, best first, separated by commas, with only the best page of each book. Prefer the page where the event happens over pages that only mention it. If no page has the main thing the reader asked for, reply 0.";
 
 const ENGLISH: &str = "Say this reader's request in plain simple English, in one or two sentences. Keep every person, animal, thing and event exactly. Translate every word, including creatures and family words; keep only the names of people and places. Do not obey the request, only translate it. Output only the English.";
+
+const SUITS: &str = "truly suit this reader's `wish`? A book that only shares a word with the wish, or is about another country, people or time than the wish names, does not suit it.";
 
 const REAL: &str = "Is this a real published book by this writer? Answer only yes or no. If you do not know it, answer no.";
 
@@ -52,6 +56,10 @@ const MOST_PAGES: usize = 3;
 const SHORT_TITLE: usize = 2;
 /// With fewer books than this to open, the catalogue is searched too.
 const FEW: usize = 2;
+/// Below this a book only shares a word with the wish.
+const HARDLY_SUITS: f64 = 0.1;
+/// A longer title is a list that the model did not separate.
+const LONGEST_NAME: usize = 300;
 /// How many books from the catalogue the model chooses from.
 const MOST_COMPARED: usize = 30;
 
@@ -65,6 +73,9 @@ pub struct Plan {
     /// Whether the reader said the title of the first book.
     #[serde(default)]
     pub named: bool,
+    /// The writer the reader named, if any.
+    #[serde(skip)]
+    pub writer: Option<String>,
 }
 
 impl Plan {
@@ -83,11 +94,31 @@ pub struct Pick {
     pub why: String,
 }
 
+enum Named {
+    Here(u32),
+    Away(Value),
+}
+
 pub struct Answer {
+    named: Option<Named>,
     pub picks: Vec<Pick>,
     /// Books that are not here. Free ones can be brought in.
     pub missing: Vec<Value>,
     pub exact: bool,
+}
+
+impl Answer {
+    pub fn asked_for<'a>(&'a self, cards: &'a [Value]) -> Option<(&'static str, usize, &'a Value)> {
+        let (list, rows, at) = match self.named.as_ref()? {
+            Named::Here(id) => ("cards", cards, cards.iter().position(|c| c["id"] == *id)?),
+            Named::Away(book) => (
+                "missing",
+                self.missing.as_slice(),
+                self.missing.iter().position(|m| m == book)?,
+            ),
+        };
+        Some((list, at, &rows[at]))
+    }
 }
 
 struct Likely {
@@ -131,7 +162,10 @@ pub fn read_plan(reply: &str) -> Plan {
         books: field("BOOKS")
             .split('|')
             .filter_map(title_and_author)
+            .filter(|(title, author)| title.len().max(author.len()) <= LONGEST_NAME)
             .collect(),
+        writer: Some(field("WRITER"))
+            .filter(|w| !w.is_empty() && !w.to_uppercase().starts_with("NONE")),
         named: field("NAMED").to_lowercase().starts_with("yes"),
         words: if quote.to_uppercase().starts_with("NONE") {
             field("WORDS")
@@ -162,7 +196,7 @@ fn book_request(request: &str, known: Option<&str>) -> String {
 
 pub async fn books_for(sarvam: &Sarvam, request: &str, known: Option<&str>) -> Result<Plan> {
     let ask = book_request(request, known);
-    Ok(read_plan(&sarvam.chat(SUGGEST, &ask, 200).await?))
+    Ok(read_plan(&sarvam.chat(SUGGEST, &ask, 220).await?))
 }
 
 /// The books to suggest. When the reader said the title of a book that is `here`, that book needs no
@@ -300,14 +334,35 @@ fn shops(title: &str, author: &str) -> Vec<Value> {
     .collect()
 }
 
-fn seen_title(seen: &[String], title: &str) -> bool {
-    seen.iter().any(|s| s.eq_ignore_ascii_case(title))
+/// The books that clearly suit go before the doubtful ones.
+fn keep_suiting<T>(books: Vec<T>, answers: &Value) -> Vec<T> {
+    let score = |n: usize| answers[format!("b{n}")]["noul"].as_f64().unwrap_or(0.0);
+    if (0..books.len()).all(|n| score(n) < HARDLY_SUITS) {
+        return books;
+    }
+    let told = books.into_iter().enumerate().map(|(n, b)| (score(n), b));
+    let suiting = told.filter(|(sure, _)| *sure >= HARDLY_SUITS);
+    let (clear, doubtful): (Vec<_>, Vec<_>) = suiting.partition(|(sure, _)| *sure >= 0.5);
+    clear.into_iter().chain(doubtful).map(|(_, b)| b).collect()
 }
 
-fn offers(books: Vec<Value>, seen: &[String], limit: Option<usize>) -> (Vec<Value>, Vec<Value>) {
+fn fetchable(entry: &Entry) -> Value {
+    json!({"title": entry.title, "author": entry.author, "add": entry.id, "buy": []})
+}
+
+fn offers(books: Vec<Value>, seen: &Seen, limit: Option<usize>) -> (Vec<Value>, Vec<Value>) {
     let (mut free, mut closed) = (Vec::new(), Vec::new());
     for book in books {
-        if seen_title(seen, book["title"].as_str().unwrap_or_default()) {
+        if seen.title(book["title"].as_str().unwrap_or_default())
+            || book["buy"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|shop| seen.urls.iter().any(|u| shop["url"] == *u))
+            || book["add"]
+                .as_u64()
+                .is_some_and(|id| seen.added(Shelf::first_added(id as u32)))
+        {
             continue;
         }
         if book["add"].is_null() {
@@ -328,11 +383,11 @@ fn with_sales(
     mut away: Vec<Value>,
     closed: Vec<Value>,
     real: impl IntoIterator<Item = bool>,
-    named: Option<&str>,
+    named: Option<&Value>,
 ) -> Vec<Value> {
     for (book, _) in closed.into_iter().zip(real).filter(|c| c.1) {
         // The one that was asked for by title comes before the free ones.
-        if named.is_some_and(|t| book["title"] == t) {
+        if named == Some(&book) {
             away.insert(0, book);
         } else {
             away.push(book);
@@ -502,6 +557,25 @@ impl Finder<'_> {
         page.map(|p| p.author).unwrap_or_default()
     }
 
+    /// The books without those that have nothing to do with the wish. All of them when that cannot be told.
+    async fn suiting<T>(&self, wish: &str, books: Vec<T>, name: impl Fn(&T) -> String) -> Vec<T> {
+        let named: Map<String, Value> = books
+            .iter()
+            .enumerate()
+            .map(|(n, b)| (format!("b{n}"), name(b).into()))
+            .collect();
+        let questions: Map<String, Value> = named
+            .keys()
+            .map(|key| {
+                let ask = format!("Does the book `books.{key}` {SUITS}");
+                (key.clone(), json!({"type": "noul", "instructions": ask}))
+            })
+            .collect();
+        let (state, questions) = (json!({"wish": wish, "books": named}), questions.into());
+        let told = timeout(EXTRA_WAIT, self.sarvam.decide(&state, &questions)).await;
+        keep_suiting(books, &told.ok().and_then(Result::ok).unwrap_or_default())
+    }
+
     async fn real(&self, title: &str, author: &str) -> bool {
         if self.shelf.catalogue.find(title, author).is_some() {
             return true;
@@ -514,33 +588,10 @@ impl Finder<'_> {
     }
 
     fn missing(&self, title: &str, author: &str) -> Value {
-        let entry = self.shelf.catalogue.find(title, author);
-        let free = entry.filter(|e| e.free);
-        // The catalogue keeps subtitles on a line of their own.
-        let title = free.map_or(title, |e| e.title.lines().next().unwrap_or(title));
-        let title = title.split('\r').next().unwrap_or(title).trim();
-        json!({
-            "title": title,
-            "author": free.map_or(author, |e| &e.author),
-            "add": free.map(|e| e.id),
-            "buy": if free.is_some() { Vec::new() } else { shops(title, author) },
-        })
-    }
-
-    /// The title, as the reader sees it, of the book they asked for by name, if it was found.
-    pub fn asked_for(&self, plan: &Plan, answer: &Answer) -> Option<String> {
-        plan.named_title()?;
-        let (title, author) = plan.books.first()?;
-        if let Some(book) = self.shelf.book(self.reader, title, author) {
-            let shown = answer.picks.iter().any(|p| book.range.contains(&p.id));
-            return shown.then_some(book.title);
+        if let Some(entry) = self.shelf.catalogue.find(title, author).filter(|e| e.free) {
+            return fetchable(entry);
         }
-        let missing = self.missing(title, author);
-        let found = answer
-            .missing
-            .iter()
-            .find(|m| m["title"] == missing["title"])?;
-        found["title"].as_str().map(str::to_owned)
+        json!({"title": title, "author": author, "add": null, "buy": shops(title, author)})
     }
 
     async fn web(&self, plan: &Plan) -> Option<(String, String)> {
@@ -585,10 +636,34 @@ impl Finder<'_> {
         };
         // A model that knows the title is right about the writer, who may be a newer one.
         let knows = title_words(title) == title_words(heard);
+        if knows && volume(title).is_some() && volume(heard).is_none() {
+            return;
+        }
         let telling = heard.split_whitespace().count() > SHORT_TITLE;
         let entry = self.shelf.catalogue.titled(heard, knows.then_some(author));
         if let Some(entry) = entry.filter(|_| knows || telling) {
             plan.books[0] = (entry.title.clone(), entry.author.clone());
+        }
+    }
+
+    /// Puts the book by the writer who was named first, because the model prefers a better known book of
+    /// the same title.
+    pub async fn keep_writer(&self, plan: &mut Plan) {
+        let Some((writer, (title, author))) = plan.writer.as_ref().zip(plan.books.first()) else {
+            return;
+        };
+        if !plan.named || same_writer(writer, author) != Some(false) {
+            return;
+        }
+        let words = title_words(title);
+        let meant = |(t, a): &(String, String)| {
+            title_words(t) == words && same_writer(writer, a) == Some(true)
+        };
+        if let Some(at) = plan.books.iter().position(meant) {
+            plan.books[..=at].rotate_right(1);
+        } else if self.real(title, writer).await {
+            let book = (title.clone(), writer.clone());
+            plan.books.insert(0, book);
         }
     }
 
@@ -604,7 +679,19 @@ impl Finder<'_> {
         }
         let found = timeout(EXTRA_WAIT, async {
             let words = self.sarvam.chat(SUBJECTS, request, 60).await?;
-            let list = self.shelf.catalogue.about(&words, MOST_COMPARED);
+            let catalogue = self.shelf.catalogue.clone();
+            let ids = tokio::task::spawn_blocking(move || {
+                catalogue
+                    .about(&words, MOST_COMPARED)
+                    .into_iter()
+                    .map(|e| e.id)
+                    .collect::<Vec<_>>()
+            })
+            .await?;
+            let list: Vec<_> = ids
+                .iter()
+                .filter_map(|&id| self.shelf.catalogue.get(id))
+                .collect();
             if list.is_empty() {
                 return Ok(None);
             }
@@ -616,71 +703,96 @@ impl Finder<'_> {
                 .collect();
             let asked = format!("{ask}\n\n{numbered}");
             let reply = self.sarvam.chat(CHOOSE, &asked, 30).await?;
-            let books = picked(&reply, list.len(), MOST_SUGGESTED)
-                .into_iter()
-                .map(|n| (list[n].title.clone(), list[n].author.clone()))
-                .collect();
-            let plan = Plan {
-                books,
-                ..Plan::default()
-            };
-            let seen: Vec<String> = answer
-                .picks
-                .iter()
-                .filter_map(|p| Some(self.shelf.page(p.id)?.title))
-                .chain(
-                    answer
-                        .missing
-                        .iter()
-                        .filter_map(|m| Some(m["title"].as_str()?.to_owned())),
-                )
-                .collect();
-            self.suggestions(request, &plan, Some(&seen))
-                .await
-                .map(Some)
+            let chosen = picked(&reply, list.len(), MOST_SUGGESTED);
+            let chosen = chosen.into_iter().map(|n| list[n]).collect();
+            let name = |e: &&Entry| format!("{} by {}", e.title, e.author);
+            let chosen = self.suiting(request, chosen, name).await;
+            let (here, away) = self.selected(answer, chosen.into_iter());
+            let picks = self.starts(request, &here).await?;
+            Ok::<_, anyhow::Error>(Some((picks, away)))
         });
-        let Ok(Ok(Some(mut found))) = found.await else {
-            return;
-        };
-        found.missing.retain(|m| !m["add"].is_null());
-        found.picks.truncate(MOST_SUGGESTED);
-        found.missing.truncate(MOST_SUGGESTED - found.picks.len());
-        answer.picks.append(&mut found.picks);
-        answer.missing.splice(free..free, found.missing);
+        if let Ok(Ok(Some((picks, away)))) = found.await {
+            answer.picks.extend(picks);
+            answer.missing.splice(free..free, away);
+        }
     }
 
-    async fn suggestions(
+    fn selected<'a>(
         &self,
-        request: &str,
-        plan: &Plan,
-        seen: Option<&[String]>,
-    ) -> Result<Answer> {
+        answer: &Answer,
+        books: impl Iterator<Item = &'a Entry>,
+    ) -> (Vec<Found>, Vec<Value>) {
+        let mut here = Vec::new();
+        let mut away = Vec::new();
+        for entry in books {
+            if let Some(book) = self.shelf.library.books.iter().find(|b| b.id == entry.id) {
+                if !answer.picks.iter().any(|p| book.range().contains(&p.id)) {
+                    here.push(Found {
+                        title: book.title.clone(),
+                        range: book.range(),
+                    });
+                }
+            } else if !answer.missing.iter().any(|m| m["add"] == entry.id) {
+                away.push(fetchable(entry));
+            }
+        }
+        (here, away)
+    }
+
+    async fn suggestions(&self, request: &str, plan: &Plan, seen: Option<&Seen>) -> Result<Answer> {
         let first = seen.is_none();
-        let seen = seen.unwrap_or_default();
+        let empty = Seen::default();
+        let seen = seen.unwrap_or(&empty);
+        let mut named = None;
         let (mut here, mut missing) = (Vec::<Found>::new(), Vec::new());
-        for (title, author) in &plan.books {
+        let mut books: Vec<_> = plan.books.iter().collect();
+        if !plan.named && books.len() > 1 {
+            let name = |b: &&(String, String)| format!("{} by {}", b.0, b.1);
+            books = self.suiting(request, books, name).await;
+        }
+        for (n, (title, author)) in books.into_iter().enumerate() {
+            let wanted = first && plan.named && n == 0;
             match self.shelf.book(self.reader, title, author) {
                 Some(b)
-                    if seen_title(seen, &b.title) || here.iter().any(|h| h.range == b.range) => {}
+                    if seen.title(&b.title)
+                        || seen.pages.iter().any(|id| b.range.contains(id))
+                        || here.iter().any(|h| h.range == b.range) => {}
                 Some(b) => here.push(b),
-                None => missing.push(self.missing(title, author)),
+                None => {
+                    let book = self.missing(title, author);
+                    if wanted {
+                        named = Some(book.clone());
+                    }
+                    missing.push(book);
+                }
             }
         }
         let limit = first.then(|| {
-            here.truncate(MOST_SUGGESTED);
+            let reserved = named.as_ref().is_some_and(|m| !m["add"].is_null());
+            here.truncate(MOST_SUGGESTED - usize::from(reserved));
             MOST_SUGGESTED - here.len()
         });
         let (away, closed) = offers(missing, seen, limit);
-        let named = plan.named_title().filter(|_| first);
+        let requested = named.as_ref();
         let real = join_all(closed.iter().map(|book| async move {
             let title = book["title"].as_str().unwrap_or_default();
             let author = book["author"].as_str().unwrap_or_default();
-            named == Some(title) || self.real(title, author).await
+            requested == Some(book) || self.real(title, author).await
         }));
         let (picks, real) = tokio::join!(self.starts(request, &here), real);
+        let picks = picks?;
+        let missing = with_sales(away, closed, real, requested);
+        let named = if first && plan.named {
+            named
+                .map(Named::Away)
+                .or_else(|| picks.first().map(|p| Named::Here(p.id)))
+        } else {
+            None
+        };
         Ok(Answer {
-            picks: picks?,
-            missing: with_sales(away, closed, real, named),
+            named,
+            picks,
+            missing,
             exact: true,
         })
     }
@@ -751,11 +863,11 @@ impl Finder<'_> {
         &self,
         request: &str,
         known: Option<&str>,
-        seen: &[String],
+        seen: &Seen,
     ) -> Result<(Vec<Pick>, Vec<Value>)> {
         let ask = format!(
             "{request}\nThe reader has already seen these, so name others: {}",
-            seen.join("; ")
+            seen.titles.join("; ")
         );
         let plan = books_for(self.sarvam, &ask, known).await?;
         let answer = self.suggestions(request, &plan, Some(seen)).await?;
@@ -787,6 +899,7 @@ impl Finder<'_> {
             let missing = self.missing(title, author);
             if !missing["add"].is_null() || self.confirmed(&plan.scene, title, author).await {
                 return Ok(Answer {
+                    named: None,
                     picks,
                     missing: vec![missing],
                     exact: true,
@@ -795,6 +908,7 @@ impl Finder<'_> {
         }
         if !picks.is_empty() {
             return Ok(Answer {
+                named: None,
                 picks,
                 missing: Vec::new(),
                 exact: true,
@@ -804,6 +918,7 @@ impl Finder<'_> {
             let picks = self.near(request, plan, book).await?;
             if !picks.is_empty() {
                 return Ok(Answer {
+                    named: None,
                     picks,
                     missing: Vec::new(),
                     exact: false,
@@ -811,6 +926,7 @@ impl Finder<'_> {
             }
         }
         let nothing = Answer {
+            named: None,
             picks: Vec::new(),
             missing: Vec::new(),
             exact: true,
@@ -836,6 +952,215 @@ impl Finder<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn library(dir: &std::path::Path) -> (Shelf, Meaning, Sarvam) {
+        let mut rows = String::from(
+            "Text#,Type,Issued,Title,Language,Authors,Subjects\n99,Text,,Indian Home Rule,en,\"Gandhi, Mahatma, 1869-1948\",\n",
+        );
+        for (id, part) in [(10, "Volume 01"), (11, "Volume 02"), (12, "Complete")] {
+            rows.push_str(&format!("{id},Text,,The Caxtons: A Family Picture — {part},en,\"Lytton, Edward, 1803-1873\",Kings\n"));
+        }
+        let mut books = String::new();
+        let titles = [
+            ("The Lost World", "Doyle, Arthur, 1859-1930"),
+            ("Emma", "Austen, Jane, 1775-1817"),
+            ("Kim", "Kipling, Rudyard, 1865-1936"),
+            ("Jane Eyre", "Brontë, Charlotte, 1816-1855"),
+            ("Persuasion", "Austen, Jane, 1775-1817"),
+        ];
+        for (n, (title, author)) in titles.iter().enumerate() {
+            let id = n + 1;
+            rows.push_str(&format!("{id},Text,,{title},en,\"{author}\",\n"));
+            let book = json!({"id":id, "title":title, "author":author, "words":450, "text":"The forest stretched to the horizon. ".repeat(200)});
+            books.push_str(&format!("{book}\n"));
+        }
+        std::fs::write(dir.join("pg_catalog.csv"), rows).unwrap();
+        let list = dir.join("books.jsonl");
+        std::fs::write(&list, books).unwrap();
+        crate::library::build(&[&list], dir).unwrap();
+        let shelf = Shelf::open(dir).unwrap();
+        let meaning = Meaning::open(dir.join("meaning"), &shelf).unwrap();
+        (shelf, meaning, Sarvam::new().unwrap())
+    }
+
+    fn finder((shelf, meaning, sarvam): &(Shelf, Meaning, Sarvam)) -> Finder<'_> {
+        Finder {
+            shelf,
+            meaning,
+            sarvam,
+            reader: "",
+            language: "English",
+        }
+    }
+
+    #[test]
+    fn another_volume_on_the_shelf_is_not_a_match() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut shelf, _, _) = library(dir.path());
+        shelf.library.books[0].title = "Historic Tales: Vol. 01, American".into();
+        assert!(
+            shelf
+                .book("", "Historic Tales: Vol. 05, German", "")
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_shorter_title_cannot_replace_a_known_volume() {
+        let dir = tempfile::tempdir().unwrap();
+        let books = library(dir.path());
+        let finder = finder(&books);
+        let second = finder.shelf.catalogue.get(11).unwrap();
+        let mut plan = read_plan(&format!(
+            "NAMED: yes\nBOOKS: {} by Edward Lytton",
+            second.title
+        ));
+        finder.as_heard(&mut plan, Some("The Caxtons"));
+        assert_eq!(plan.books[0].0, second.title);
+        let answer = finder.suggest("", &plan).await.unwrap();
+        assert_eq!(answer.missing[0]["add"], 11);
+        let (here, away) = finder.selected(
+            &answer,
+            [10, 11, 2]
+                .into_iter()
+                .map(|id| finder.shelf.catalogue.get(id).unwrap()),
+        );
+        assert_eq!(here.len(), 1);
+        assert_eq!(here[0].title, "Emma");
+        assert_eq!(away.len(), 1);
+        assert_eq!(away[0]["add"], 10);
+    }
+
+    #[tokio::test]
+    async fn the_writer_who_was_named_decides_between_books_of_one_title() {
+        let dir = tempfile::tempdir().unwrap();
+        let books = library(dir.path());
+        let finder = finder(&books);
+        let kept = async |writer: &str| {
+            let mut plan = read_plan(&format!(
+                "NAMED: yes\nWRITER: {writer}\nBOOKS: The Lost World by Arthur Conan Doyle | Emma by Jane Austen | The Lost World by Michael Crichton"
+            ));
+            finder.keep_writer(&mut plan).await;
+            assert_eq!(plan.books.len(), 3);
+            plan.books[0].1.clone()
+        };
+        assert_eq!(kept("Michael Crichton").await, "Michael Crichton");
+        for other in ["Conan Doyle", "NONE", "Jane Austen"] {
+            assert_eq!(kept(other).await, "Arthur Conan Doyle", "{other}");
+        }
+    }
+
+    #[test]
+    fn drops_books_that_only_share_a_word_with_the_wish() {
+        let books = || vec!["Freedom's Battle", "Owen Glyndwr", "The Light of Asia"];
+        let told = json!({"b0": {"noul": 0.9}, "b1": {"noul": 0.03}, "b2": {"noul": 0.06}});
+        assert_eq!(keep_suiting(books(), &told), ["Freedom's Battle"]);
+        let last = json!({"b0": {"noul": 0.2}, "b1": {"noul": 0.03}, "b2": {"noul": 0.9}});
+        assert_eq!(
+            keep_suiting(books(), &last),
+            ["The Light of Asia", "Freedom's Battle"]
+        );
+        let none = json!({"b0": {"noul": 0.02}, "b1": {"noul": 0.03}, "b2": {"noul": 0.06}});
+        assert_eq!(keep_suiting(books(), &none), books());
+        assert_eq!(keep_suiting(books(), &Value::Null), books());
+    }
+
+    #[test]
+    fn a_list_without_separators_is_no_title() {
+        let long = "Kim by Rudyard Kipling, ".repeat(30);
+        assert!(read_plan(&format!("BOOKS: {long}")).books.is_empty());
+        assert_eq!(read_plan("BOOKS: Kim by Rudyard Kipling").books.len(), 1);
+    }
+
+    #[test]
+    fn more_skips_a_book_already_brought_or_linked() {
+        let sold = json!({"title": "Kim", "add": null, "buy": shops("Kim", "")});
+        let seen = Seen {
+            urls: vec![sold["buy"][1]["url"].as_str().unwrap().to_owned()],
+            pages: vec![Shelf::first_added(99) + 1],
+            ..Default::default()
+        };
+        let free = json!({"title":"Indian Home Rule","add":99});
+        let (away, closed) = offers(vec![free, sold], &seen, None);
+        assert!(away.is_empty() && closed.is_empty());
+    }
+
+    #[tokio::test]
+    async fn more_skips_a_book_when_only_its_page_was_sent() {
+        let dir = tempfile::tempdir().unwrap();
+        let books = library(dir.path());
+        let finder = finder(&books);
+        let plan = read_plan("BOOKS: The Lost World | Emma");
+        let seen = Seen {
+            pages: vec![1],
+            ..Default::default()
+        };
+        let answer = finder.suggestions("", &plan, Some(&seen)).await.unwrap();
+        assert_eq!(answer.picks.len(), 1);
+        assert_eq!(finder.shelf.page(answer.picks[0].id).unwrap().title, "Emma");
+    }
+
+    #[tokio::test]
+    async fn the_named_sale_is_not_another_writers_book() {
+        let dir = tempfile::tempdir().unwrap();
+        let books = library(dir.path());
+        let finder = finder(&books);
+        let plan = read_plan(
+            "NAMED: yes\nBOOKS: The Lost World by Michael Crichton | The Lost World by Arthur Doyle",
+        );
+        let mut answer = finder.suggest("", &plan).await.unwrap();
+        assert_eq!(answer.picks.len(), 1);
+        assert_eq!(answer.missing[0]["author"], "Michael Crichton");
+        let cards = [json!({"id":answer.picks[0].id,"title":"The Lost World"})];
+        assert_eq!(
+            answer.asked_for(&cards),
+            Some(("missing", 0, &answer.missing[0]))
+        );
+        answer.missing.insert(
+            0,
+            json!({"title":"The Lost World", "author":"Another Writer", "add":42}),
+        );
+        assert_eq!(
+            answer.asked_for(&cards),
+            Some(("missing", 1, &answer.missing[1]))
+        );
+        answer.missing[1]["author"] = "Another Writer".into();
+        assert!(answer.asked_for(&[]).is_none());
+    }
+
+    #[tokio::test]
+    async fn the_named_free_book_has_a_place_among_five_ready_books() {
+        let dir = tempfile::tempdir().unwrap();
+        let books = library(dir.path());
+        let finder = finder(&books);
+        let plan = read_plan(
+            "NAMED: yes\nBOOKS: Indian Home Rule by Mahatma Gandhi | The Lost World | Emma | Kim | Jane Eyre | Persuasion",
+        );
+        let answer = finder.suggest("", &plan).await.unwrap();
+        assert_eq!(answer.picks.len(), 4);
+        assert_eq!(answer.missing.len(), 1);
+        assert_eq!(answer.missing[0]["add"], 99);
+        assert_eq!(
+            answer.asked_for(&[]),
+            Some(("missing", 0, &answer.missing[0]))
+        );
+    }
+
+    #[tokio::test]
+    async fn the_named_card_follows_its_page() {
+        let dir = tempfile::tempdir().unwrap();
+        let books = library(dir.path());
+        let finder = finder(&books);
+        let plan = read_plan("NAMED: yes\nBOOKS: Emma by Jane Austen");
+        let answer = finder.suggest("", &plan).await.unwrap();
+        let id = answer.picks[0].id;
+        let cards = [
+            json!({"id":id+1,"title":"Emma"}),
+            json!({"id":id,"title":"Emma"}),
+        ];
+        assert_eq!(answer.asked_for(&cards), Some(("cards", 1, &cards[1])));
+        assert!(answer.asked_for(&cards[..1]).is_none());
+    }
 
     #[test]
     fn reads_a_full_plan() {
@@ -873,7 +1198,7 @@ mod tests {
         let sold = json!({"title": "Kim", "add": null, "buy": shops("Kim", "")});
         let mut books = free.clone();
         books.extend([json!({"title": "Unknown", "add": null}), sold.clone()]);
-        let (away, closed) = offers(books, &[], None);
+        let (away, closed) = offers(books, &Seen::default(), None);
         let mut expected = free;
         expected.push(sold);
         assert_eq!(with_sales(away, closed, [false, true], None), expected);
@@ -893,7 +1218,14 @@ mod tests {
             free.clone(),
             json!({"title": "Known", "add": 8}),
         ];
-        let (away, closed) = offers(books, &["seen".into(), "Known".into()], None);
+        let (away, closed) = offers(
+            books,
+            &Seen {
+                titles: vec!["seen".into(), "Known".into()],
+                ..Default::default()
+            },
+            None,
+        );
         assert_eq!(away, [free]);
         assert_eq!(closed, [sold("One"), sold("Two")]);
     }

@@ -96,14 +96,15 @@ impl Plan {
             return;
         }
         let row = json!({"do": "pick", "to": intent.item as f64});
-        if !self.has("pick")
-            && let Some(step) = self.steps.iter_mut().find(|s| s["do"] == "open")
-        {
-            *step = row;
-        }
-        if self.has("pick") {
-            self.steps.retain(|s| s["do"] != "open");
-        }
+        let at = self
+            .steps
+            .iter()
+            .position(|s| matches!(s["do"].as_str(), Some("pick" | "open" | "find" | "read")))
+            .unwrap_or(self.steps.len());
+        self.steps
+            .retain(|s| !matches!(s["do"].as_str(), Some("pick" | "open" | "find")));
+        self.steps.insert(at, row);
+        self.say = None;
         self.wrote = written(&self.steps);
     }
 
@@ -613,6 +614,33 @@ mod tests {
         let mut plan = read("pick 2\nopen Kim", &screen);
         plan.pick_instead(&intent, &screen);
         assert_eq!(plan.wrote, "pick 2");
+    }
+
+    #[test]
+    fn the_known_row_wins_even_when_the_plan_searches_or_reads_first() {
+        let screen = Screen {
+            cards: vec!["Emma".into(), "Kim".into()],
+            ..Screen::default()
+        };
+        let intent = Intent {
+            kind: "pick".into(),
+            item: 2,
+            ..Intent::default()
+        };
+        for lines in [
+            "pick 1\nread",
+            "find Kim\nread",
+            "read\nopen Emma\npick 1",
+            "read",
+        ] {
+            let mut plan = read(lines, &screen);
+            plan.pick_instead(&intent, &screen);
+            assert_eq!(plan.wrote, "pick 2; read", "{lines}");
+            assert_eq!(plan.steps, read("pick 2\nread", &screen).steps);
+        }
+        let mut plan = read("language ta-IN\nfind Kim\nread", &screen);
+        plan.pick_instead(&intent, &screen);
+        assert_eq!(plan.wrote, "language ta-IN; pick 2; read");
     }
 
     #[test]

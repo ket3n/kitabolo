@@ -1,5 +1,5 @@
 use crate::{
-    catalogue::{Catalogue, Entry, likeness, title_words, unnamed_translator},
+    catalogue::{Catalogue, Entry, likeness, same_volume, title_words, unnamed_translator},
     import::{Imported, Leaf, language_of, one_page},
     index,
     library::{Library, front_matter, is_heading, opening, split_pages},
@@ -156,7 +156,7 @@ impl Mine {
 
 pub struct Shelf {
     pub library: Library,
-    pub catalogue: Catalogue,
+    pub catalogue: Arc<Catalogue>,
     added: Mutex<HashMap<u32, Arc<Added>>>,
     articles: Mutex<HashMap<String, u32>>,
     mine: Mutex<BTreeMap<u32, Arc<Mine>>>,
@@ -303,7 +303,7 @@ impl Shelf {
         }
         Ok(Self {
             library: Library::open(dir)?,
-            catalogue: Catalogue::open(&dir.join("pg_catalog.csv"))?,
+            catalogue: Arc::new(Catalogue::open(&dir.join("pg_catalog.csv"))?),
             added: Mutex::default(),
             articles: Mutex::new(articles),
             mine: Mutex::new(mine),
@@ -365,7 +365,7 @@ impl Shelf {
             text: added.pages.get(n as usize)?.clone(),
             title: added.title.clone(),
             author: added.author.clone(),
-            first: ADDED + book * ROOM,
+            first: Self::first_added(book),
             of: added.pages.len() as u32,
             language: added.language.clone(),
             url: added.url.clone(),
@@ -604,6 +604,10 @@ impl Shelf {
         id >= MINE
     }
 
+    pub fn first_added(book: u32) -> u32 {
+        ADDED + book * ROOM
+    }
+
     pub fn first_of_own(book: u32) -> u32 {
         MINE + book * ROOM
     }
@@ -641,7 +645,7 @@ impl Shelf {
         }
         let book = tokio::task::block_in_place(|| self.on_disk(id))
             .context("The book could not be opened")?;
-        let first = ADDED + id * ROOM;
+        let first = Self::first_added(id);
         Ok(Found {
             title: book.title.clone(),
             range: first..first + book.pages.len() as u32,
@@ -661,21 +665,21 @@ impl Shelf {
 
     pub fn article(&self, url: &str) -> Option<u32> {
         let id = *self.articles.lock().unwrap().get(url)?;
-        Some(ADDED + id * ROOM)
+        Some(Self::first_added(id))
     }
 
     /// Keeps an article and returns its first page.
     pub fn keep_article(&self, article: &Article) -> Result<u32> {
         let mut all = self.articles.lock().unwrap();
         if let Some(id) = all.get(&article.url) {
-            return Ok(ADDED + id * ROOM);
+            return Ok(Self::first_added(*id));
         }
         ensure!(all.len() < MOST_ARTICLES, No::Room);
         self.room_to_fetch()?;
         let id = all.values().max().map_or(ARTICLES, |last| last + 1);
         self.keep_fetched(&format!("{id}.json"), &serde_json::to_vec(article)?)?;
         all.insert(article.url.clone(), id);
-        Ok(ADDED + id * ROOM)
+        Ok(Self::first_added(id))
     }
 
     pub fn book(&self, reader: &str, title: &str, author: &str) -> Option<Found> {
@@ -683,6 +687,7 @@ impl Shelf {
         let own = self
             .own_books(reader)
             .into_iter()
+            .filter(|(_, _, m)| same_volume(title, &m.title))
             .find(|(_, _, m)| likeness(&asked, author, &title_words(&m.title), &m.author) >= 0.75);
         if let Some((_, found, _)) = own {
             return Some(found);
@@ -690,6 +695,7 @@ impl Shelf {
         self.library
             .books
             .iter()
+            .filter(|b| same_volume(title, &b.title))
             .map(|b| {
                 (
                     likeness(&asked, author, &title_words(&b.title), &b.author),
@@ -726,7 +732,10 @@ impl Shelf {
                         .split_whitespace()
                         .any(|w| w.chars().count() > 3 && heard.contains(&format!(" {w} ")))
                 };
-                whole > 0 && heard.contains(&spoken(main)) && (whole > 1 || writer())
+                whole > 0
+                    && same_volume(&heard, title)
+                    && heard.contains(&spoken(main))
+                    && (whole > 1 || writer())
             })
             .max_by_key(|(title, _)| title.len())
             .map(|(title, author)| (title.clone(), author.clone()))
@@ -982,7 +991,6 @@ mod tests {
             author: "A".into(),
             free,
             people: "A, 1800-1870".into(),
-            about: Vec::new(),
         };
         assert!(may_add(&entry(true), &story).is_ok());
         assert!(may_add(&entry(false), &story).is_err());

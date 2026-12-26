@@ -96,8 +96,18 @@ pub struct Seen {
 }
 
 impl Seen {
+    pub fn title(&self, title: &str) -> bool {
+        self.titles.iter().any(|s| s.eq_ignore_ascii_case(title))
+    }
+
+    pub fn added(&self, first: u32) -> bool {
+        self.pages
+            .iter()
+            .any(|&id| (first..first + crate::shelf::ROOM).contains(&id))
+    }
+
     fn has(&self, piece: &Piece) -> bool {
-        self.urls.contains(&piece.url) || self.titles.contains(&piece.title)
+        self.urls.contains(&piece.url) || self.title(&piece.title) || self.title(&piece.name)
     }
 }
 
@@ -425,7 +435,9 @@ impl Sources {
         let reply = sarvam
             .follow(&CHOOSE.replace("{language}", name), &[CHOICE], &ask, 400)
             .await?;
-        Ok(chosen(&reply, &found))
+        let mut pieces = chosen(&reply, &found);
+        pieces.retain(|p| !seen.has(p));
+        Ok(pieces)
     }
 
     pub async fn article(&self, site: Site, language: &str, title: &str) -> Result<Article> {
@@ -670,6 +682,10 @@ mod tests {
             minutes: None,
         };
         assert!(seen.has(&piece("Cloud", "https://a")) && seen.has(&piece("Rain", "https://b")));
+        assert!(seen.has(&piece("rain", "https://b")));
+        let mut translated = piece("Cloud", "https://b");
+        translated.name = "Rain".into();
+        assert!(seen.has(&translated));
         assert!(!seen.has(&piece("Cloud", "https://b")));
     }
 

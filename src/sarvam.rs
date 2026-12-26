@@ -1,10 +1,11 @@
 use crate::{
     import::html_text,
     limits::{Hold, Limits},
+    told::Refused,
 };
 use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, prelude::BASE64_STANDARD};
-use reqwest::{Client, RequestBuilder, StatusCode, multipart};
+use reqwest::{Client, RequestBuilder, StatusCode, multipart, redirect::Policy};
 use serde_json::{Value, json};
 use std::{
     collections::HashSet,
@@ -25,6 +26,8 @@ const GONE: &[StatusCode] = &[
     StatusCode::UNPROCESSABLE_ENTITY,
 ];
 const LOOK_AGAIN: Duration = Duration::from_millis(400);
+/// Saaras takes no longer clips.
+const LONGEST_CLIP: f64 = 30.0;
 const NO_ANSWER: &str = "The reading service did not answer. Try again in a moment.";
 
 /// Rupees for reading one page or photo.
@@ -163,7 +166,9 @@ fn seconds_of(audio: &[u8]) -> f64 {
 impl Sarvam {
     pub fn new() -> Result<Self> {
         let line = Line {
+            // A redirect would carry the key to another address.
             http: Client::builder()
+                .redirect(Policy::none())
                 .timeout(Duration::from_secs(40))
                 .pool_idle_timeout(Duration::from_secs(300))
                 .tcp_keepalive(Duration::from_secs(30))
@@ -179,7 +184,7 @@ impl Sarvam {
                 ..Room::new("hand in pages", 4, 0.0)
             },
             see: Room::new("see", 8, 0.0),
-            listen: Room::new("listen", 10, 0.5),
+            listen: Room::new("listen", 10, LONGEST_CLIP * price::LISTEN),
             speak: Room::new("speak", 10, 1.2),
         };
         Ok(Self {
@@ -263,11 +268,7 @@ impl Sarvam {
             }
             if status != StatusCode::TOO_MANY_REQUESTS && status != StatusCode::SERVICE_UNAVAILABLE
             {
-                let text = reply.text().await?;
-                eprintln!(
-                    "Sarvam {status}: {}",
-                    text.chars().take(200).collect::<String>()
-                );
+                eprintln!("Sarvam {status} for {}", room.name);
                 self.failed(room, started);
                 if room.once && status.is_server_error() {
                     bail!(Unsure);
@@ -527,6 +528,12 @@ impl Sarvam {
             "voice.webm"
         };
         let seconds = seconds_of(&audio);
+        // Only a WAV tells its length. For other kinds this is a guess, and Saaras refuses long ones.
+        ensure!(
+            seconds <= LONGEST_CLIP || !audio.starts_with(b"RIFF"),
+            Refused("That was too long. Say it in a few sentences.".to_owned())
+        );
+        let seconds = seconds.min(LONGEST_CLIP);
         let limit = Duration::from_secs_f64((5.0 + seconds / 3.0).min(40.0));
         let url = format!("{BASE}/speech-to-text");
         let mime = mime.split(';').next().unwrap_or("audio/webm").to_owned();
@@ -570,6 +577,16 @@ impl Sarvam {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn refuses_a_clip_that_is_too_long() {
+        let mut clip = b"RIFF".to_vec();
+        clip.resize(31 * 32_000, 0);
+        clip[28..32].copy_from_slice(&32_000_u32.to_le_bytes());
+        let sarvam = Sarvam::new().unwrap();
+        let heard = sarvam.listen(clip, "audio/wav", "hi-IN", None).await;
+        assert!(heard.is_err_and(|e| e.is::<Refused>()));
+    }
 
     #[tokio::test]
     async fn asks_again_when_a_connection_hangs() {

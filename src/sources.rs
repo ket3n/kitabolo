@@ -1,7 +1,7 @@
 use crate::{desk::LANGUAGES, import::html_text, sarvam::Sarvam};
 use anyhow::{Context, Result, ensure};
 use futures::future::join_all;
-use reqwest::StatusCode;
+use reqwest::{StatusCode, redirect::Policy};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -89,6 +89,8 @@ pub struct Article {
 #[derive(Clone)]
 pub struct Sources {
     http: reqwest::Client,
+    /// For the search that takes a key, which a redirect would carry to another address.
+    keyed: reqwest::Client,
     web: String,
     exa: Option<String>,
     recent: Arc<Mutex<HashMap<String, (Instant, Value)>>>,
@@ -117,6 +119,9 @@ impl Sources {
             Err(_) => AGENT.to_owned(),
         };
         Ok(Self {
+            keyed: reqwest::Client::builder()
+                .redirect(Policy::none())
+                .build()?,
             http: reqwest::Client::builder()
                 .user_agent(agent)
                 .timeout(Duration::from_secs(12))
@@ -130,13 +135,19 @@ impl Sources {
     }
 
     async fn ask(&self, url: &str, query: &[(&str, &str)]) -> Result<Value> {
-        let ask = || self.http.get(url).query(query).timeout(WAIT).send();
+        let ask = || async {
+            let sent = self.http.get(url).query(query).timeout(WAIT).send().await;
+            sent.map_err(reqwest::Error::without_url)
+        };
         let mut sent = ask().await?;
         if sent.status() == StatusCode::TOO_MANY_REQUESTS {
             sleep(BUSY).await;
             sent = ask().await?;
         }
-        let reply: Value = sent.error_for_status()?.json().await?;
+        let sent = sent
+            .error_for_status()
+            .map_err(reqwest::Error::without_url)?;
+        let reply: Value = sent.json().await.map_err(reqwest::Error::without_url)?;
         // The open sites also report trouble inside a reply that looks successful.
         let trouble = reply["error"]["code"].as_str();
         ensure!(trouble.is_none(), "{}", trouble.unwrap_or_default());
@@ -230,7 +241,7 @@ impl Sources {
             "query": words, "type": "lite", "numResults": 8, "contents": {"highlights": true},
         });
         let reply: Value = self
-            .http
+            .keyed
             .post(EXA)
             .header("x-api-key", key)
             .json(&ask)
@@ -329,13 +340,20 @@ impl Sources {
         };
         let (open, web, children) = tokio::join!(open, self.web(&english), children);
         let mut found = Vec::new();
-        for reply in open.into_iter().chain([children, web]) {
+        let mut silent = false;
+        for reply in open.into_iter().chain([children]) {
             match reply {
                 Ok(pieces) => found.extend(pieces),
-                Err(error) => eprintln!("A source gave nothing: {error}"),
+                Err(error) => {
+                    silent = true;
+                    eprintln!("A source gave nothing: {error}");
+                }
             }
         }
+        // The web search is an extra that many installations do not run.
+        found.extend(web.unwrap_or_default());
         if found.is_empty() {
+            ensure!(!silent, "The reading sites did not answer. Try again.");
             return Ok(found);
         }
         let list: String = found

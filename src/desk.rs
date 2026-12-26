@@ -121,7 +121,7 @@ pub struct Sound {
     voice: (f32, f32),
 }
 
-fn one_line(text: &str) -> String {
+pub fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -238,6 +238,12 @@ impl Desk {
             .context(No::Missing)
     }
 
+    pub fn owns(&self, book: u32) -> Result<()> {
+        let own = self.app.shelf.own_books(&self.reader);
+        ensure!(own.iter().any(|b| b.0 == book), No::Missing);
+        Ok(())
+    }
+
     /// A page whose words are here, which a page of a scan may not be yet.
     pub fn read_page(&self, id: u32) -> Result<Page> {
         let page = self.page(id)?;
@@ -290,7 +296,7 @@ impl Desk {
         &self,
         own_book: Option<u32>,
         paras: &[&str],
-        about: &str,
+        title: &str,
         from: &str,
         code: &str,
     ) -> Result<Vec<String>> {
@@ -298,7 +304,8 @@ impl Desk {
         if code == from {
             return Ok(paras.iter().map(|p| p.to_string()).collect());
         }
-        let mut parts = vec!["text-2", about, code];
+        let about = format!("this part of the book \"{title}\"");
+        let mut parts = vec!["text-2", &about, code];
         parts.extend(paras);
         let file = self
             .app
@@ -318,15 +325,15 @@ impl Desk {
                     return anyhow::Ok(lines);
                 }
                 let system = format!(
-                    "Translate {about} into natural, flowing {name}, written fully in the {name} script. Keep every detail. Use the right verb gender for each person. The paragraphs are numbered. Return the same numbers, each paragraph on one line. Output only the numbered lines."
+                    "Translate this part of a book into natural, flowing {name}, written fully in the {name} script. Keep every detail. Use the right verb gender for each person. The title of the book comes first, only to tell you what the part is from. The paragraphs are numbered. Return the same numbers, each paragraph on one line. Output only the numbered lines."
                 );
                 let system = &system;
-                let lines = match self.numbered_lines(system, paras).await? {
+                let lines = match self.numbered_lines(system, title, paras).await? {
                     Some(lines) => lines,
                     None => {
                         try_join_all(paras.iter().map(|p| async move {
                             for _ in 0..3 {
-                                if let Some(mut line) = self.numbered_lines(system, &[p]).await? {
+                                if let Some(mut line) = self.numbered_lines(system, title, &[p]).await? {
                                     return Ok(line.remove(0));
                                 }
                             }
@@ -343,12 +350,17 @@ impl Desk {
         Ok(lines.clone())
     }
 
-    async fn numbered_lines(&self, system: &str, paras: &[&str]) -> Result<Option<Vec<String>>> {
-        let user: String = paras
-            .iter()
-            .enumerate()
+    async fn numbered_lines(
+        &self,
+        system: &str,
+        title: &str,
+        paras: &[&str],
+    ) -> Result<Option<Vec<String>>> {
+        let numbered_parts = paras.iter().enumerate();
+        let list: String = numbered_parts
             .map(|(n, p)| format!("{}. {p}\n", n + 1))
             .collect();
+        let user = format!("Title: {}\n\n{list}", one_line(title));
         let reply = self.sarvam.chat(system, &user, 3500).await?;
         Ok(numbered(&reply, paras.len()).filter(|lines| faithful(paras, lines)))
     }
@@ -359,7 +371,7 @@ impl Desk {
         self.in_language(
             Shelf::own_book(page.id),
             paras,
-            &format!("this part of the book \"{}\"", page.title),
+            &page.title,
             &page.language,
             code,
         )

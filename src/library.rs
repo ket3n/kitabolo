@@ -175,26 +175,59 @@ pub fn front_matter(page: &str) -> bool {
     let count = |word: &str| low.matches(word).count();
     let story = low
         .lines()
-        .filter(|l| l.len() > 120 && l.matches("chapter").count() < 3)
+        .filter(|l| {
+            let chapters = CHAPTERS.iter().map(|w| l.matches(w).count());
+            l.len() > 120 && l.matches("chapter").count() + chapters.sum::<usize>() < 3
+        })
         .map(|l| l.split(' ').count());
     if story.sum::<usize>() >= STORY_WORDS {
         return false;
     }
-    count("chapter") + count("illustration") > 5
+    let chapters: usize = CHAPTERS.iter().map(|w| count(w)).sum();
+    count("chapter") + count("illustration") + chapters > 5
         || (low.contains("contents") && page.lines().filter(|l| l.len() < 60).count() > 8)
         || ["transcriber", "all rights reserved", "printed in", "ebook"]
             .iter()
             .any(|w| low.contains(w))
 }
 
+/// The word for a chapter in the Indian languages of the app.
+const CHAPTERS: [&str; 15] = [
+    "अध्याय",
+    "परिच्छेद",
+    "प्रकरण",
+    "அத்தியாயம்",
+    "அதிகாரம்",
+    "অধ্যায়",
+    "অধ্যা\u{9df}",
+    "পরিচ্ছেদ",
+    "అధ్యాయం",
+    "అధ్యాయము",
+    "ప్రకరణం",
+    "ಅಧ್ಯಾಯ",
+    "પ્રકરણ",
+    "અધ્યાય",
+    "ਅਧਿਆਇ",
+];
+const LONGEST_HEADING: usize = 80;
+
+/// Whether an Indian language names a chapter here, as in "अध्याय 3" and "तीसरा अध्याय".
+fn names_chapter(line: &str) -> bool {
+    let words = line.split([' ', '.', ':', '-', '–', '—']);
+    let mut first = words.filter(|w| !w.is_empty()).take(2);
+    let ends = line.ends_with(['।', '.', '?', '!', ',']);
+    let named = |word: Option<&str>| word.is_some_and(|w| CHAPTERS.contains(&w));
+    named(first.next()) || !ends && line.split(' ').count() <= 8 && named(first.next())
+}
+
 pub fn is_heading(line: &str) -> bool {
     let low = line.to_lowercase();
     let first = low.split([' ', '.', ':']).next().unwrap_or_default();
     let roman = !first.is_empty() && first.chars().all(|c| "ivxlc".contains(c));
-    line.len() < 80
-        && (["chapter", "stave", "अध्याय", "प्रकरण"]
-            .iter()
-            .any(|w| low.starts_with(w))
+    line.chars().count() < LONGEST_HEADING
+        && (low.starts_with("chapter")
+            || low.starts_with("stave")
+            || names_chapter(line)
             || (roman && (low.len() == first.len() || low[first.len()..].starts_with('.'))))
 }
 
@@ -427,6 +460,15 @@ mod tests {
             "XII. THE STORM",
             "STAVE ONE",
             "अध्याय २",
+            "तीसरा अध्याय: समुद्र के उस पार",
+            "प्रकरण ४",
+            "அத்தியாயம் 5",
+            "முதல் அத்தியாயம்",
+            "তৃতীয় অধ্যায়",
+            "అధ్యాయం 2",
+            "ಅಧ್ಯಾಯ 7",
+            "પ્રકરણ ૩",
+            "ਅਧਿਆਇ 1",
         ] {
             assert!(is_heading(line), "{line}");
         }
@@ -436,6 +478,8 @@ mod tests {
             "Mix the two.",
             "",
             "The chapter ended",
+            "यह अध्याय बहुत लंबा था।",
+            "इस अध्याय में राजा अपने पुराने मित्र से मिलने के लिए निकल पड़ता है",
         ] {
             assert!(!is_heading(line), "{line}");
         }

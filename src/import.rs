@@ -1,6 +1,7 @@
 use crate::{
     library::split_pages,
     shelf::{No, ROOM},
+    told::{self, Refused},
 };
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use axum::body::Bytes;
@@ -24,6 +25,64 @@ const MEMORY: u64 = 1 << 30;
 const SECONDS: u64 = 20;
 /// Larger pages are drawings, which take too much memory to take apart.
 const MOST_DRAWN: usize = 8 << 20;
+/// Everyday words that only one of the two languages uses.
+const MARATHI: &[&str] = &[
+    "आहे",
+    "आहेत",
+    "आणि",
+    "होता",
+    "होती",
+    "होते",
+    "नाही",
+    "नाहीत",
+    "म्हणून",
+    "म्हणाला",
+    "म्हणाली",
+    "मला",
+    "काय",
+    "पण",
+    "मग",
+    "तो",
+    "ती",
+    "ते",
+    "त्या",
+    "त्याने",
+    "तिने",
+    "त्यांनी",
+    "हा",
+    "ही",
+    "हे",
+    "मी",
+    "झाला",
+    "झाली",
+];
+const HINDI: &[&str] = &[
+    "है",
+    "हैं",
+    "और",
+    "था",
+    "थी",
+    "थे",
+    "नहीं",
+    "में",
+    "से",
+    "को",
+    "का",
+    "की",
+    "के",
+    "ने",
+    "वह",
+    "यह",
+    "कि",
+    "पर",
+    "मैं",
+    "हम",
+    "क्या",
+    "लेकिन",
+    "फिर",
+    "हुआ",
+    "गया",
+];
 /// A page that only holds a few spaces is empty.
 const MOST_SPACES: usize = 40;
 const MOST_SHAPES: usize = 150;
@@ -450,9 +509,31 @@ fn leaf(pdf: &Document, page: ObjectId, text: &str, repeated: bool) -> Leaf {
     }
 }
 
-fn names_in(steps: &[Operation], out: &mut HashSet<Vec<u8>>) {
-    let named = steps.iter().flat_map(|s| &s.operands);
-    out.extend(named.filter_map(|o| o.as_name().ok()).map(<[u8]>::to_vec));
+/// Every name in the content, which holds all resources it uses and at worst a few it does not.
+fn names_in(content: &[u8]) -> HashSet<Vec<u8>> {
+    let after_slash = content.split(|&c| c == b'/').skip(1);
+    after_slash
+        .map(|rest| {
+            let ends = |c: &u8| c.is_ascii_whitespace() || b"\0()<>[]{}%".contains(c);
+            let name = &rest[..rest.iter().position(ends).unwrap_or(rest.len())];
+            unescaped(name)
+        })
+        .collect()
+}
+
+/// Names can write any letter as # and two hex digits.
+fn unescaped(name: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(name.len());
+    let mut at = 0;
+    while at < name.len() {
+        let hex = (name[at] == b'#')
+            .then(|| name.get(at + 1..at + 3))
+            .flatten();
+        let code = hex.and_then(|h| u8::from_str_radix(std::str::from_utf8(h).ok()?, 16).ok());
+        out.push(code.unwrap_or(name[at]));
+        at += if code.is_some() { 3 } else { 1 };
+    }
+    out
 }
 
 /// Keeps only the resources that the content uses, also inside the drawings it is made of.
@@ -463,11 +544,7 @@ fn trimmed(
     left_to_open: &mut usize,
     deep: usize,
 ) -> Dictionary {
-    let mut used = HashSet::new();
-    let Some(drawn) = steps(content) else {
-        return all.clone();
-    };
-    names_in(&drawn, &mut used);
+    let mut used = names_in(content);
     let mut out = Dictionary::new();
     let mut drawings = Vec::new();
     for kind in [&b"XObject"[..], b"Pattern"] {
@@ -494,8 +571,8 @@ fn trimmed(
                 if let Some(own) = kind_of(pdf, &drawing.dict, b"Resources") {
                     let own = trimmed(pdf, &inside, &own, left_to_open, deep + 1);
                     drawing.dict.set("Resources", own);
-                } else if let Some(steps) = steps(&inside) {
-                    names_in(&steps, &mut used);
+                } else {
+                    used.extend(names_in(&inside));
                 }
                 for key in PRIVATE {
                     drawing.dict.remove(key);
@@ -714,7 +791,7 @@ fn apart<T: DeserializeOwned>(
         if e == TOO_LARGE {
             No::Long.into()
         } else {
-            anyhow!(e)
+            Refused(e).into()
         }
     })
 }
@@ -737,7 +814,7 @@ pub fn sheet_apart(number: u32, bytes: Vec<u8>) -> Result<Vec<u8>> {
 pub fn answer_apart<T: Serialize>(job: impl Fn(&[u8]) -> Result<T>) -> Result<()> {
     let mut bytes = Vec::new();
     std::io::stdin().read_to_end(&mut bytes)?;
-    let reply = job(&bytes).map_err(|e| e.to_string());
+    let reply = job(&bytes).map_err(|e| told::plain(&e).unwrap_or(UNREADABLE));
     Ok(serde_json::to_writer(std::io::stdout().lock(), &reply)?)
 }
 
@@ -761,13 +838,14 @@ pub fn language_of(text: &str) -> &'static str {
         .max_by_key(|c| c.1)
         .map_or("en-IN", |c| c.0);
     let uses = |words: &[&str]| {
-        text.split_whitespace()
-            .take(50_000)
-            .filter(|w| words.contains(&w.trim_end_matches(['।', '.', ','])))
-            .count()
+        text.split(|c: char| {
+            c.is_whitespace() || c.is_ascii_punctuation() || "।“”‘’…–—".contains(c)
+        })
+        .take(50_000)
+        .filter(|w| words.contains(w))
+        .count()
     };
-    if code == "hi-IN" && uses(&["आहे", "आणि", "होते", "नाही"]) > uses(&["है", "और", "था", "नहीं"])
-    {
+    if code == "hi-IN" && uses(MARATHI) > uses(HINDI) {
         "mr-IN"
     } else {
         code
@@ -951,5 +1029,29 @@ mod tests {
             epub(bomb.get_mut()).unwrap_err().root_cause().to_string(),
             TOO_LARGE
         );
+    }
+
+    #[test]
+    fn tells_marathi_from_hindi() {
+        for marathi in [
+            "तो घरी गेला. मग त्याने दार उघडले!",
+            "“मला भूक लागली,” ती म्हणाली.",
+            "राजा म्हणाला, काय झाले?",
+        ] {
+            assert_eq!(language_of(marathi), "mr-IN", "{marathi}");
+        }
+        for hindi in ["वह घर गया। फिर उसने दरवाज़ा खोला!", "“मुझे भूख लगी है,” उसने कहा।"]
+        {
+            assert_eq!(language_of(hindi), "hi-IN", "{hindi}");
+        }
+    }
+
+    #[test]
+    fn finds_every_name_a_drawing_uses() {
+        let names = names_in(b"/F1 12 Tf [(a)] TJ /Im#201 Do/G gs<</MCID 0>>BDC /Last");
+        for name in [&b"F1"[..], b"Im 1", b"G", b"MCID", b"Last"] {
+            assert!(names.contains(name));
+        }
+        assert!(!names.contains(&b"F2"[..]));
     }
 }

@@ -17,4 +17,5 @@ pub mod server;
 pub mod setup;
 pub mod shelf;
 pub mod sources;
+pub mod told;
 pub mod usage;

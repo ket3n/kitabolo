@@ -1,8 +1,9 @@
 import { $, Trouble, button, grow, isArticle, make, own, reading, state, t } from "./base.js";
 import { Light } from "./light.js";
 
-const body = document.body;
-let mood = "ready", leaving = 0, clearing = 0, working = "", waiting = null;
+const body = document.body, WORKING = ["thinking", "listening", "speaking"], READABLE = 3000;
+let mood = "ready", leaving = 0, clearing = 0, working = "";
+let news = null, shown = 0, again = 0;
 export const aloud = { on: false };
 export const moodNow = () => mood;
 
@@ -13,6 +14,7 @@ export function setMood(next) {
   Light.mood(next);
   if (!["listening", "speaking", "reading"].includes(next)) Light.level(0);
   label();
+  newsLater();
 }
 export function busy(name = "") { working = name; label(); }
 
@@ -35,6 +37,7 @@ for (const kind of ["pointermove", "pointerdown", "focusin", "keydown"]) addEven
 
 export function tell(parts, actions = [], time = 5000) {
   clearTimeout(clearing);
+  newsLeaves();
   state.asking = null;
   const list = [parts].flat().map(part => typeof part === "string" ? make("span", part, "change") : part);
   $("caption").replaceChildren(...list, ...actions.map(([name, act]) => button(name, act, "undo")));
@@ -45,16 +48,27 @@ export function hush() {
   clearTimeout(clearing);
   state.asking = null;
   $("caption").replaceChildren();
+  newsLeaves();
   stay();
-  if (waiting) setTimeout(tellWaiting, 400);
 }
 // For news that must not take the place of an answer or a question. `words` gives null when it is no longer true.
-export function tellWhenFree(words) { waiting = words; tellWaiting(); }
-function tellWaiting() {
-  if (!waiting || state.asking || $("caption").hasChildNodes()) return;
-  const text = waiting();
-  waiting = null;
-  if (text) tell(text, [], 7000);
+export function tellWhenFree(words) { news = words; tellNews(); }
+function tellNews() {
+  if (!news || shown || WORKING.includes(mood) || state.asking || $("caption").hasChildNodes()) return;
+  const text = news();
+  if (!text) { news = null; return; }
+  tell(text, [], 7000);
+  shown = performance.now();
+}
+// News that was replaced before anyone could read it is told again.
+function newsLeaves() {
+  if (shown && performance.now() - shown > READABLE) news = null;
+  shown = 0;
+  newsLater();
+}
+function newsLater() {
+  clearTimeout(again);
+  if (news) again = setTimeout(tellNews, 400);
 }
 export function confirm(text, yes, no = () => {}, time = 15000) {
   const answer = act => () => { hush(); act(); };

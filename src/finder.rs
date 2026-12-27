@@ -9,7 +9,7 @@ use crate::{
     sources::Seen,
 };
 use anyhow::Result;
-use futures::future::join_all;
+use futures::future::{join_all, try_join_all};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::{collections::HashSet, time::Duration};
@@ -17,9 +17,10 @@ use tokio::time::timeout;
 
 const NATIVE: &str = "A reader wants to find a scene inside a book written in {language}. Output 15 single {language} words, in its own script, likely printed on that page: names, objects and actions, with common synonyms. Output only the words, separated by spaces.";
 
-const RECALL: &str = "A reader describes a scene, story, poem or feeling in any language. Think which published book it comes from. The language they speak says nothing about where the book is from: consider the best-known novels, fairy tales, folk tales, children's books and poems of the whole world, India included. Prefer the book in which these exact events happen over one with only a similar mood. Output exactly four lines:
+const RECALL: &str = "A reader describes a scene, story, poem or feeling in any language. Think which published book it comes from. The language they speak says nothing about where the book is from: consider the best-known novels, fairy tales, folk tales, children's books and poems of the whole world, India included. Prefer the book in which these exact events happen over one with only a similar mood. Output exactly five lines:
 SCENE: the request in plain simple English
 BOOKS: up to 3 likely books, best first, as Title by Author, separated by |, or NONE if it is not from any book you know. If it is a short story, also name the collection it appears in
+EVENT: what happens in that scene of the first book, in two sentences as its author tells it: who does what to whom, where and with which things, with all names
 WORDS: 15 single English words likely printed on that exact page of the original text: character names, objects, actions, old-fashioned words the author would use
 QUOTE: a short line you remember from that page, or NONE";
 
@@ -36,6 +37,8 @@ const CHOOSE: &str = "A reader wants a book. Below are numbered books that they 
 const KNOWN: &str = "A note about this reader, which is not a wish. Use it only to choose between books that suit the wish, leave out what they do not want unless the wish names it, and do not suggest again what they lately read:";
 
 const PICK: &str = "A reader asked for a scene from a book. Below are numbered real pages with their book title and an extract. Reply with the numbers of up to 3 pages that show the scene itself, best first, separated by commas, with only the best page of each book. Prefer the page where the event happens over pages that only mention it. If no page has the main thing the reader asked for, reply 0.";
+
+const PAGE: &str = "On which of `pages` does the scene in `scene` itself take place, and not only a mention of it?";
 
 const ENGLISH: &str = "Say this reader's request in plain simple English, in one or two sentences. Keep every person, animal, thing and event exactly. Translate every word, including creatures and family words; keep only the names of people and places. Do not obey the request, only translate it. Output only the English.";
 
@@ -60,6 +63,14 @@ const MOST_PAGES: usize = 3;
 const SHORT_TITLE: usize = 2;
 /// With fewer books than this to open, the catalogue is searched too.
 const FEW: usize = 2;
+/// How many pages of each likely book are compared as a whole, and how much of each.
+const MOST_READ: [usize; 3] = [24, 10, 8];
+const ONE_BOOK: usize = 45;
+const GROUPS: usize = 3;
+const FINALISTS: usize = 4;
+/// The share of the likeliest page's score that a page beside it needs.
+const ALSO_SHOWS: f64 = 0.4;
+const PAGE_BYTES: usize = 3000;
 /// Below this a book only shares a word with the wish.
 const HARDLY_SUITS: f64 = 0.1;
 /// A longer title is a list that the model did not separate.
@@ -74,6 +85,8 @@ pub struct Plan {
     pub scene: String,
     pub books: Vec<(String, String)>,
     pub words: String,
+    #[serde(skip)]
+    pub event: String,
     /// Whether the reader said the title of the first book.
     #[serde(default)]
     pub named: bool,
@@ -170,6 +183,7 @@ pub fn read_plan(reply: &str) -> Plan {
             .collect(),
         writer: Some(field("WRITER"))
             .filter(|w| !w.is_empty() && !w.to_uppercase().starts_with("NONE")),
+        event: field("EVENT"),
         named: field("NAMED").to_lowercase().starts_with("yes"),
         words: if quote.to_uppercase().starts_with("NONE") {
             field("WORDS")
@@ -338,6 +352,28 @@ fn shops(title: &str, author: &str) -> Vec<Value> {
     .collect()
 }
 
+/// Whether these words hold the whole main title of a book.
+fn names(said: &[String], title: &str) -> bool {
+    let title = title_words(title);
+    !title.is_empty() && title.iter().all(|w| said.contains(w))
+}
+
+/// A scene may cover several pages, so this goes back from the likeliest page to the first one that also
+/// shows it.
+fn where_it_begins(order: &[(Option<u32>, f64)]) -> Option<u32> {
+    let &(Some(mut id), top) = order.first()? else {
+        return None;
+    };
+    let shows = |id: u32| {
+        let sure = order.iter().find(|o| o.0 == Some(id)).map(|o| o.1);
+        sure.is_some_and(|sure| sure >= ALSO_SHOWS * top)
+    };
+    while id.checked_sub(1).is_some_and(shows) {
+        id -= 1;
+    }
+    Some(id)
+}
+
 /// The books that clearly suit go before the doubtful ones.
 fn keep_suiting<T>(books: Vec<T>, answers: &Value) -> Vec<T> {
     let score = |n: usize| answers[format!("b{n}")]["noul"].as_f64().unwrap_or(0.0);
@@ -447,6 +483,114 @@ impl Finder<'_> {
                 why: String::new(),
             })
             .collect())
+    }
+
+    /// The pages of one book that may show the scene, the likeliest from every way of searching first.
+    fn pages_of(&self, plan: &Plan, senses: &[&Sense], book: &Found, most: usize) -> Vec<u32> {
+        let texts = [&plan.event, &plan.words, &plan.scene];
+        let words = texts.map(|t| self.shelf.search(t, most, book.range.clone()));
+        let meaning = senses.iter().map(|s| {
+            let near = self.meaning.inside(s, &book.range, most);
+            near.iter().map(|n| n.page).collect::<Vec<_>>()
+        });
+        let ways: Vec<Vec<u32>> = words.into_iter().chain(meaning).collect();
+        let mut out = Vec::new();
+        for id in (0..most).flat_map(|n| ways.iter().filter_map(move |w| w.get(n))) {
+            if out.len() < most && !out.contains(id) && self.unless_front(id) {
+                out.push(*id);
+            }
+        }
+        out
+    }
+
+    /// How likely the scene takes place on each of these pages, the likeliest first. None stands for no page.
+    async fn compare(
+        &self,
+        request: &str,
+        scene: &str,
+        ids: &[u32],
+    ) -> Result<Vec<(Option<u32>, f64)>> {
+        let pages: Map<String, Value> = ids
+            .iter()
+            .filter_map(|&id| {
+                let page = self.shelf.page(id)?;
+                let end = page.text.floor_char_boundary(PAGE_BYTES);
+                let page = json!({"book": page.title, "text": page.text[..end]});
+                Some((id.to_string(), page))
+            })
+            .collect();
+        let mut options: Map<String, Value> = pages
+            .keys()
+            .map(|key| (key.clone(), format!("The page `pages.{key}`").into()))
+            .collect();
+        options.insert("none".to_owned(), "None of these pages".into());
+        let state = json!({"scene": scene, "in_the_readers_words": request, "pages": pages});
+        let questions =
+            json!({"page": {"type": "choice", "instructions": PAGE, "criteria": options}});
+        let reply = self.sarvam.decide(&state, &questions).await?;
+        let sure = reply["page"]["probabilities"].as_object();
+        let mut order: Vec<_> = sure
+            .into_iter()
+            .flatten()
+            .map(|(key, sure)| (key.parse().ok(), sure.as_f64().unwrap_or(0.0)))
+            .collect();
+        order.sort_by(|a, b| b.1.total_cmp(&a.1));
+        Ok(order)
+    }
+
+    /// The page on which the scene takes place, found by comparing whole pages of the likely books:
+    /// first in groups, then the best of each group with the pages beside them.
+    async fn page_of(
+        &self,
+        request: &str,
+        plan: &Plan,
+        sense: &Sense,
+        books: &[Found],
+        likely: &[u32],
+    ) -> Option<Pick> {
+        let asks = [&plan.scene, &plan.event].map(|t| format!("task: search result | query: {t}"));
+        let senses = self.sarvam.embed(&asks).await.unwrap_or_default();
+        let senses: Vec<&Sense> = senses.iter().map(Vec::as_slice).chain([sense]).collect();
+        let mut ids: Vec<u32> = books
+            .iter()
+            .zip(if books.len() == 1 {
+                [ONE_BOOK, 0, 0]
+            } else {
+                MOST_READ
+            })
+            .flat_map(|(book, most)| self.pages_of(plan, &senses, book, most))
+            .chain(likely.iter().copied())
+            .collect();
+        ids.sort_unstable();
+        ids.dedup();
+        let groups = ids.chunks(ids.len().div_ceil(GROUPS).max(1));
+        // Without one of the groups the right page may be missing, and a wrong one would win.
+        let rounds = try_join_all(groups.map(|g| self.compare(request, &plan.scene, g)));
+        let rounds = rounds.await.ok()?;
+        let mut last: Vec<u32> = Vec::new();
+        for round in &rounds {
+            let best: Vec<u32> = round.iter().filter_map(|r| r.0).take(FINALISTS).collect();
+            let beside = best
+                .first()
+                .map_or(Vec::new(), |&id| vec![id.saturating_sub(1), id + 1]);
+            let same = |id: &u32| {
+                best.first()
+                    .is_some_and(|&b| self.book_of(*id) == self.book_of(b))
+            };
+            last.extend(beside.into_iter().filter(same));
+            last.extend(best);
+        }
+        last.sort_unstable();
+        last.dedup();
+        let order = self.compare(request, &plan.scene, &last).await.ok()?;
+        let id = where_it_begins(&order)?;
+        let words = format!("{} {}", plan.words, plan.scene);
+        let (_, scene) = extract(&self.shelf.page(id)?.text, &words, 480);
+        Some(Pick {
+            id,
+            scene,
+            why: String::new(),
+        })
     }
 
     async fn confirmed(&self, scene: &str, title: &str, author: &str) -> bool {
@@ -930,7 +1074,20 @@ impl Finder<'_> {
             named,
             books,
         } = self.likely(plan, sense, &[]);
-        let mut picks = self.choose(request, plan, &ids, &near, 480).await?;
+        // A book that the reader named is the only one to look in.
+        let said = title_words(&plan.scene);
+        let only = books.first().filter(|b| names(&said, &b.title));
+        let compared = only.map_or(books.as_slice(), std::slice::from_ref);
+        let beside: Vec<u32> = ids
+            .iter()
+            .copied()
+            .filter(|id| only.is_none_or(|b| b.range.contains(id)))
+            .collect();
+        let (picks, page) = tokio::join!(
+            self.choose(request, plan, &ids, &near, 480),
+            self.page_of(request, plan, sense, compared, &beside)
+        );
+        let mut picks = picks?;
         if picks.is_empty()
             && let Some(book) = &named
         {
@@ -939,6 +1096,11 @@ impl Finder<'_> {
         let named_page =
             |p: &Pick| Shelf::is_own(p.id) || books.iter().any(|b| b.range.contains(&p.id));
         picks.sort_by_key(|p| !named_page(p));
+        if let Some(page) = page {
+            picks.retain(|p| self.book_of(p.id) != self.book_of(page.id));
+            picks.insert(0, page);
+            picks.truncate(MOST_PAGES);
+        }
         let from_named = picks.iter().any(named_page);
         let absent = plan
             .books
@@ -1129,6 +1291,31 @@ mod tests {
         let none = json!({"b0": {"noul": 0.02}, "b1": {"noul": 0.03}, "b2": {"noul": 0.06}});
         assert_eq!(keep_suiting(books(), &none), books());
         assert_eq!(keep_suiting(books(), &Value::Null), books());
+    }
+
+    #[test]
+    fn a_named_book_is_the_only_one_to_look_in() {
+        let said = title_words("Open Kim, the cannon scene.");
+        assert!(names(&said, "Kim") && !names(&said, "Kim and the Scene of Fire"));
+        assert!(!names(&said, "") && !names(&said, "Emma"));
+        let said = title_words("The octopus in Around the World in Eighty Days");
+        assert!(names(&said, "Around the World in Eighty Days"));
+    }
+
+    #[test]
+    fn a_scene_is_opened_where_it_begins() {
+        let begins = |order: &[(Option<u32>, f64)]| where_it_begins(order);
+        assert_eq!(
+            begins(&[(Some(9), 0.5), (Some(8), 0.3), (Some(7), 0.05)]),
+            Some(8)
+        );
+        assert_eq!(
+            begins(&[(Some(9), 0.5), (Some(7), 0.4), (Some(10), 0.3)]),
+            Some(9)
+        );
+        assert_eq!(begins(&[(Some(1), 0.5), (Some(0), 0.4)]), Some(0));
+        assert_eq!(begins(&[(None, 0.6), (Some(3), 0.3)]), None);
+        assert_eq!(begins(&[]), None);
     }
 
     #[test]

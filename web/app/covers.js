@@ -2,9 +2,9 @@ import { make, minutes, progress, t } from "./base.js";
 
 const HUES = [["#6f8fdc", "#8fc4ea"], ["#8b85d8", "#d79cc4"], ["#7fbfe6", "#a596e2"], ["#a08bd8", "#e0a3b8"], ["#6d86d6", "#b39ae0"]];
 // Book cloth and the foil stamped on it, each pair dark or light enough to read the title.
-const CLOTHS = [["#2b3a78", "#f3dfae"], ["#9c3530", "#f8dcc0"], ["#12676b", "#d8efdc"], ["#e2a72c", "#33230c"], ["#6a3461", "#f3cfdc"], ["#3d6640", "#eee3b4"], ["#e6a39c", "#4a1b2c"], ["#86b0c8", "#14304a"]];
+const CLOTHS = [["#2b3a78", "#f3dfae"], ["#9c3530", "#f8dcc0"], ["#12676b", "#d8efdc"], ["#e2a72c", "#33230c"], ["#6a3461", "#f3cfdc"], ["#3d6640", "#eee3b4"], ["#e6a39c", "#4a1b2c"], ["#86b0c8", "#14304a"], ["#7b4a2c", "#f6e2c0"], ["#4c5260", "#ece0c6"], ["#cdbb93", "#3a2a18"], ["#8d2f56", "#f8dccb"]];
 // Chosen so that well-known titles get different cloths.
-const SPREAD = 5208;
+const SPREAD = 37423;
 const LOOKS = ["high", "label", "low"];
 const LINES = 12, POINTS = 31;
 let drawn = 0;
@@ -34,8 +34,10 @@ export function art(title) {
   return box;
 }
 
+export const clothes = title => CLOTHS[clothOf(title) % CLOTHS.length];
+
 export function cover({ title, by }) {
-  const pick = clothOf(title), [cloth, foil] = CLOTHS[pick % CLOTHS.length], el = make("span", "", `cover ${LOOKS[(pick >>> 3) % LOOKS.length]}`), name = make("b", title), longest = Math.max(...title.split(/\s/).map(word => word.length));
+  const pick = clothOf(title), [cloth, foil] = clothes(title), el = make("span", "", `cover ${LOOKS[(pick >>> 9) % LOOKS.length]}`), name = make("b", title), longest = Math.max(...title.split(/\s/).map(word => word.length));
   const room = el.classList.contains("label") ? 9 : 11;
   if (longest > room) name.style.fontSize = `${(1.14 * room / longest).toFixed(2)}em`;
   el.style.setProperty("--cloth", cloth);

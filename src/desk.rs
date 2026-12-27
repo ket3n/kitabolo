@@ -1,6 +1,6 @@
 use crate::{
     finder::{Finder, Pick},
-    library::{front_matter, is_heading, is_sign},
+    library::{VERSE, front_matter, is_heading, is_sign},
     limits::{Kind, Limits, Visitor},
     meaning::Meaning,
     sarvam::{Need, Sarvam},
@@ -70,6 +70,9 @@ impl std::fmt::Display for Unread {
 }
 
 impl std::error::Error for Unread {}
+
+/// Stands between the lines of a poem while it is translated.
+const SLASH: &str = " / ";
 
 type Shared<T> = Mutex<HashMap<PathBuf, Arc<OnceCell<T>>>>;
 
@@ -413,11 +416,22 @@ impl Desk {
     ) -> Result<Option<Vec<String>>> {
         let numbered_parts = paras.iter().enumerate();
         let list: String = numbered_parts
-            .map(|(n, p)| format!("{}. {p}\n", n + 1))
+            .map(|(n, p)| format!("{}. {}\n", n + 1, p.replace(VERSE, SLASH)))
             .collect();
         let user = format!("Title: {}\n\n{list}", one_line(title));
         let reply = sarvam.chat(system, &user, 3500).await?;
-        Ok(numbered(&reply, paras.len()).filter(|lines| faithful(paras, lines)))
+        let lines = numbered(&reply, paras.len()).filter(|lines| faithful(paras, lines));
+        Ok(lines.map(|lines| {
+            let both = lines.into_iter().zip(paras);
+            let kept = both.map(|(line, para)| {
+                if para.contains(VERSE) {
+                    line.replace(SLASH, &VERSE.to_string())
+                } else {
+                    line
+                }
+            });
+            kept.collect()
+        }))
     }
 
     pub async fn translated(&self, page: &Page, part: usize, code: &str) -> Result<Vec<String>> {

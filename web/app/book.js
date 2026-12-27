@@ -1,10 +1,10 @@
 import { $, button, held, letterSize, lettersFor, make, memory, nap, reading, remember, state, still, t } from "./base.js";
 import { cover } from "./covers.js";
 import { hush, setMood, stay, tell, trouble } from "./mood.js";
-import { LETTER, chapterAt, first, languageOf, last, load, mine, numberOf, onItsWay, open, prepare, same, sentenceAt, shortName, shown, stayed, underline, wordless } from "./text.js";
+import { LETTER, chapterAt, first, languageOf, last, load, mine, numberOf, onItsWay, open, prepare, same, sentenceAt, setting, shortName, shown, stayed, underline, wordless } from "./text.js";
 import { during } from "./wait.js";
 
-const GAP = 40, STRIPS = 9, MOST_LOADED = 40, NARROWEST = 16, WIDEST = 600, EVEN = 22;
+const GAP = 40, STRIPS = 9, MOST_LOADED = 40, NARROWEST = 16, WIDEST = 600, EVEN = 22, TRIES = 5;
 const box = $("book");
 const book = { at: 0, odd: 0, single: false, wide: 0, high: 0, flow: null, blocks: [], rows: [], columns: [], leaf: null, angle: 0, turning: 0, sum: 0 };
 let explain = () => {}, moved = () => {};
@@ -72,14 +72,15 @@ function lay(fresh = 0) {
   const flow = book.flow = make("div", "", "flow");
   flow.lang = shown();
   book.rows = book.blocks.flatMap(block => block.state === "ready"
-    ? block.paras.map((words, i) => ({ id: block.id, i, el: Object.assign(make("p", words, block.heads.has(i) ? "head" : ""), { lang: languageOf(block, i) }, block.heads.has(i) && { role: "heading", ariaLevel: 3 }) })).filter(row => row.el.firstChild)
+    ? block.paras.map((_, i) => setting(block, i)).map(({ words, look }, i) => ({ id: block.id, i, el: Object.assign(make("p", words, look), { lang: languageOf(block, i) }, block.heads.has(i) && { role: "heading", ariaLevel: 3 }) })).filter(row => row.el.firstChild)
     : [{ id: block.id, i: 0, el: wordless(block, retry), plain: true }]);
   // Kept on the paragraph itself, because a page is drawn without the heading before it.
-  book.rows.forEach((row, n) => {
-    const after = book.rows[n - 1]?.el.role === "heading";
-    if (row.el.role !== "heading") { if (after) row.el.classList.add("opens"); }
-    else if (!after) row.el.classList.add("begins");
-    if (row.el.role === "heading" && book.rows[n + 1]?.el.role !== "heading") row.el.classList.add("ends");
+  book.rows.forEach(({ el }, n) => {
+    const is = (at, look) => Boolean(book.rows[at]?.el.classList.contains(look)), after = is(n - 1, "head");
+    if (is(n, "head")) el.classList.add(...after ? [] : ["begins"], ...is(n + 1, "head") ? [] : ["ends"]);
+    else if (after) el.classList.add("opens");
+    // The space around a poem is always above a paragraph: a last line would take space below it along to the next page.
+    else if (n && !is(n, "rest") && !is(n - 1, "rest") && (is(n, "verse") || is(n - 1, "verse"))) el.classList.add("starts");
   });
   if (fresh) book.rows.find(row => row.id === fresh)?.el.classList.add("fresh");
   const shifted = book.shift && book.rows.find(row => row.id === book.shift.id)?.el;
@@ -94,15 +95,24 @@ function lay(fresh = 0) {
     shifted.before(gap);
   }
   box.replaceChildren(flow);
+  // Headings take whole rows, so the lines of facing pages stay level.
+  const line = parseFloat(box.style.getPropertyValue("--row")), tall = el => [...el.getClientRects()].reduce((sum, part) => sum + part.height, 0);
+  const heads = book.rows.filter(row => row.el.matches(".head, .rest")).map(({ el }) => [el, tall(el), parseFloat(getComputedStyle(el).paddingBottom)]);
+  for (const [el, high, below] of heads) el.style.paddingBottom = `${below + Math.ceil(high / line - .02) * line - high}px`;
+  // Columns that were already laid out can keep the old height, so they are made again.
+  if (heads.length) box.replaceChildren(flow);
   const top = flow.getBoundingClientRect().top;
   book.columns = [];
   book.rows.forEach((row, n) => {
     let skip = 0;
-    for (const part of row.el.getClientRects()) {
+    const parts = [...row.el.getClientRects()], above = parts.length > 1 ? parseFloat(getComputedStyle(row.el).paddingTop) : 0;
+    for (const [k, part] of parts.entries()) {
+      // Where a paragraph goes on in the next column, the space left below its last line is no part of it.
+      const inset = k ? 0 : above, high = k < parts.length - 1 ? inset + Math.floor((part.height - inset) / line + .02) * line : part.height;
       const column = book.columns[columnAt(part.left)] ??= { from: n, skip, high: 0, top: part.top - top };
       column.to = n;
-      column.high = Math.max(column.high, part.bottom - top);
-      skip += part.height;
+      column.high = Math.max(column.high, part.top + high - top);
+      skip += high;
     }
   });
 }
@@ -222,10 +232,15 @@ export async function build(to, blocks) {
 function alignTo(to) {
   const row = rowOf(to);
   if (row.id !== to.id || row.i !== to.i || row.plain) return;
-  const line = parseFloat(box.style.getPropertyValue("--row")), above = Math.round((spot(row.el, to.offset).getBoundingClientRect().top - book.flow.getBoundingClientRect().top) / line), lines = Math.round(book.high / line);
-  if (above % lines === 0) return;
-  book.shift = { id: book.blocks[0].id, lines: lines - above % lines };
-  lay();
+  const line = parseFloat(box.style.getPropertyValue("--row")), lines = Math.round(book.high / line);
+  // Headings and drawings are never split, so moving the text can open new gaps before the sentence.
+  for (let tries = 0, moved = 0; tries < TRIES; tries++) {
+    const above = Math.round((spot(rowOf(to).el, to.offset).getBoundingClientRect().top - book.flow.getBoundingClientRect().top) / line) % lines;
+    if (!above) return;
+    moved = (moved + lines - above) % lines;
+    book.shift = { id: book.blocks[0].id, lines: moved };
+    lay();
+  }
 }
 function show(to) {
   const row = rowOf(to), column = columnOf(row, row.i === to.i ? to.offset ?? 0 : 0);

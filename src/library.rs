@@ -11,6 +11,9 @@ use std::{collections::HashSet, fs::File, io::Write, ops::Range, path::Path};
 
 const LONGEST_PARAGRAPH: usize = 1400;
 const DOTS: &str = ". . .";
+/// Parts the lines of a poem inside one paragraph. It takes one byte, as a space does.
+pub const VERSE: char = '\u{b}';
+const WIDEST_LINES: usize = 100;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -55,10 +58,51 @@ pub struct Library {
     full: Index,
 }
 
-fn pieces(block: &str) -> Vec<String> {
+/// How long the lines of a text are before they are broken, if they are broken at all.
+fn width(text: &str) -> Option<usize> {
+    let lines = text.lines().map(|l| l.trim().chars().count());
+    let mut long: Vec<usize> = lines.filter(|&n| n > 0).collect();
+    long.sort_unstable();
+    long.get(long.len() * 9 / 10)
+        .copied()
+        .filter(|&n| n <= WIDEST_LINES)
+}
+
+/// Whether the lines of a paragraph end where the writer wanted, and not where the next word had no room.
+fn is_verse(block: &str, width: Option<usize>) -> bool {
+    let lines: Vec<&str> = block.lines().map(str::trim).collect();
+    let Some(width) = width.filter(|_| lines.len() > 1) else {
+        return false;
+    };
+    let size = |text: &str| text.chars().count();
+    let begins = |line: &&str| !line.starts_with(char::is_lowercase);
+    let fresh = lines[1..].iter().filter(|l| begins(l)).count();
+    // Two or three lines of prose can end early by chance, so there only clearly short ones count.
+    let short = |line: &&str| 3 * size(line) <= 2 * width;
+    let clear = if lines.len() < 4 {
+        fresh == lines.len() - 1 && lines[..lines.len() - 1].iter().all(short)
+    } else {
+        fresh * 10 >= (lines.len() - 1) * 6
+    };
+    if !clear {
+        return false;
+    }
+    let early = lines.windows(2).filter(|pair| {
+        let next = pair[1].split_whitespace().next().map_or(0, size);
+        size(pair[0]) + 1 + next + 6 <= width
+    });
+    early.count() * 10 >= (lines.len() - 1) * 9 && !is_heading(&lines.join(" "))
+}
+
+fn pieces(block: &str, width: Option<usize>) -> Vec<String> {
     let mut out = vec![String::new()];
     let long = block.len() > LONGEST_PARAGRAPH;
-    for word in block.split_whitespace() {
+    let verse = is_verse(block, width);
+    let words = block.lines().flat_map(|line| {
+        let words = line.split_whitespace().enumerate();
+        words.map(|(n, word)| (if verse && n == 0 { VERSE } else { ' ' }, word))
+    });
+    for (space, word) in words {
         let last = out.last_mut().unwrap();
         let ended = last
             .trim_end_matches(['"', '”', '’', '\'', ')'])
@@ -68,7 +112,7 @@ fn pieces(block: &str) -> Vec<String> {
             continue;
         }
         if !last.is_empty() {
-            last.push(' ');
+            last.push(space);
         }
         last.push_str(word);
     }
@@ -120,13 +164,15 @@ fn paragraphs(text: &str) -> Vec<String> {
 
 /// Drops the underscores that mark italics, and keeps those inside a word.
 fn without_marks(text: &str) -> String {
-    let mut before = ' ';
+    let (mut before, mut marked) = (' ', false);
     let mut rest = text.chars().peekable();
     let mut out = String::with_capacity(text.len());
     while let Some(c) = rest.next() {
         let inside = before.is_alphanumeric() && rest.peek().is_some_and(|n| n.is_alphanumeric());
-        if c != '_' || inside {
+        if c != '_' || inside && !marked {
             out.push(c);
+        } else {
+            marked = !marked;
         }
         before = c;
     }
@@ -135,6 +181,7 @@ fn without_marks(text: &str) -> String {
 
 pub fn split_pages(text: &str, words: usize) -> Vec<String> {
     let text = text.replace('\r', "");
+    let width = width(&text);
     let mut out = Vec::new();
     let (mut page, mut count) = (String::new(), 0);
     for block in paragraphs(&text) {
@@ -145,7 +192,7 @@ pub fn split_pages(text: &str, words: usize) -> Vec<String> {
         {
             continue;
         }
-        for mut piece in pieces(block) {
+        for mut piece in pieces(block, width) {
             piece = without_marks(&piece);
             if piece.is_empty() {
                 continue;
@@ -153,7 +200,7 @@ pub fn split_pages(text: &str, words: usize) -> Vec<String> {
             if !page.is_empty() {
                 page.push('\n');
             }
-            count += piece.split(' ').count();
+            count += piece.split([' ', VERSE]).count();
             page.push_str(&piece);
             if count >= words {
                 out.push(std::mem::take(&mut page));
@@ -817,5 +864,41 @@ mod tests {
             let page = format!("{preface}\n1\n{prose}\n{heading}\n{prose}");
             assert_eq!(story(&[&page]), begins(0, 4, Some(3)), "{heading}");
         }
+    }
+
+    #[test]
+    fn the_lines_of_a_poem_stay_apart() {
+        let prose = "It was a long way down and Alice had plenty of time to look about her as\nshe went, and to wonder what was going to happen next to her and her cat,\nand so on.\n\n";
+        let poem = "How doth the little crocodile\nImprove his shining tail,\nAnd pour the waters of the Nile\nOn every golden scale!\n\n";
+        let near =
+            "“Then it was, it was on account of me, after all these years,” said\nBilly.\n\n";
+        let page = split_pages(&[prose, poem, near, prose].concat(), 450).remove(0);
+        let lines: Vec<&str> = page.lines().collect();
+        assert_eq!(lines[1].split(VERSE).count(), 4);
+        assert!(!lines[0].contains(VERSE) && !lines[2].contains(VERSE));
+        let plain = page.replace(VERSE, " ");
+        assert_eq!(page.len(), plain.len());
+        assert!(plain.contains("crocodile Improve"));
+    }
+
+    #[test]
+    fn the_name_of_a_chapter_stays_on_one_line() {
+        let text = format!(
+            "CHAPTER II.\nThe Pool of Tears\n\n{}",
+            "and so it went on and on, until nobody was left in the whole long room\n".repeat(4)
+        );
+        assert_eq!(
+            split_pages(&text, 450)[0].lines().next(),
+            Some("CHAPTER II. The Pool of Tears")
+        );
+    }
+
+    #[test]
+    fn marks_go_even_when_only_part_of_a_word_is_marked() {
+        assert_eq!(
+            without_marks("“_Un_important, of _course_”"),
+            "“Unimportant, of course”"
+        );
+        assert_eq!(without_marks("the file_name stays"), "the file_name stays");
     }
 }

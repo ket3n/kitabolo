@@ -11,14 +11,30 @@ body:not([data-view=read]) :is(#reader, #book) { display: none; }
 #text p > span { cursor: pointer; }
 .noted #text p { opacity: 1; }
 /* A book that is read aloud lies on the same sheet of paper, which scrolls. */
-[data-kind=book] #reader { right: 0; left: 0; width: min(31em + 120px, 100% - 20px); margin: 0 auto; border-radius: 3px 5px 5px 3px; isolation: isolate; background: var(--bg); box-shadow: 0 0 0 1px var(--line), 0 14px 34px -16px #161a2638; mask: none; font-size: var(--letters, 20px); }
+[data-kind=book] #reader { right: 0; left: 0; width: min(31em + 120px, 100% - 20px); margin: 0 auto; border-radius: 3px 5px 5px 3px; isolation: isolate; background: var(--bg); box-shadow: 0 0 0 1px var(--line), 0 0 0 5px var(--cloth), 0 16px 36px -14px #161a2660; mask: none; font-size: var(--letters, 20px); }
 [data-kind=book] #reader::before, [data-kind=book] #reader::after { content: ""; position: sticky; z-index: 1; display: block; height: 44px; pointer-events: none; }
 [data-kind=book] #reader::before { top: 0; margin-bottom: -44px; background: linear-gradient(var(--bg) 25%, color-mix(in srgb, var(--bg) 0%, transparent)); }
 [data-kind=book] #reader::after { bottom: 0; margin-top: -44px; background: linear-gradient(color-mix(in srgb, var(--bg) 0%, transparent), var(--bg) 75%); }
-[data-kind=book] #text { width: calc(100% - 120px); padding: 64px 0 50vh; line-height: 1.6; }
-[data-kind=book] #text:not(:lang(en)) { line-height: 1.75; }
+[data-kind=book] #text { --row: calc(var(--letters, 20px) * 1.6); width: calc(100% - 120px); padding: 64px 0 50vh; line-height: var(--row); }
+[data-kind=book] #text:not(:lang(en)) { --row: calc(var(--letters, 20px) * 1.75); }
 [data-kind=book] #text p:not(.plain) { margin: 0; text-indent: 1.5em; }
-[data-kind=book] #text p.head { margin: 1.6em 0; text-align: center; text-indent: 0; font-size: 1em; text-wrap: balance; }
+[data-kind=book] #text p.head { margin: 1.3em 0 .9em; font-size: 1.5em; line-height: 1.25; }
+[data-kind=book] #text p.rest { margin: 18px 0; }
+[data-kind=book] #text p.rest::before { height: 26px; }
+[data-kind=book] #text p.verse { margin: 1em 0; padding-left: 2em; }
+[data-kind=book] #text p.verse + .verse { margin-top: 0; }
+[data-kind=book] #text p.head::after { height: 1.3em; margin-top: .35em; }
+[data-kind=book] #text p.head:has(+ .head)::after { content: none; }
+
+/* How a book is set, on paper pages and while it is read aloud. */
+[data-kind=book] :is(#text, .flow) p:is(.head, .rest, .verse) { white-space: pre-line; text-align: center; text-indent: 0; hyphens: none; }
+[data-kind=book] :is(#text, .flow) p.verse { text-align: left; }
+[data-kind=book] :is(#text, .flow) p.head { font-weight: 540; text-wrap: pretty; }
+[data-kind=book] :is(#text, .flow) p.parted::first-line { font: 560 .6em Anek, sans-serif; color: var(--tint); }
+[data-kind=book] :is(#text, .flow) p.head::after, [data-kind=book] :is(#text, .flow) p.rest::before { content: ""; display: block; background: var(--tint); mask: url(/line.svg) center / 88px auto no-repeat; }
+[data-kind=book] :is(#text, .flow) p.rest { font-size: 0; line-height: 0; }
+[data-kind=book] :is(#text, .flow) p.grand { text-indent: 0; }
+[data-kind=book] :is(#text, .flow) p.grand::first-letter { float: left; height: calc(var(--row) * 3); margin-top: calc(var(--row) * -.31); padding-right: .06em; font-size: calc(var(--row) * 3.6); font-weight: 460; line-height: calc(var(--row) * 3); color: var(--tint); }
 [data-kind=book] #text p.head + p { text-indent: 0; }
 #marker { position: absolute; left: 0; top: 0; z-index: -1; border-radius: 6px; background: var(--wash); opacity: 0; transition: transform .16s var(--glide), width .16s var(--glide), opacity .3s; }
 #app[data-follow=line] #marker { visibility: hidden; }
@@ -62,11 +78,22 @@ body:not([data-view=read]) :is(#reader, #book) { display: none; }
 .even .flow { text-align: justify; }
 .flow p { margin: 0; text-indent: 1.5em; }
 .flow :is(p.head, p.opens) { text-indent: 0; }
-.flow p.head { font-weight: 560; text-align: center; hyphens: none; text-wrap: balance; break-inside: avoid; break-after: avoid; }
+.flow p.head { font-size: 1.45em; line-height: calc(var(--row) * 1.25); break-inside: avoid; break-after: avoid; }
+.flow p.head::after { height: var(--row); margin-top: calc(var(--row) * .25); }
+.flow p.head:not(.ends)::after { content: none; }
+.flow p.rest { padding: calc(var(--row) * .5) 0; break-inside: avoid; }
+.flow p.rest::before { height: var(--row); }
+.flow p.verse { padding-left: 1.6em; }
+.flow p.starts { padding-top: var(--row); }
 .flow p.begins { padding-top: var(--row); }
 .flow p.ends { padding-bottom: var(--row); }
+/* The large letter needs its three lines on one page. */
+#book > .flow p.grand { orphans: 4; }
 .flow .fresh, .flow p.top { break-before: column; }
 .pages { position: relative; display: flex; height: 100%; transform-style: preserve-3d; --lift: 0; --over: 1; }
+/* The boards of the book's own cover show around its pages. */
+.pages::before { content: ""; position: absolute; inset: -8px calc(var(--ahead) * -1 - 9px) -9px calc(var(--read) * -1 - 9px); transform: translateZ(-1px); border-radius: 7px; background: linear-gradient(90deg, #0000 calc(50% - 22px), #0003 calc(50% - 20px), #0000 50%, #0003 calc(50% + 20px), #0000 calc(50% + 22px)), var(--cloth); box-shadow: 0 18px 40px -20px #161a2680; }
+.pages.closed::before { content: none; }
 .face { position: relative; flex: none; width: var(--page); height: var(--high); padding: 0 var(--side); background: var(--bg); overflow: hidden; }
 .view { position: relative; top: var(--above); width: var(--text); height: var(--lines); }
 .view > div { position: absolute; inset: 0 0 auto; overflow: hidden; }
@@ -97,6 +124,7 @@ body:not([data-view=read]) :is(#reader, #book) { display: none; }
 .face.cover .art path { stroke-width: 1.3; }
 .face.cover span.cover small { font-size: .56em; }
 .single .leaf { left: 0; }
+.single .pages::before { inset: -4px calc(var(--ahead) * -.4 - 4px) -5px -4px; border-radius: 3px 7px 7px 3px; background: var(--cloth); }
 .single .pages > .face { border-radius: 2px 5px 5px 2px; box-shadow: 0 0 0 1px var(--line), 0 14px 34px -16px #161a2638; }
 .single .mark { right: 0; height: 30px; }
 .single .edge { width: calc(var(--ahead) * .4); }

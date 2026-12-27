@@ -9,7 +9,7 @@ use crate::{
     finder::{Plan, books_asked, books_for, english, recall},
     import::{self, Opened},
     intent::{Act, CHANGES, Intent, Screen, call, names, understand, wakes},
-    library::{Library, is_heading},
+    library::{Library, VERSE, is_heading},
     limits::{Kind, Limits, SESSION_CREDITS, Stop, Visitor, neighbourhood},
     sarvam::{Busy, Gone, Heard, Need, Sarvam, Unsure},
     shelf::{No, Shelf},
@@ -1307,7 +1307,8 @@ async fn answer(desk: Desk, Json(q): Json<Question>) -> Result<Json<Value>, Fail
                     read
                 }
                 None => cut(&page.text, LONGEST_PAGE),
-            };
+            }
+            .replace(VERSE, " ");
             let system = format!(
                 "You are Kitabolo, a warm and well read librarian, a woman, talking with a reader about the book they are reading. Answer in simple spoken {name}, in at most 3 short sentences, and keep to every condition the reader names. Go by the text below first. It holds the last pages they have read and ends where they have come to. You may speak of anything up to that point, also from earlier in the book, and of the writer or the world when they ask. They do not know what follows, so never tell, hint at or offer to talk about anything that happens after the end of the text. When only later pages hold the answer, say just that it comes later in the book. Otherwise never remark that more follows, and never invite them to read on. If you do not know, say so. Speak to the reader, never about them. Do not use lists or symbols."
             );

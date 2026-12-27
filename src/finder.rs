@@ -2,7 +2,7 @@ use crate::{
     catalogue::{Entry, same_writer, title_words, volume},
     desk::language_name,
     index,
-    library::front_matter,
+    library::{VERSE, front_matter},
     meaning::{Meaning, Near},
     sarvam::Sarvam,
     shelf::{Found, Shelf},
@@ -516,7 +516,8 @@ impl Finder<'_> {
             .filter_map(|&id| {
                 let page = self.shelf.page(id)?;
                 let end = page.text.floor_char_boundary(PAGE_BYTES);
-                let page = json!({"book": page.title, "text": page.text[..end]});
+                let text = page.text[..end].replace(VERSE, " ");
+                let page = json!({"book": page.title, "text": text});
                 Some((id.to_string(), page))
             })
             .collect();

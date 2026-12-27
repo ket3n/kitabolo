@@ -14,7 +14,9 @@ svg { display: block; width: 22px; height: 22px; fill: none; stroke: currentColo
 
 #app { position: relative; height: 100%; overflow: clip; isolation: isolate; background: var(--bg); color: var(--ink); transition: background .5s, color .5s; --rule: color-mix(in srgb, var(--ink) 13%, transparent); --head: 112px; --foot: 116px; }
 [data-view=read][data-kind=book] #app { --head: 78px; }
-[data-view=read][data-kind=book] #app { background: color-mix(in srgb, var(--ink) 5%, var(--bg)); }
+/* The room takes a little of the colour of the open book. */
+[data-view=read][data-kind=book] #app { --tint: color-mix(in srgb, var(--cloth) 74%, var(--ink)); background: color-mix(in srgb, var(--cloth) 7%, color-mix(in srgb, var(--ink) 4%, var(--bg))); }
+[data-view=read][data-kind=book] #app[data-paper=night] { --tint: color-mix(in srgb, var(--cloth) 45%, var(--ink)); }
 #app[data-paper=warm] { --bg: #fbf5e9; --ink: #2b2520; --soft: #746a5e; --line: #2b25201f; --wash: #efe0c3; }
 #app[data-paper=night] { --bg: #14171d; --ink: #d3d6dc; --soft: #949ba8; --line: #ffffff1f; --you: #9dbbe0; --wash: #2d3a4c; }
 #light { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; }

@@ -1,5 +1,6 @@
 import { $, between, button, fly, get, grow, held, isArticle, make, memory, nap, own, reading, remember, SPENT, state, still, t } from "./base.js";
 import * as paper from "./book.js";
+import { clothes } from "./covers.js";
 import { aloud, hush, moment, moodNow, setMood, tell, trouble } from "./mood.js";
 import { bring, fetchArticle, passOthers, rowFor } from "./results.js";
 import * as scroll from "./scroll.js";
@@ -132,6 +133,7 @@ export async function opening(item, mode, { from = null, place = null, quiet = f
   $("tostory").hidden = true;
   document.body.dataset.kind = kept.kind;
   document.body.dataset.mode = mode;
+  $("app").style.setProperty("--cloth", clothes(kept.title)[0]);
   $("title").textContent = kept.title;
   $("where").textContent = "";
   $("number").textContent = `${kept.at} / ${kept.of}`;

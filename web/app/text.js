@@ -1,5 +1,5 @@
 import { languageName } from "./locale.js";
-import { button, call, get, make, memory, nap, paidNow, reading, send, t } from "./base.js";
+import { button, call, get, isArticle, make, memory, nap, paidNow, reading, send, t } from "./base.js";
 
 // After this time the original is shown until the translation arrives.
 const MOST_KEPT = 80, NEAR = 3, PATIENT = 9000;
@@ -85,6 +85,21 @@ export function stayed(id) {
   staying = setTimeout(() => send(`/api/page/${id}/read`, { ahead: 2 }).catch(() => {}), STAYS);
 }
 export const left = () => clearTimeout(staying);
+
+const CHAPTER = /^((?:[\p{L}\p{M}]+\s+)?(?:[IVXLC]+|\p{Nd}+)\s*[.:—–-]*)\s(?=\S)/iu, STARS = /^(?:[*•·⁂]\s*)+$/, BIG = /^[“"‘']?\p{Script=Latin}/u, BIG_ROOM = 150, LONGEST_NAME = 160;
+// How a paragraph is set: a chapter's name, the lines of a poem, a pause in the story or the first words of a chapter. The letters keep their places.
+export function setting(block, i) {
+  const words = block.paras[i], before = block.paras[i - 1] ?? "", named = block.heads.has(i) && words.length < LONGEST_NAME;
+  if (isArticle()) return { words, look: named ? "head" : "" };
+  if (named) {
+    // The last word of a name is not left alone on a line.
+    const name = words.split(" ").length > 3 ? words.replace(/ (?=\S+$)/, "\u00a0") : words;
+    return CHAPTER.test(words) ? { words: name.replace(CHAPTER, "$1\n"), look: "head parted" } : { words: name, look: "head" };
+  }
+  if (STARS.test(words)) return { words: STARS.test(before) ? "" : words, look: "rest" };
+  if (words.includes("\v")) return { words: words.replaceAll("\v", "\n"), look: "verse" };
+  return { words, look: block.heads.has(i - 1) && words.length > BIG_ROOM && BIG.test(words) ? "grand" : "" };
+}
 
 // How a page that is on its way is announced.
 export const onItsWay = () => shown() === open.item.language ? "" : t("translating", { language: languageName(shown()) });

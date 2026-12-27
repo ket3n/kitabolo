@@ -1,4 +1,4 @@
-import { SPENT, call, memory, remember, state } from "./base.js";
+import { SPENT, call, memory, reading, remember, state } from "./base.js";
 import { Light } from "./light.js";
 import { aloud, label, moodNow, setMood, trouble } from "./mood.js";
 import { chime, lower, playing, voice } from "./voice.js";
@@ -134,8 +134,12 @@ function hearing(chunk, time) {
 async function understand(chunks, rate, joined, over) {
   const writing = write(chunks, rate);
   hush(false, joined);
+  const waits = !ear.dozing && !reading() && !playing();
+  if (waits) setMood("thinking");
   const told = await writing;
-  if (told.text && !echo(told.text, over)) await onheard(told.text, joined, told.language, told.call);
+  if (waits && !told.text && moodNow() === "thinking") setMood("ready");
+  if (told.text && echo(told.text, over)) { if (waits && moodNow() === "thinking") setMood("ready"); }
+  else if (told.text) await onheard(told.text, joined, told.language, told.call);
   ear.writing = false;
   if (!ear.talking) release();
 }

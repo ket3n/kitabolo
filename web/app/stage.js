@@ -14,7 +14,7 @@ export function home() {
   setMood("ready");
   run++;
   const asleep = document.body.dataset.ear === "dozing";
-  Object.assign($("main"), { className: asleep ? "small" : "lit", lang: memory.language, textContent: t(asleep ? "dozing" : "ask_read") });
+  Object.assign($("main"), { className: asleep ? "small" : "lit", lang: memory.language, textContent: t(asleep ? "dozing" : "home_title") });
 }
 showsAs("home", home);
 

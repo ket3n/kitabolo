@@ -1,4 +1,5 @@
 import { $, still } from "./base.js";
+import { Orb } from "./orb.js";
 
 export const RIBBON = { width: 1, speed: 1, lines: 13, voice: 1, strength: 1, reading: .5, hues: ["#4668cf", "#6aa9d8", "#8fcadb", "#a58fd6", "#c65a86", "#cf9ade", "#b98fe0", "#6c7fd6", "#4668cf"] };
 
@@ -93,8 +94,8 @@ let on = true;
 function run() { if (running) return; running = true; before = performance.now(); requestAnimationFrame(draw); }
 
 export const Light = {
-  mood(next) { mood = next; since = performance.now(); run(); },
-  level(value) { target = value; if (value) run(); },
+  mood(next) { Orb.mood(next); mood = next; since = performance.now(); run(); },
+  level(value) { Orb.level(value); target = value; if (value) run(); },
   room(size) { roomTo = size; run(); },
   lit(value) { on = value; run(); },
 };

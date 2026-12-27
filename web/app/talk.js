@@ -1,7 +1,7 @@
 import { $, button, dayOf, fly, held, isArticle, make, memory, own, reading, remember, state, still, t } from "./base.js";
 import { aboutCredits } from "./credits.js";
 import { clock } from "./locale.js";
-import { aloud, moment, stay } from "./mood.js";
+import { aloud, label, moment, stay, waitWords, whileWaiting } from "./mood.js";
 import { current, onScreen } from "./results.js";
 import { open as opened, shown } from "./text.js";
 import { backTo, way } from "./trail.js";
@@ -25,12 +25,12 @@ const GROUPS = {
 };
 // A few things to say that have no control of their own on that screen, always in the same order.
 const HERE = {
-  home: ["add"], results: ["first", "more"], shelf: ["history"],
+  home: ["find", "dream"], results: ["first", "more"], shelf: ["history"],
   own: ["ask", "mark", "bigger"], tome: ["slower", "repeat", "ask"], paused: ["slower", "ask"],
   article: ["ask", "bigger"], articleTome: ["slower", "ask"], articlePaused: ["slower", "ask"],
 };
 const ALSO = {
-  home: ["find", "shelf"], results: ["goback"], ask: ["mine", "tome", "goback"], shelf: ["add", "goback"], history: ["goback", "shelf"], add: ["goback", "shelf"],
+  home: ["add", "shelf"], results: ["goback"], ask: ["mine", "tome", "goback"], shelf: ["add", "goback"], history: ["goback", "shelf"], add: ["goback", "shelf"],
   own: ["turn", "prev", "story", "tome"], tome: ["stop", "turn", "story", "mine"], paused: ["resume", "turn", "prev", "story", "mine"], article: ["down", "up", "tome"], articleTome: ["stop", "mine"], articlePaused: ["resume", "mine"],
 };
 const NAMES = { add: "upload", bigger: "bigger", repeat: "say_repeat" };
@@ -38,9 +38,9 @@ const LIVES = 4200, APART = 600_000;
 const SLOWEST = .7, WIDE = 1180, NARROW = 760, WORD = /[\p{L}\p{M}]{5,}/gu;
 
 const body = document.body, app = $("app"), panel = $("talk"), tries = $("tries"), last = $("last"), box = $("talked");
-let act = () => {}, resume = () => {}, hold = () => {}, words = () => "", tab = "said", opener = null, drawn = "", paused = false, tasteOpen = false;
+let act = () => {}, resume = () => {}, hold = () => {}, words = () => "", stop = () => {}, tab = "said", opener = null, drawn = "", paused = false, tasteOpen = false;
 // `does` carries out an action that was tapped, `rest` stops reading aloud, `goOn` starts it again and `seen` gives the words on the page.
-export function follow(does, rest, goOn, seen) { [act, hold, resume, words] = [does, rest, goOn, seen]; }
+export function follow(does, rest, goOn, seen, cancels) { [act, hold, resume, words, stop] = [does, rest, goOn, seen, cancels]; }
 
 // The ways back live only as long as the page, while the record itself is kept with the history.
 const ways = new WeakMap();
@@ -105,6 +105,7 @@ function works(key) {
   if (["mine", "tome"].includes(key) && way.here.place === "ask") return Boolean(way.here.data);
   if (!fits(STEPS[key][1])) return false;
   switch (key) {
+    case "dream": return !memory.shelf.length;
     case "first": return onScreen()[0].away !== "link";
     case "more": return !current.ended;
     case "mine": return !own();
@@ -133,12 +134,13 @@ function tap(key, said) {
 }
 
 export function hint() {
-  const place = spot(), heard = body.dataset.ear === "on", keys = (place === "home" && heard ? ["find"] : HERE[place] ?? []).filter(works);
+  const place = spot(), heard = body.dataset.ear === "on", keys = (HERE[place] ?? []).filter(works);
   tries.hidden = place === "ask";
+  label();
   const now = [place, memory.language, heard, ...keys].join();
   if (now !== drawn) {
     drawn = now;
-    const list = make("span", "", "list"), asleep = place === "asleep", name = key => key === "find" ? phrase(key) : short(key);
+    const list = make("span", "", "list"), asleep = place === "asleep", name = key => ["find", "dream"].includes(key) ? phrase(key) : short(key);
     list.append(...keys.map(key => {
       const word = button(name(key), () => tap(key, name(key)), "word");
       word.dataset.key = key;
@@ -162,8 +164,16 @@ function fit() {
 }
 
 // A request that was spoken or typed is shown in the middle while it is carried out, and then moves to the last request.
-let live = null, leaving = 0;
-function goLive(entry) { clearTimeout(leaving); live = entry; }
+let live = null, leaving = 0, heardNow = null, later = [];
+function goLive(entry) { clearTimeout(leaving); heardNow = null; live = entry; keepTime(entry); }
+function keepTime(entry) { later.forEach(clearTimeout); later = entry ? whileWaiting(entry.when, () => { if ((live ?? heardNow)?.status === "working") drawLast(); }) : []; }
+// What was just heard is shown at once, before it is known whether it was meant for the app.
+export function hearing(job) {
+  if (!job && !heardNow) return;
+  heardNow = job && { heard: job.text, code: job.language || memory.language, when: Date.now(), status: "working" };
+  if (job) keepTime(heardNow);
+  drawLast();
+}
 function leave() { clearTimeout(leaving); leaving = setTimeout(settle, LIVES); }
 function settle() {
   const from = $("live").querySelector("b")?.getBoundingClientRect();
@@ -175,22 +185,27 @@ function settle() {
 }
 const plain = text => text.replace(/\s+/g, " ").trim();
 function drawLive() {
-  const box = $("live"), large = live && ["main", "said"].some(id => plain($(id).textContent) === plain(live.heard));
-  box.hidden = !live || large;
+  const box = $("live"), now = heardNow ?? live, large = now && ["main", "said"].some(id => plain($(id).textContent) === plain(now.heard)), works = now?.status === "working";
+  box.hidden = !now || large && !works;
   body.classList.toggle("living", !box.hidden);
   if (box.hidden) return box.replaceChildren();
-  const quote = make("b", live.heard), line = make("p"), undo = undoOf(live) && undoWord(live);
-  quote.lang = live.code ?? memory.language;
-  line.append(...outcome(live));
+  const quote = make("b", now.heard), line = make("p"), undo = undoOf(now) && undoWord(now);
+  quote.lang = now.code ?? memory.language;
+  quote.hidden = large;
+  line.append(...outcome(now));
   if (undo) line.append(undo);
-  box.dataset.status = live.status;
+  box.dataset.status = now.status;
   box.replaceChildren(quote, line);
+  if (!works) return;
+  const run = make("i", "", "runs"), end = button(t("cancel"), () => stop(), "word");
+  run.setAttribute("aria-hidden", true);
+  box.replaceChildren(quote, line, run, end);
 }
 const TICK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 const spoke = entry => entry.act === "reply" || entry.kind === "question" || Boolean(entry.full) || /[?？]$/.test(entry.did);
 // Something that was done has a tick, and something that was said has none.
 function outcome(entry) {
-  const words = make("span", entry.status === "working" ? t("one_moment") : entry.did);
+  const words = make("span", entry.status === "working" ? waitWords(entry.when) : entry.did);
   if (entry.status !== "done" || spoke(entry)) return [words];
   const tick = make("i");
   tick.innerHTML = TICK;
@@ -206,7 +221,7 @@ function drawLast() {
   last.hidden = !entry;
   drawLive();
   if (!entry) return lines.replaceChildren();
-  const line = make("p", "", "asked-for"), quote = make("b", entry.heard), did = entry.status === "working" ? t("one_moment") : entry.did, result = make("p", "", "outcome");
+  const line = make("p", "", "asked-for"), quote = make("b", entry.heard), did = entry.status === "working" ? waitWords(entry.when) : entry.did, result = make("p", "", "outcome");
   quote.lang = entry.code ?? memory.language;
   if (entry.source === "tap") line.append(make("span", who(entry)), " ");
   line.append(quote);

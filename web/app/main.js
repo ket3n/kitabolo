@@ -13,7 +13,7 @@ import { draw, refresh, showShelf } from "./shelf.js";
 import { close as closeTalk, draw as drawTalk, show as showTalk } from "./talk.js";
 import { home } from "./stage.js";
 import { drawBack, onBack, way } from "./trail.js";
-import { changing } from "./wait.js";
+import { changing, switching } from "./wait.js";
 
 const TRY_AGAIN = 3000;
 let lastEar = "";
@@ -27,6 +27,10 @@ async function dress(code) {
   const mine = ++dressing;
   // Choosing the language that is still shown calls off a change that is on its way.
   if (state.labels && document.documentElement.lang === code) { memory.language = $("language").value = code; return remember(); }
+  if (Object.keys(state.labels).length) return switching(languageName(code, code), () => put(code, mine));
+  return put(code, mine);
+}
+async function put(code, mine) {
   const labels = await get(`/api/labels?language=${code}`);
   if (mine !== dressing) return false;
   state.labels = labels;
@@ -38,6 +42,7 @@ async function dress(code) {
   $("next").setAttribute("aria-label", t("next"));
   hint();
   label();
+  if ($("main").classList.contains("lit")) Object.assign($("main"), { lang: code, textContent: t("home_title") });
   drawBack();
   dressReader();
   draw();
@@ -73,6 +78,7 @@ $("ear").onclick = () => earState() === "on" ? sleep() : memory.met ? toggle() :
 $("agree").onclick = () => { memory.met = memory.ear = true; remember(); $("notice").close(); wake(); };
 $("rather").onclick = () => { $("notice").close(); typing(true); };
 $("micoff").onclick = mute;
+$("addown").onclick = byHand(() => tapped("add", t("upload"), { do: "add" }));
 $("home").onclick = byHand(goHome);
 $("goback").onclick = byHand(goBack);
 $("library").onclick = byHand(() => showShelf());

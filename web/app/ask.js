@@ -8,7 +8,7 @@ import { aloud, busy, confirm, hush, moment, moodNow, reason, setMood, tell, tro
 import { chooseWay, finished, goBack, goHome, listen, moveChapters, movePages, openFound, opening, original, pageHere, pause, placeNow, readOnceOpen, relay, reload, setMode, take, waiting, waitToOpen, toStory } from "./reader.js";
 import { explore, itemsOf, onScreen, current, partly, redress, results, showHistory, showResults } from "./results.js";
 import { all, drop, showShelf } from "./shelf.js";
-import { begin, close, draw as drawTalk, finish, follow, goOnWith, interrupt, latest, show as showTalk, takeBack } from "./talk.js";
+import { begin, close, draw as drawTalk, finish, follow, hearing, goOnWith, interrupt, latest, show as showTalk, takeBack } from "./talk.js";
 import { answer, askWay, choices, heardAs, settleDown } from "./stage.js";
 import { numberOf, open, sentenceAt, shown } from "./text.js";
 import { remembered } from "./recall.js";
@@ -73,11 +73,11 @@ export function typed(text, agreed) {
 // Forgets a request that is still running, because the reader has moved on.
 export function cancel() { settled = ++turns; flight = resuming = talk = null; interrupt(); calm(); }
 
-const calm = () => { clearTimeout(busyWith); if (moodNow() === "thinking") setMood("ready"); };
+const calm = () => { clearTimeout(busyWith); hearing(null); if (moodNow() === "thinking") setMood("ready"); };
 const quote = text => make("q", text);
 
 // Writes the request down, once it is clear that it was meant for the app.
-const note = job => job.entry ??= begin(job.text, job.voice ? "voice" : job.source ?? "typed", job.language || memory.language);
+const note = job => { hearing(null); return job.entry ??= begin(job.text, job.voice ? "voice" : job.source ?? "typed", job.language || memory.language); };
 
 async function run(job) {
   const turn = ++turns;
@@ -89,7 +89,8 @@ async function run(job) {
   if (job.voice) flight = job; else settled = turn;
   clearTimeout(busyWith);
   if (!job.voice) note(job);
-  busyWith = setTimeout(() => { if ((flight === job || !job.voice) && moodNow() !== "listening" && !playing()) setMood("thinking"); }, job.voice ? SHOW_SEARCH : 0);
+  else if (!reading()) hearing(job);
+  busyWith = setTimeout(() => { if ((flight === job || !job.voice) && moodNow() !== "listening" && !playing()) setMood("thinking"); }, job.voice && reading() ? SHOW_SEARCH : 0);
   job.reply = send("/api/ask", { text: job.request, language: job.tongue, chat: conversation(), taste: memory.taste, voice: job.voice, screen: screen(job.text), agreed: job.agreed ?? null });
   let decided;
   waitToOpen(new Promise(go => { decided = go; }));
@@ -615,4 +616,4 @@ export async function explain({ word, sentence, page }, place) {
   try { place.textContent = (await send("/api/answer", { page, text: word, sentence, language: memory.language })).text; }
   catch (error) { place.textContent = reason(error); }
 }
-follow((...given) => Promise.resolve(tapped(...given)).catch(trouble), () => { halt(); setMood("ready"); }, () => listen(), pageHere);
+follow((...given) => Promise.resolve(tapped(...given)).catch(trouble), () => { halt(); setMood("ready"); }, () => listen(), pageHere, () => { cancel(); hush(); });

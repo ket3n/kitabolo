@@ -2,7 +2,8 @@ import { $, Trouble, button, grow, isArticle, make, nap, own, reading, state, t 
 import { Light } from "./light.js";
 
 const body = document.body, WORKING = ["thinking", "listening", "speaking"], READABLE = 3000;
-let mood = "ready", leaving = 0, clearing = 0, moments = 0, working = "";
+const LONG = 2500, LONGER = 9000;
+let waits = 0, since = 0, mood = "ready", leaving = 0, clearing = 0, moments = 0, working = "";
 let news = null, shown = 0, again = 0;
 export const aloud = { on: false };
 export const moodNow = () => mood;
@@ -10,6 +11,8 @@ export const moodNow = () => mood;
 export function setMood(next) {
   if (next === "ready" && body.dataset.ear === "dozing") next = "asleep";
   if (next === "ready" && reading()) next = aloud.on ? "reading" : "still";
+  if (next !== "thinking") clearTimeout(waits);
+  else if (mood !== next) { since = Date.now(); waited(); }
   if (mood !== next || !leaving) { mood = body.dataset.mood = next; stay(); }
   Light.mood(next);
   if (!["listening", "speaking", "reading"].includes(next)) Light.level(0);
@@ -25,11 +28,17 @@ export async function moment(next, during) {
 }
 export function busy(name = "") { working = name; label(); }
 
+// What is said while something takes time, so that a long wait does not look like a fault.
+export const waitWords = from => t(Date.now() - from < LONG ? "one_moment" : Date.now() - from < LONGER ? "working_on" : "still_working");
+// Calls `show` each time the words for a wait change.
+export function whileWaiting(from, show) { return [LONG, LONGER].map(time => setTimeout(show, from + time - Date.now() + 20)); }
+function waited() { clearTimeout(waits); const left = [LONG, LONGER].find(time => Date.now() - since < time); if (left) waits = setTimeout(() => { if (mood === "thinking") { label(); waited(); } }, left - (Date.now() - since) + 20); }
+
 const WORDS = { on: "ear_on", dozing: "ear_dozing" };
 export function label() {
   // Beside a page there is room only for the state itself. How to wake it is said elsewhere.
-  const ear = t(WORDS[body.dataset.ear] ?? "short_speak"), resting = reading() ? ear.split(/[.।,]/)[0] : ear;
-  const words = mood === "thinking" ? t(working || "one_moment") : mood === "speaking" ? t("answering") : resting;
+  const ear = t(WORDS[body.dataset.ear] ?? (body.dataset.view === "home" && !$("cards").hasChildNodes() ? "tap_talk" : "short_speak")), resting = reading() ? ear.split(/[.।,]/)[0] : ear;
+  const words = mood === "thinking" ? working ? t(working) : waitWords(since) : mood === "speaking" ? t("answering") : resting;
   if ($("state").textContent !== words) grow(() => { $("state").textContent = words; });
 }
 

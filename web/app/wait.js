@@ -1,4 +1,4 @@
-import { $, still, t } from "./base.js";
+import { $, nap, still, t } from "./base.js";
 
 const SOON = 180;
 let running = 0, shows = 0;
@@ -21,6 +21,23 @@ function end() {
   const gone = () => { if (!running) $("changing").hidden = true; };
   if ($("changing").hidden || still.matches) return gone();
   $("changing").animate([{ opacity: 1 }, { opacity: 0 }], { duration: 260 }).onfinish = gone;
+}
+const LEAST = 550;
+let switches = 0;
+// A change of language is announced at once with the name of the new one, and long enough to be noticed.
+export async function switching(name, work) {
+  const least = nap(LEAST);
+  switches++;
+  running++;
+  clearTimeout(shows);
+  $("changing").firstElementChild.textContent = name;
+  document.body.classList.add("switching");
+  begin(false);
+  try { return await work(); } finally {
+    await least;
+    if (!--switches) document.body.classList.remove("switching");
+    if (!--running) end();
+  }
 }
 // The old page steps back and a line fills while `work` brings the new one. `low` leaves the middle free for a closed book.
 export async function during(words, work, low = false) {

@@ -63,12 +63,14 @@ let paid = () => {};
 export const onPaid = act => { paid = act; };
 export const paidNow = () => paid();
 export const SPENT = ["used", "network", "session"];
+const PATIENCE = 90_000;
 const COSTS = /^\/api\/(ask|hear|introduce|speak|more|bring|article|answer|taste|library|page\/\d+\/(translate|part|read|contents))/;
 export async function call(url, options = {}) {
   let reply;
-  try { reply = await fetch(url, { ...options, headers: { ...options.headers, "x-reader": memory.key } }); }
+  try { reply = await fetch(url, { signal: AbortSignal.timeout(PATIENCE), ...options, headers: { ...options.headers, "x-reader": memory.key } }); }
   catch (error) {
     if (error.name === "AbortError") throw error;
+    if (error.name === "TimeoutError") throw new Trouble("busy", "The server took too long.");
     throw new Trouble("offline", "The server cannot be reached.");
   }
   if (COSTS.test(url)) paid();

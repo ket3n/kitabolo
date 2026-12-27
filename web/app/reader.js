@@ -1,4 +1,4 @@
-import { $, SPENT, between, fly, get, grow, held, isArticle, memory, nap, own, reading, remember, still, t } from "./base.js";
+import { $, between, fly, get, grow, held, isArticle, memory, nap, own, reading, remember, SPENT, state, still, t } from "./base.js";
 import * as paper from "./book.js";
 import { aloud, hush, moment, moodNow, setMood, tell, trouble } from "./mood.js";
 import { bring, fetchArticle, passOthers, rowFor } from "./results.js";
@@ -102,7 +102,8 @@ export async function opening(item, mode, { from = null, place = null, quiet = f
   $("title").textContent = kept.title;
   $("where").textContent = "";
   $("number").textContent = `${kept.at} / ${kept.of}`;
-  hush();
+  // A question that came up after the tap still waits for its answer.
+  if (!state.asking) hush();
   view("read");
   enter("read", kept);
   clear();

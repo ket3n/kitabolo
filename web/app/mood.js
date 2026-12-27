@@ -27,7 +27,9 @@ export function busy(name = "") { working = name; label(); }
 
 const WORDS = { on: "ear_on", dozing: "ear_dozing", };
 export function label() {
-  const words = mood === "thinking" ? t(working || "one_moment") : mood === "speaking" ? t("answering") : t(WORDS[body.dataset.ear] ?? "short_speak");
+  // Beside a page there is room only for the state itself. How to wake it is said elsewhere.
+  const ear = t(WORDS[body.dataset.ear] ?? "short_speak"), resting = reading() ? ear.split(/[.।,]/)[0] : ear;
+  const words = mood === "thinking" ? t(working || "one_moment") : mood === "speaking" ? t("answering") : resting;
   if ($("state").textContent !== words) grow(() => { $("state").textContent = words; });
 }
 

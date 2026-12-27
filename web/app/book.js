@@ -1,10 +1,10 @@
-import { $, button, held, make, memory, nap, reading, remember, state, still, t } from "./base.js";
+import { $, button, held, letterSize, make, memory, nap, reading, remember, state, still, t } from "./base.js";
 import { cover } from "./covers.js";
 import { hush, setMood, stay, tell, trouble } from "./mood.js";
 import { LETTER, chapterAt, first, languageOf, last, load, mine, numberOf, onItsWay, open, prepare, same, sentenceAt, shortName, shown, stayed, underline, wordless } from "./text.js";
 import { during } from "./wait.js";
 
-const GAP = 40, STRIPS = 9, MOST_LOADED = 40, NARROWEST = 16, WIDEST = 640;
+const GAP = 40, STRIPS = 9, MOST_LOADED = 40, NARROWEST = 16, WIDEST = 600, EVEN = 22;
 const box = $("book");
 const book = { at: 0, odd: 0, single: false, wide: 0, high: 0, flow: null, blocks: [], rows: [], columns: [], leaf: null, angle: 0, turning: 0, sum: 0 };
 let explain = () => {}, moved = () => {};
@@ -20,20 +20,22 @@ export function empty() {
 }
 
 const step = () => book.single ? 1 : 2;
-const letters = () => 20 + memory.letters * 2;
 
 function measure(code = shown()) {
   const app = $("app").getBoundingClientRect();
-  const space = name => parseFloat(getComputedStyle($("app")).getPropertyValue(name)), top = space("--head"), room = app.height - top - space("--foot"), high = Math.min(860, room);
-  const spread = Math.min(high * .74, (app.width - 150) / 2), edge = 46;
+  const space = name => parseFloat(getComputedStyle($("app")).getPropertyValue(name)), top = space("--head"), room = app.height - top - space("--foot"), high = Math.min(900, room);
+  const phone = app.width <= 760, size = letterSize(), edge = Math.min(64, high * .07), spread = Math.min(high * .76, (app.width - 150) / 2);
   // Two pages lie side by side only when each has room for comfortable lines.
-  book.single = app.width < 900 || spread - edge * 2 < letters() * NARROWEST;
-  const page = book.single ? Math.min(app.width, WIDEST) : spread, line = Math.round(letters() * (code === "en-IN" ? 1.6 : 1.75)), side = book.single ? 24 : edge;
+  book.single = app.width < 900 || spread - edge * 2 < size * NARROWEST;
+  const page = book.single ? Math.min(app.width - 20, WIDEST) : spread, line = Math.round(size * (code === "en-IN" ? 1.5 : 1.7)), side = phone ? app.width < 350 ? 18 : 22 : edge;
+  const above = phone ? 26 : book.single ? 28 : edge, below = phone ? 46 : above;
   book.wide = Math.floor(page - side * 2);
-  book.high = Math.max(1, Math.floor((high - (book.single ? 20 : 88)) / line)) * line;
+  book.high = Math.max(1, Math.floor((high - above - below) / line)) * line;
   book.from = top + (room - high) / 2;
-  for (const [name, value] of Object.entries({ from: book.from, page, high, side, text: book.wide, lines: book.high, row: line })) box.style.setProperty(`--${name}`, `${value}px`);
+  for (const [name, value] of Object.entries({ letters: size, from: book.from, page, high, side, above: above + (high - above - below - book.high) / 2, text: book.wide, lines: book.high, row: line })) box.style.setProperty(`--${name}`, `${value}px`);
   box.classList.toggle("single", book.single);
+  // Even edges tear holes into short lines.
+  box.classList.toggle("even", book.wide >= size * EVEN);
 }
 
 export function lying() {
@@ -59,7 +61,12 @@ function lay(fresh = 0) {
     ? block.paras.map((words, i) => ({ id: block.id, i, el: Object.assign(make("p", words, block.heads.has(i) ? "head" : ""), { lang: languageOf(block, i) }, block.heads.has(i) && { role: "heading", ariaLevel: 3 }) })).filter(row => row.el.firstChild)
     : [{ id: block.id, i: 0, el: wordless(block, retry), plain: true }]);
   // Kept on the paragraph itself, because a page is drawn without the heading before it.
-  book.rows.forEach((row, n) => { if (row.el.role !== "heading" && book.rows[n - 1]?.el.role === "heading") row.el.classList.add("opens"); });
+  book.rows.forEach((row, n) => {
+    const after = book.rows[n - 1]?.el.role === "heading";
+    if (row.el.role !== "heading") { if (after) row.el.classList.add("opens"); }
+    else if (!after) row.el.classList.add("begins");
+    if (row.el.role === "heading" && book.rows[n + 1]?.el.role !== "heading") row.el.classList.add("ends");
+  });
   if (fresh) book.rows.find(row => row.id === fresh)?.el.classList.add("fresh");
   const shifted = book.shift && book.rows.find(row => row.id === book.shift.id)?.el;
   const begins = book.top && book.rows.findIndex(row => row.id === book.top.id && row.i === book.top.i);
@@ -109,7 +116,7 @@ function face(column, side) {
 
 function draw(left = book.at, right = book.at + 1) {
   const pages = make("div", "", "pages"), read = (numberOf(place().id) - 1) / Math.max(1, open.item.of - 1);
-  if (book.single) pages.append(face(left, "right"));
+  if (book.single) pages.append(face(left, "right"), make("i", "", "edge right"));
   else pages.append(make("i", "", "edge left"), face(left, "left"), face(right, "right"), make("i", "", "edge right"));
   pages.style.setProperty("--read", `${2 + 11 * read}px`);
   pages.style.setProperty("--ahead", `${2 + 11 * (1 - read)}px`);
@@ -213,7 +220,7 @@ function show(to) {
   seen();
   fill().catch(trouble);
 }
-const sizes = () => ["from", "page", "text", "lines", "row"].map(name => box.style.getPropertyValue(`--${name}`)).join();
+const sizes = () => ["letters", "from", "page", "text", "lines", "row"].map(name => box.style.getPropertyValue(`--${name}`)).join();
 // Lays the same words out again when their room has changed. The sentence the reader was at stays, however often that happens.
 export async function resized() {
   if (!book.rows.length || !book.reads) return;

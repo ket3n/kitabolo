@@ -155,3 +155,37 @@ footer:has(#live[data-status=working]:not([hidden])) #caption { display: none; }
 @media (max-width: 760px), (max-height: 700px) {
   [data-view=read] #tries { display: none; }
 }
+
+/* A phone is held close, so everything around the words is set smaller there. What is tapped keeps its room. */
+@media (max-width: 760px) {
+  body, .word, #last, #open, .plain, #text .plain, .end, .masthead span, .meaning { font-size: 15px; }
+  #home { font-size: 18px; }
+  nav #library, #tongue select, #goback { font-size: 15px; }
+  #tongue select { padding-left: 27px; }
+  #tongue b { font-size: 16px; }
+  #tongue span { font-size: 12px; }
+  #main:not(.small) { font-size: 26px; }
+  #main.small, [data-view=home]:has(.way) #main { font-size: 17px; }
+  #said, [data-view=home]:has(.way) #said { font-size: 20px; }
+  [data-view=home]:not(:has(#cards:not(:empty))) :is(#ear, #keys, #micoff) { font-size: 17px; }
+  #example [data-t] { flex-basis: 100%; }
+  #example button { font-size: 16px; }
+  :is(#shelf, #history, #adding) h2 { font-size: 23px; }
+  #shelf h3, #history h3, .articles b, #history b, :is(#standing, #past) > p { font-size: 16px; }
+  #shelf .open > small, #shelf .remove, #history :is(small, time, .remove), #addsnote, #places small { font-size: 13px; }
+  #addsmore, #places a { font-size: 15px; }
+  .way b, .found b, .found.away b { font-size: 17px; }
+  .way small, .found small, .found .why, .found.away small, .found .bring, .buy .act { font-size: 14px; }
+  .way svg { width: 28px; height: 28px; }
+  :is(#asked, #recent) b { font-size: 14.5px; }
+  :is(#asked, #recent) small, #all { font-size: 13px; }
+  #talked ul .word, #talked .idle, .told, .mine b, #live b { font-size: 16px; }
+  #talked small, .did, .doing .word, .asked-for b { font-size: 14px; }
+  #notice h2 { font-size: 20px; }
+  #changing { font-size: 17px; }
+  #number { font-size: 13px; }
+  #options { gap: 0 18px; padding: 6px 16px; }
+  #options svg { width: 18px; height: 18px; }
+  #bigger { font-size: 21px; }
+  #typing input, #options select { font-size: 16px; }
+}

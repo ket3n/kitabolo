@@ -49,6 +49,8 @@ export const isArticle = () => body.dataset.kind === "article";
 export const own = () => body.dataset.mode === "own";
 export const held = () => own() && !isArticle();
 
+// Small on a phone held close, larger on a big monitor further away, so that a line keeps a comfortable number of words.
+export const letterSize = () => (innerWidth <= 760 ? 17 : innerWidth >= 1500 && innerHeight >= 950 ? 21 : 19) + memory.letters * (memory.letters < 0 ? 1.5 : 2);
 export const t = (name, values = {}) => (state.labels[name] ?? "").replace(/\{(\w+)\}/g, (_, key) => values[key] ?? "");
 export const minutes = n => unit(Math.max(1, Math.round(n)), "minute");
 

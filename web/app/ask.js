@@ -1,4 +1,4 @@
-import { $, SPENT, between, held, isArticle, make, memory, nap, own, plainly, reading, remember, send, state, t } from "./base.js";
+import { $, SPENT, between, held, isArticle, letterSize, make, memory, nap, own, plainly, reading, remember, send, state, t } from "./base.js";
 import * as paper from "./book.js";
 import { offer, redraw } from "./adding.js";
 import { doze, ignored, mute, silence, toggle, understood } from "./ear.js";
@@ -385,11 +385,13 @@ async function perform(steps, was, job) {
 
 const amount = (step, now) => step.to ?? now + step.by;
 const inBook = doing => (step, job, read) => reading() ? doing(step, job, read) : sorry("no_book", job);
+const sizeLetters = () => $("app").style.setProperty("--letters", `${letterSize()}px`);
+addEventListener("resize", sizeLetters);
 export function look() {
   const app = $("app");
   app.dataset.paper = memory.paper;
   app.dataset.follow = memory.follow;
-  app.style.setProperty("--letters", `${20 + memory.letters * 2}px`);
+  sizeLetters();
   document.querySelectorAll("#papers button").forEach(el => el.setAttribute("aria-pressed", el.value === memory.paper));
   $("speed").value = memory.speed;
   $("pace").textContent = memory.speed;

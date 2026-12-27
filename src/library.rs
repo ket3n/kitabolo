@@ -226,7 +226,7 @@ pub fn front_matter(page: &str) -> bool {
             let chapters = CHAPTERS.iter().map(|w| l.matches(w).count());
             l.len() > 120 && l.matches("chapter").count() + chapters.sum::<usize>() < 3
         })
-        .map(|l| l.split(' ').count());
+        .map(|l| l.split([' ', VERSE]).count());
     if story.sum::<usize>() >= STORY_WORDS {
         return false;
     }

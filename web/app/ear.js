@@ -4,8 +4,8 @@ import { aloud, label, moodNow, setMood, trouble } from "./mood.js";
 import { working } from "./talk.js";
 import { chime, lower, playing, voice } from "./voice.js";
 
-const QUIET = 850, EARLY = 380, LONGEST = 24000, SHORTEST = 200, FAINT = .3, RUMBLE = 110, JOIN = 2600, CALL = 6000, PATIENCE = 12, SAME = .5, PASSAGE = 6, WHOLE = .75, WRITING = 45_000;
-const ear = { floor: .004, before: [], sound: [], loud: 0, voiced: 0, quiet: 0, talking: false, ignored: 0, ended: 0, waiting: [], early: null };
+const QUIET = 850, EARLY = 380, GUESSES = 2, LONGEST = 24000, SHORTEST = 200, FAINT = .3, RUMBLE = 110, JOIN = 2600, CALL = 6000, PATIENCE = 12, SAME = .5, PASSAGE = 6, WHOLE = .75, WRITING = 45_000;
+const ear = { floor: .004, before: [], sound: [], loud: 0, voiced: 0, quiet: 0, talking: false, ignored: 0, ended: 0, waiting: [], early: null, guesses: 0 };
 let onheard = () => {}, onchange = () => {}, passage = () => "";
 
 const TAP = `registerProcessor("tap", class extends AudioWorkletProcessor {
@@ -122,18 +122,18 @@ function hearing(chunk, time) {
     ear.loud = loud > bar ? ear.loud + time : Math.max(0, ear.loud - time);
     if (ear.loud < (ours ? 170 : 150)) return;
     const joined = performance.now() - ear.ended < JOIN;
-    Object.assign(ear, { sound: ear.before, before: [], voiced: ear.loud, quiet: 0, loud: 0, joined, ours });
+    Object.assign(ear, { sound: ear.before, before: [], voiced: ear.loud, quiet: 0, loud: 0, joined, ours, guesses: 0 });
     return hush(true);
   }
   ear.sound.push(chunk);
   if (!ear.dozing) Light.level(Math.min(1, loud * 8));
   if (loud > bar * .6) { ear.voiced += time; ear.quiet = 0; forgo(); } else ear.quiet += time;
   const rate = ear.context.sampleRate;
-  // The words are written down while it is still open whether the reader goes on, so that a finished request waits less.
-  if (!ear.early && !ear.dozing && ear.quiet >= EARLY && ear.voiced >= SHORTEST) {
+  // Words are written down while the reader may still go on, so that a finished request waits less. Each try costs, so a hesitant one gets few.
+  if (!ear.early && !ear.dozing && ear.guesses < GUESSES && ear.quiet >= EARLY && ear.voiced >= SHORTEST) {
     const stop = new AbortController(), heard = write([...ear.sound], rate, ear.quiet, stop.signal);
     heard.catch(() => {});
-    ear.early = { stop, heard };
+    Object.assign(ear, { early: { stop, heard }, guesses: ear.guesses + 1 });
   }
   if (ear.quiet < QUIET && ear.sound.length * time < LONGEST) return;
   const { sound, voiced, joined, ours: over, early, quiet } = ear;
@@ -165,7 +165,7 @@ async function write(chunks, rate, quiet, stop) {
 async function written(early, chunks, rate, quiet) {
   const began = performance.now(), asleep = Boolean(ear.dozing);
   try {
-    const heard = await early?.catch(() => null) ?? await write(chunks, rate, quiet);
+    const heard = await early?.catch(error => { if (error.code !== "offline") throw error; }) ?? await write(chunks, rate, quiet);
     voice.heardIn = performance.now() - began;
     ear.hint = heard.hint;
     if (asleep && heard.text && heard.call !== "sleep") { Object.assign(ear, { dozing: false, ignored: 0 }); show(); }

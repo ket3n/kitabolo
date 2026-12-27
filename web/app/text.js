@@ -86,7 +86,7 @@ export function stayed(id) {
 }
 export const left = () => clearTimeout(staying);
 
-const CHAPTER = /^((?:[\p{L}\p{M}]+\s+)?(?:[IVXLC]+|\p{Nd}+)\s*[.:—–-]*)\s(?=\S)/iu, STARS = /^(?:[*•·⁂]\s*)+$/, BIG = /^[“"‘']?\p{Script=Latin}/u, BIG_ROOM = 150, LONGEST_NAME = 160;
+const CHAPTER = /^((?:[\p{L}\p{M}]+\s+)?(?:[IVXLC]+|\p{Nd}+)\s?[.:—–-]+|(?:[Cc]hapter|CHAPTER|[Ss]tave|STAVE)\s+(?:[IVXLC]+|\d+))\s(?=\S)/u, STARS = /^(?:[*•·⁂]\s*)+$/, BIG = /^[“"‘']?\p{Script=Latin}/u, BIG_ROOM = 150, LONGEST_NAME = 160;
 // How a paragraph is set: a chapter's name, the lines of a poem, a pause in the story or the first words of a chapter. The letters keep their places.
 export function setting(block, i) {
   const words = block.paras[i], before = block.paras[i - 1] ?? "", named = block.heads.has(i) && words.length < LONGEST_NAME;

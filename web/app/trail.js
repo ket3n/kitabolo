@@ -22,12 +22,11 @@ export const backTo = () => {
   const to = way.trail.at(-1);
   return !to ? "" : { home: t("home"), results: t("results"), shelf: t("shelf"), history: t("searches") }[to.place] ?? to.data.title;
 };
-// The back button of the browser or the phone goes back inside the app first.
+// The back button of the browser or the phone goes back inside the app first, and leaves it from home.
 let leaving = false;
 function guard() {
   if (leaving) return;
   if (way.trail.length && !history.state?.inside) history.pushState({ inside: true }, "");
-  // At home there is nothing to go back to, so the next press leaves the app.
   else if (!way.trail.length && history.state?.inside) { leaving = true; history.back(); }
 }
 export const onBack = act => addEventListener("popstate", () => { if (leaving) leaving = false; else act(); guard(); });

@@ -114,7 +114,7 @@ async fn carries_out(set: &str, needed: f32) {
                         format!("Check {step}")
                     } else if got.searches()
                         && act == Act::Do
-                        && (plan.say.is_some() || plan.only_searches(&screen))
+                        && (plan.say.is_some() || plan.only_searches(&screen, &got.kind))
                     {
                         format!("Do {}", got.kind)
                     } else {
@@ -173,6 +173,12 @@ async fn moves_around_the_shelf_and_the_results() {
 #[ignore = "calls Sarvam"]
 async fn goes_on_where_the_reader_stopped() {
     carries_out("resume", 0.9).await;
+}
+
+#[tokio::test]
+#[ignore = "calls Sarvam"]
+async fn finds_scenes_in_books_the_reader_has() {
+    carries_out("scenes", 0.9).await;
 }
 
 #[tokio::test]

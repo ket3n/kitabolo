@@ -153,15 +153,18 @@ impl Plan {
 
     /// Whether this is only a search, which the finder does best from the reader's own words. Reading
     /// what was found aloud is left to the page.
-    pub fn only_searches(&self, screen: &Screen) -> bool {
+    /// A book the reader has is opened where they stopped, unless they were heard to ask for a scene or a book.
+    pub fn only_searches(&self, screen: &Screen, kind: &str) -> bool {
         let had = |s: &Value| {
             let title = s["text"].as_str().unwrap_or_default();
             let mut known = screen.past.iter().chain(&screen.own);
             known.any(|b| b.split(": ").next() == Some(title))
         };
-        let searches = |s: &Value| s["do"] == "find" || s["do"] == "open" && !had(s);
-        self.steps.iter().any(searches)
-            && self.steps.iter().all(|s| searches(s) || s["do"] == "read")
+        let wanted = ["scene", "book", "material"].contains(&kind);
+        let searches = |s: &Value| s["do"] == "find" || s["do"] == "open" && (wanted || !had(s));
+        // The planner cannot know the page of a scene, so a page it names there is a guess.
+        let beside = |s: &Value| s["do"] == "read" || s["do"] == "page" && kind == "scene";
+        self.steps.iter().any(searches) && self.steps.iter().all(|s| searches(s) || beside(s))
     }
 
     /// The page that was asked for, when the open book has no such page.
@@ -803,18 +806,23 @@ mod tests {
 
     #[test]
     fn knows_a_search_that_asks_for_more() {
-        assert!(read("find भूत वाली कहानी", &screen()).only_searches(&screen()));
+        assert!(read("find भूत वाली कहानी", &screen()).only_searches(&screen(), ""));
         assert_eq!(
             read("find x\nlanguage ta-IN", &screen()).wrote,
             "language ta-IN; find x"
         );
-        assert!(!read("language ta-IN\nfind भूत वाली कहानी", &screen()).only_searches(&screen()));
+        assert!(
+            !read("language ta-IN\nfind भूत वाली कहानी", &screen()).only_searches(&screen(), "")
+        );
         let had = Screen {
             past: vec!["Kim: a boy".into()],
             ..Screen::default()
         };
-        assert!(!read("open Kim\nread", &had).only_searches(&had));
-        assert!(read("open Emma", &had).only_searches(&had));
+        assert!(!read("open Kim\nread", &had).only_searches(&had, "past"));
+        assert!(read("open Kim\nread", &had).only_searches(&had, "scene"));
+        assert!(read("open Emma", &had).only_searches(&had, "past"));
+        let guess = read("open Kim\npage =last", &had);
+        assert!(guess.only_searches(&had, "scene") && !guess.only_searches(&had, "past"));
         assert_eq!(
             read("pick 2", &screen()).steps,
             [json!({"do": "pick", "to": 2.0})]

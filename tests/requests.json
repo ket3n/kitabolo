@@ -151,6 +151,24 @@
     "lights": true,
     "night": false
    }
+  },
+  "readers": {
+   "past": [
+    "Kim",
+    "Emma",
+    "The Lost World"
+   ],
+   "now": {
+    "title": "",
+    "page": 0,
+    "of": 0,
+    "language": "hi-IN",
+    "speed": 1,
+    "volume": 75,
+    "letters": 0,
+    "lights": true,
+    "night": false
+   }
   }
  },
  "phrases": [
@@ -1512,6 +1530,106 @@
    "say": "open Kim at page 40",
    "want": [
     "open Kim; page =40"
+   ]
+  },
+  {
+   "set": "scenes",
+   "screen": "readers",
+   "say": "open Kim where he meets the lama",
+   "want": [
+    "Do scene",
+    "Do book",
+    "find *"
+   ]
+  },
+  {
+   "set": "scenes",
+   "screen": "readers",
+   "say": "open Kim, the cannon scene",
+   "want": [
+    "Do scene",
+    "Do book",
+    "find *"
+   ]
+  },
+  {
+   "set": "scenes",
+   "screen": "readers",
+   "say": "open Emma, the picnic at Box Hill",
+   "want": [
+    "Do scene",
+    "Do book",
+    "find *"
+   ]
+  },
+  {
+   "set": "scenes",
+   "screen": "readers",
+   "say": "open the Box Hill picnic in Emma and read it",
+   "want": [
+    "Do scene",
+    "Do book",
+    "find *"
+   ]
+  },
+  {
+   "set": "scenes",
+   "screen": "readers",
+   "say": "open The Lost World at the part with the pterodactyls",
+   "want": [
+    "Do scene",
+    "Do book",
+    "find *"
+   ]
+  },
+  {
+   "set": "scenes",
+   "screen": "readers",
+   "say": "किम खोलो जहाँ वह लामा से मिलता है",
+   "want": [
+    "Do scene",
+    "Do book",
+    "find *"
+   ]
+  },
+  {
+   "set": "scenes",
+   "screen": "readers",
+   "say": "एम्मा का वह हिस्सा सुनाओ जहाँ पिकनिक होती है",
+   "want": [
+    "Do scene",
+    "Do book",
+    "find *"
+   ]
+  },
+  {
+   "set": "scenes",
+   "screen": "readers",
+   "say": "கிம் லாமாவைச் சந்திக்கும் காட்சியைக் காட்டு",
+   "want": [
+    "Do scene",
+    "Do book",
+    "find *"
+   ]
+  },
+  {
+   "set": "scenes",
+   "screen": "readers",
+   "say": "read me the part of Kim with the big gun",
+   "want": [
+    "Do scene",
+    "Do book",
+    "find *"
+   ]
+  },
+  {
+   "set": "scenes",
+   "screen": "readers",
+   "say": "the scene in Emma where Mr Knightley scolds her",
+   "want": [
+    "Do scene",
+    "Do book",
+    "find *"
    ]
   }
  ]

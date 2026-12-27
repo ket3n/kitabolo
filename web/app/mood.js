@@ -25,9 +25,9 @@ export async function moment(next, during) {
 }
 export function busy(name = "") { working = name; label(); }
 
-const WORDS = { on: "ear_on", dozing: "ear_dozing", off: "ear_off", blocked: "ear_off", missing: "ear_off", taken: "ear_off", asleep: "wake" };
+const WORDS = { on: "ear_on", dozing: "ear_dozing", };
 export function label() {
-  const words = mood === "thinking" ? t(working || "one_moment") : mood === "speaking" ? t("answering") : t(WORDS[body.dataset.ear] ?? "wake");
+  const words = mood === "thinking" ? t(working || "one_moment") : mood === "speaking" ? t("answering") : t(WORDS[body.dataset.ear] ?? "short_speak");
   if ($("state").textContent !== words) grow(() => { $("state").textContent = words; });
 }
 

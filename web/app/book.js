@@ -4,7 +4,7 @@ import { hush, setMood, stay, tell, trouble } from "./mood.js";
 import { LETTER, chapterAt, first, languageOf, last, load, mine, numberOf, onItsWay, open, prepare, same, sentenceAt, shortName, shown, stayed, underline, wordless } from "./text.js";
 import { during } from "./wait.js";
 
-const GAP = 40, STRIPS = 9, MOST_LOADED = 40;
+const GAP = 40, STRIPS = 9, MOST_LOADED = 40, NARROWEST = 16, WIDEST = 640;
 const box = $("book");
 const book = { at: 0, odd: 0, single: false, wide: 0, high: 0, flow: null, blocks: [], rows: [], columns: [], leaf: null, angle: 0, turning: 0, sum: 0 };
 let explain = () => {}, moved = () => {};
@@ -15,7 +15,7 @@ export function follow(asked, went) { explain = asked; moved = went; }
 export function stop() { if (book.leaf) drop(); book.turning++; }
 export function empty() {
   book.turning++;
-  Object.assign(book, { leaf: null, flow: null, blocks: [], rows: [], columns: [], at: 0, chapter: "", top: null });
+  Object.assign(book, { leaf: null, flow: null, blocks: [], rows: [], columns: [], at: 0, top: null });
   box.replaceChildren();
 }
 
@@ -24,27 +24,16 @@ const letters = () => 20 + memory.letters * 2;
 
 function measure(code = shown()) {
   const app = $("app").getBoundingClientRect();
-  book.single = app.width < 900;
-  const top = book.single ? 66 : 82, room = app.height - top - (document.body.classList.contains("stack") ? 170 : 124), high = Math.min(860, room), page = book.single ? app.width - 28 : Math.min(high * .74, (app.width - 150) / 2);
-  const line = letters() * (code === "en-IN" ? 1.6 : 1.75), side = book.single ? 24 : 46;
+  const space = name => parseFloat(getComputedStyle($("app")).getPropertyValue(name)), top = space("--head"), room = app.height - top - space("--foot"), high = Math.min(860, room);
+  const spread = Math.min(high * .74, (app.width - 150) / 2), edge = 46;
+  // Two pages lie side by side only when each has room for comfortable lines.
+  book.single = app.width < 900 || spread - edge * 2 < letters() * NARROWEST;
+  const page = book.single ? Math.min(app.width, WIDEST) : spread, line = letters() * (code === "en-IN" ? 1.6 : 1.75), side = book.single ? 24 : edge;
   book.wide = Math.floor(page - side * 2);
-  book.high = Math.floor((high - (book.single ? 84 : 112)) / line) * line;
+  book.high = Math.max(1, Math.floor((high - (book.single ? 20 : 88)) / line)) * line;
   book.from = top + (room - high) / 2;
   for (const [name, value] of Object.entries({ from: book.from, page, high, side, text: book.wide, lines: book.high, row: line })) box.style.setProperty(`--${name}`, `${value}px`);
   box.classList.toggle("single", book.single);
-}
-
-// Even edges need hyphens. Without a hyphenation list the browser would leave wide gaps, so the lines then keep a natural end.
-let hyphens;
-function hyphenates() {
-  if (hyphens !== undefined) return hyphens;
-  const test = make("div", "extraordinarily");
-  test.lang = "en";
-  test.style.cssText = "position:absolute;visibility:hidden;width:5em;font:16px/20px sans-serif;hyphens:auto";
-  document.body.append(test);
-  hyphens = test.offsetHeight > 25;
-  test.remove();
-  return hyphens;
 }
 
 export function lying() {
@@ -64,7 +53,6 @@ const columnOf = (row, offset) => columnAt(spot(row.el, offset).getBoundingClien
 
 // Lays the loaded pages out in columns that nobody sees, and notes which lines each paper page shows.
 function lay(fresh = 0) {
-  box.classList.toggle("even", shown() === "en-IN" && hyphenates());
   const flow = book.flow = make("div", "", "flow");
   flow.lang = shown();
   book.rows = book.blocks.flatMap(block => block.state === "ready"
@@ -105,8 +93,7 @@ function face(column, side) {
   }
   clip.append(flow);
   view.append(clip);
-  const number = numberOf(book.rows[here.from].id), before = side === "right" && !book.single && isHere(column - 1), same = before && numberOf(book.rows[before.from].id) === number;
-  page.append(make("div", side === "left" && !book.single ? open.item.title : book.chapter ?? "", "running"), view, make("div", same ? "" : String(number), "folio"));
+  page.append(view);
   return page;
 }
 
@@ -139,21 +126,30 @@ function readable() {
   return words;
 }
 
+// One page of a printed book can take several screens, so a line shows how far into it the reader is.
+function drawWithin(here) {
+  const parts = book.columns.flatMap((column, n) => column && book.rows[column.from].id === here.id ? [n] : []), at = parts.filter(n => n < book.at + step()).length, line = $("within");
+  line.hidden = parts.length <= step();
+  line.style.setProperty("--read", at / parts.length);
+  line.setAttribute("aria-label", `${at} / ${parts.length}`);
+}
 async function label() {
   const here = place(), end = isHere(Math.min(book.at + step() - 1, book.columns.length - 1)), from = numberOf(here.id), to = end ? numberOf(book.rows[end.from].id) : from;
   $("number").textContent = `${to > from ? `${from}–${to}` : from} / ${open.item.of}`;
+  drawWithin(here);
   const tail = end ? book.rows[end.to] : here, sum = ++book.sum, chapter = await chapterAt(tail.id, tail.i);
   if (sum !== book.sum) return;
   const name = chapter?.title ? shortName(chapter.title) : "", pages = (chapter?.next ?? last() + 1) - (first() + to - 1) - 1;
-  book.chapter = name;
-  box.querySelectorAll(".pages > .face.right .running").forEach(el => { el.textContent = name; });
   const rest = name && pages > 0 ? t(pages === 1 ? "page_left" : "pages_left", { n: pages }) : "";
   $("where").textContent = [name, rest].filter(Boolean).join(", ");
 }
 
 function seen() {
   label();
-  const here = place(), end = book.blocks.at(-1);
+  const here = place();
+  if (!book.keeps) book.reads = here;
+  book.keeps = false;
+  const end = book.blocks.at(-1);
   open.item && moved(here);
   stayed(here.id);
   prepare(end.id + 1);
@@ -197,6 +193,16 @@ function show(to) {
   draw();
   seen();
   fill().catch(trouble);
+}
+const sizes = () => ["from", "page", "text", "lines", "row"].map(name => box.style.getPropertyValue(`--${name}`)).join();
+// Lays the same words out again when their room has changed. The sentence the reader was at stays, however often that happens.
+export async function resized() {
+  if (!book.rows.length || !book.reads) return;
+  const before = sizes();
+  measure();
+  if (sizes() === before) return;
+  book.keeps = true;
+  return again(book.reads);
 }
 export async function again(to = place()) {
   if (!book.rows.length) return;

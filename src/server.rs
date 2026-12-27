@@ -9,6 +9,7 @@ use crate::{
     finder::{Plan, books_asked, books_for, english, recall},
     import::{self, Opened},
     intent::{Act, CHANGES, Intent, Screen, call, names, understand, wakes},
+    library::{Library, is_heading},
     limits::{Kind, Limits, SESSION_CREDITS, Stop, Visitor, neighbourhood},
     sarvam::{Busy, Gone, Heard, Need, Unsure},
     shelf::{No, Shelf},
@@ -45,6 +46,8 @@ use std::{
 use tokio::sync::OwnedSemaphorePermit;
 
 /// How the page marks a book that was found before but not read.
+/// Alice’s Adventures in Wonderland, by its number at Project Gutenberg.
+const EXAMPLE: u32 = 11;
 const NEVER_OPENED: &str = ", never opened, found earlier for: ";
 const MOST_CHAT: usize = 8;
 const MOST_INTRODUCED: usize = 5;
@@ -260,7 +263,15 @@ async fn info(desk: Desk) -> Json<Value> {
     let languages: Vec<_> = LANGUAGES.iter().map(|l| [l.0, l.1]).collect();
     let library = &desk.app.shelf.library;
     Json(
-        json!({"books": library.books.len(), "pages": library.page_count(), "languages": languages}),
+        json!({"books": library.books.len(), "pages": library.page_count(), "languages": languages, "example": example(library)}),
+    )
+}
+
+/// A well-known book that a new reader can open with one tap.
+fn example(library: &Library) -> Option<Value> {
+    let book = library.books.iter().find(|b| b.id == EXAMPLE)?;
+    Some(
+        json!({"first": book.first, "title": book.title, "author": book.author, "pages": book.pages}),
     )
 }
 
@@ -292,9 +303,18 @@ async fn go(
     let page = desk.page(id)?;
     if to == "story" {
         let found = desk.app.shelf.story(&page);
-        return Ok(Json(json!(found.map(
-            |(id, s)| json!({"id": id, "scene": s.line, "heading": s.heading})
-        ))));
+        // The headings right above the story belong to its opening.
+        let top = |id, line| {
+            let text = desk.app.shelf.page(id).map_or(String::new(), |p| p.text);
+            let above: Vec<_> = text.lines().take(line).collect();
+            above
+                .iter()
+                .rposition(|l| !is_heading(l))
+                .map_or(0, |n| n + 1)
+        };
+        return Ok(Json(json!(found.map(|(id, s)| {
+            json!({"id": id, "scene": s.line, "heading": s.heading, "top": top(id, s.line)})
+        }))));
     }
     let found = desk.app.shelf.go(&page, &to, place.scene);
     Ok(Json(json!(

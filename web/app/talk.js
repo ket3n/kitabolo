@@ -1,5 +1,4 @@
 import { $, button, dayOf, fly, held, isArticle, make, memory, own, reading, remember, state, still, t } from "./base.js";
-import { can } from "./book.js";
 import { aboutCredits } from "./credits.js";
 import { clock } from "./locale.js";
 import { aloud, moment, stay } from "./mood.js";
@@ -11,7 +10,7 @@ import { changed } from "./view.js";
 // Each action by its name, with the steps it takes and where it can be used.
 const STEPS = {
   find: [], dream: [], first: [{ do: "pick", to: 1 }, "results"], more: [{ do: "more" }, "results"], history: [{ do: "searches" }],
-  turn: [{ do: "page", by: 1 }, "book"], prev: [{ do: "page", by: -1 }, "book"], five: [{ do: "page", by: -5 }, "book"], page: [{ do: "page", to: 60 }, "book"], chapter: [{ do: "chapter", to: 4 }, "book"], middle: [{ do: "page", part: 50 }, "book"],
+  turn: [{ do: "page", by: 1 }, "book"], prev: [{ do: "page", by: -1 }, "book"], story: [{ do: "story" }, "book"], five: [{ do: "page", by: -5 }, "book"], page: [{ do: "page", to: 60 }, "book"], chapter: [{ do: "chapter", to: 4 }, "book"], middle: [{ do: "page", part: 50 }, "book"],
   down: [{ do: "page", by: 1 }, "article"], up: [{ do: "page", by: -1 }, "article"],
   tome: [{ do: "read" }, "read"], stop: [{ do: "stop" }, "read"], resume: [{ do: "read" }, "read"], slower: [{ do: "speed", by: -.1 }, "read"], louder: [{ do: "volume", by: 25 }, "read"], repeat: [{ do: "again" }, "read"],
   ask: [{ do: "define" }, "read"], hindi: [{ do: "language", to: "hi-IN" }, "read"], original: [{ do: "original" }, "read"],
@@ -21,17 +20,20 @@ const STEPS = {
 };
 const ANYWHERE = ["goback", "shelf", "undo", "sleep"];
 const GROUPS = {
-  find: ["find", "dream", "first", "more", "history"], move: ["turn", "prev", "five", "page", "chapter", "middle"], listen: ["tome", "stop", "resume", "slower", "louder", "repeat"],
+  find: ["find", "dream", "first", "more", "history"], move: ["turn", "prev", "story", "five", "page", "chapter", "middle"], listen: ["tome", "stop", "resume", "slower", "louder", "repeat"],
   word: ["ask", "hindi", "original"], page: ["mine", "bigger", "dark"], books: ["shelf", "mark", "add", "remove"],
 };
-// Always the same three, in the same order, so that a reader learns where each one is.
+// A few things to say that have no control of their own on that screen, always in the same order.
 const HERE = {
-  home: ["find", "shelf", "add"], results: ["first", "more", "goback"], ask: ["mine", "tome", "goback"], shelf: ["add", "goback", "history"], history: ["goback", "shelf"], add: ["goback", "shelf"],
-  own: ["prev", "turn", "mark"], tome: ["stop", "slower", "turn"], paused: ["resume", "prev", "turn"],
-  article: ["down", "up", "tome"], articleTome: ["stop", "slower", "mine"], articlePaused: ["resume", "slower", "mine"], asleep: ["wake"],
+  home: ["add"], results: ["first", "more"], shelf: ["history"],
+  own: ["ask", "mark", "bigger"], tome: ["slower", "repeat", "ask"], paused: ["slower", "ask"],
+  article: ["ask", "bigger"], articleTome: ["slower", "ask"], articlePaused: ["slower", "ask"],
 };
-const ALSO = { own: ["ask", "tome", "bigger"], tome: ["ask", "mine"], paused: ["mine", "ask"], article: ["ask", "bigger"], articleTome: ["ask"], articlePaused: ["ask"] };
-const NAMES = { shelf: "shelf", add: "upload", prev: "back", turn: "next", mine: "read_myself", tome: "listen" };
+const ALSO = {
+  home: ["find", "shelf"], results: ["goback"], ask: ["mine", "tome", "goback"], shelf: ["add", "goback"], history: ["goback", "shelf"], add: ["goback", "shelf"],
+  own: ["turn", "prev", "story", "tome"], tome: ["stop", "turn", "story", "mine"], paused: ["resume", "turn", "prev", "story", "mine"], article: ["down", "up", "tome"], articleTome: ["stop", "mine"], articlePaused: ["resume", "mine"],
+};
+const NAMES = { add: "upload", bigger: "bigger", repeat: "say_repeat" };
 const LIVES = 4200, APART = 600_000;
 const SLOWEST = .7, WIDE = 1180, NARROW = 760, WORD = /[\p{L}\p{M}]{5,}/gu;
 
@@ -116,12 +118,12 @@ function works(key) {
     case "original": return item.language !== shown();
     case "dark": return memory.paper !== "night";
     case "ask": return Boolean(wordHere());
+    case "story": return !$("tostory").hidden;
     default: return true;
   }
 }
-const atEnd = key => reading() && held() && (key === "prev" && !can(-1) || key === "turn" && !can(1));
 const wordHere = () => [...words().matchAll(WORD)].reduce((best, [word]) => word.length > best.length ? word : best, "");
-const short = key => t(NAMES[key] ?? `short_${key}`);
+const short = key => key === "ask" ? phrase(key) : t(NAMES[key] ?? `short_${key}`);
 // In a book "go back" means the page before, so the screen is named there.
 const phrase = key => key === "goback" && reading() ? t("back_to", { place: backTo() }) : key === "ask" && wordHere() ? t("talk_asks", { x: wordHere() }) : t(`say_${key}`);
 function tap(key, said) {
@@ -131,21 +133,20 @@ function tap(key, said) {
 }
 
 export function hint() {
-  const place = spot(), keys = (HERE[place] ?? []).filter(key => key === "wake" || works(key)), heard = body.dataset.ear === "on";
-  tries.hidden = !keys.length;
+  const place = spot(), heard = body.dataset.ear === "on", keys = (place === "home" && heard ? ["find"] : HERE[place] ?? []).filter(works);
+  tries.hidden = place === "ask";
   const now = [place, memory.language, heard, ...keys].join();
   if (now !== drawn) {
     drawn = now;
-    const list = make("span", "", "list"), asleep = place === "asleep";
+    const list = make("span", "", "list"), asleep = place === "asleep", name = key => key === "find" ? phrase(key) : short(key);
     list.append(...keys.map(key => {
-      const word = button(short(key), () => { if (word.ariaDisabled !== "true") tap(key, short(key)); }, "word");
+      const word = button(name(key), () => tap(key, name(key)), "word");
       word.dataset.key = key;
       return word;
     }));
     const help = button(t("short_help"), () => show("can", help), "help");
-    tries.replaceChildren(make("span", asleep ? t("dozing").replace(/^[^.।]*[.।]\s*/, "") : t(heard ? "short_lead" : "short_tap"), "lead"), list, ...asleep ? [] : [help]);
+    tries.replaceChildren(...asleep ? [make("span", t("dozing").replace(/^[^.।]*[.।]\s*/, ""), "lead")] : [...keys.length ? [make("span", t(heard ? "short_lead" : "short_tap"), "lead"), list] : [], help]);
   }
-  for (const word of tries.querySelectorAll("[data-key]")) word.ariaDisabled = atEnd(word.dataset.key);
   fit();
 }
 // The last request sits beside the controls when there is room, and in a row of its own when there is not.

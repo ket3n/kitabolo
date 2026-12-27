@@ -125,7 +125,7 @@ Every reply with steps has `feedback`, so that the reader can see what was done:
 | `GET /api/page/{id}/translate?language=ta-IN` | one JSON line for each part as it is ready: `{"part": 0, "lines": ["…"]}`, or `error` and `code`. Parts can arrive in any order. Add `&ahead=true` for a page that the reader has not reached, so that it does not hold up others, and drop the request when the page is no longer wanted. |
 | `GET /api/page/{id}/part/{part}?language=ta-IN` | the lines of one part, to try again |
 | `GET /api/page/{id}/go/{to}` | `id` and `scene` of a chapter, where `to` is `start`, `next` or `back`, or null. Add `?scene=` with the paragraph the reader is at to find a chapter further down the same page. It is also null when a page on the way has not been read yet. |
-| `GET /api/page/{id}/go/story` | Where the story of that book itself begins: `id`, `scene` with its first paragraph, and `heading` with the paragraph of the chapter heading on the same page, or null. The whole answer is null when the place is not known. Nothing is guessed and no page is read for it. |
+| `GET /api/page/{id}/go/story` | Where the story of that book itself begins: `id`, `scene` with its first paragraph, and `heading` with the paragraph of the chapter heading on the same page, or null, and `top` with the first of the headings directly above the story. The whole answer is null when the place is not known. Nothing is guessed and no page is read for it. |
 | `GET /api/page/{id}/contents?language=ta-IN` | the names of an article's parts in that language, in the order of `contents`. Ask with the first page. |
 | `GET /api/page/{id}/chapter?scene=4` | `title` of the chapter that paragraph is in, and `next`, the page where the next one starts. Either can be null. |
 | `POST /api/introduce` with `wish`, `language`, `results` | what to say about the first results, at most 5, each with `title`, `by`, `why` and `way`: `here`, `bring`, `shop` or `site`. Only those that can be opened, `here` and `bring`, are named. Show the results first and ask for this afterwards. `near: true` says that they only come close, `opens: true` that the only one is opened next, and `sold` is the title of a book that was asked for and is only for sale. |
@@ -136,7 +136,7 @@ Every reply with steps has `feedback`, so that the reader can see what was done:
 | `POST /api/answer` with `page`, `text`, `language` | `text`, an answer from the page. Add `sentence` to get the meaning of a word in it. Add `chat`, as in `/api/ask`, so that it can follow the talk. |
 | `GET /api/library`, `POST /api/library?name=file.pdf`, `DELETE /api/library/{id}` | the reader's own books: list, add, remove. Each has `book`, `title`, `author`, `language`, `pages`, `first`, `id` and `scene`, and `scan` for a scanned PDF. Open it at `id`, and remove it with `book`. A file can have 30 MB, and a reader 30 books and 60 MB in total. |
 | `GET /api/spent` | `used`, the credits this reader has used today, and `most`, or null without a limit. Ask again a moment after a request that costs something. |
-| `GET /api/info`, `GET /api/labels?language=ta-IN` | the languages, and all words of the page in that language. `{title}` and the like stand for a value. |
+| `GET /api/info`, `GET /api/labels?language=ta-IN` | the languages and `example`, a book offered to new readers, or null; and all words of the page in that language. `{title}` and the like stand for a value. |
 
 ### Scanned books
 

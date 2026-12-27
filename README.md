@@ -16,7 +16,7 @@ Built for the **Read More Books** track of the [Sarvam Year-End Hackathon](https
 
 ## Try a reading session
 
-Open the [live app](https://kitabolo.taila2fe1e.ts.net/) without an API key. Choose **Tap to wake Kitabolo** and allow microphone access, or use the keyboard icon to type. The hosted demo has a daily credit limit. If it is reached, the [recorded demo](https://github.com/ket3n/kitabolo/releases/tag/demo-1) is still available.
+Open the [live app](https://kitabolo.taila2fe1e.ts.net/) without an API key. Choose **Talk**, read what the microphone hears and turn it on, or choose **Type**. A new reader can also open *Alice’s Adventures in Wonderland* from the first screen. The hosted demo has a daily credit limit. If it is reached, the [recorded demo](https://github.com/ket3n/kitabolo/releases/tag/demo-1) is still available.
 
 | Try saying | What to look for |
 | --- | --- |
@@ -24,7 +24,7 @@ Open the [live app](https://kitabolo.taila2fe1e.ts.net/) without an API key. Cho
 | “Find the cat that disappears and leaves its grin behind.” | Look for the matching page in *Alice’s Adventures in Wonderland*. You can also search by title. |
 | “Open the first one.” | Kitabolo opens the first result, and fetches it first if needed. If prompted, choose **Read myself** or **Read to me**. |
 | “मराठीत वाचून दाखव.” | Ask Kitabolo to read in Marathi. Follow the words as it speaks. |
-| “What does ‘grin’ mean here?” | Pause for an explanation. You can also tap a word on the page. |
+| “What does ‘grin’ mean here?” | Pause for an explanation. You can also tap a word on the page. Choosing **Type** pauses narration too. |
 | “Go on.” | Resume narration. Later, open **My shelf** in the same browser to continue. |
 
 The examples are starting points. You can ask in your own words, refine a recommendation or change the pace. **Conversation** shows what Kitabolo heard, how it responded and which actions you can undo.
@@ -33,6 +33,7 @@ The examples are starting points. You can ask in your own words, refine a recomm
 
 - **Find a book.** Search by title, author, subject or a remembered scene. Kitabolo checks the local collection and can fetch eligible books from Project Gutenberg. Say “open Indian Home Rule and read it”, and it fetches the book if needed, opens it and starts reading. For books with no known free copy, you can follow a shop link or add your own copy. When the best-known books on a subject are only for sale, it also looks through the catalogue for free ones.
 - **Bring your own reading.** Add an unlocked EPUB, PDF, text file, JPEG or PNG up to 30 MiB. Scanned PDFs can have up to 1,000 pages. Kitabolo processes pages as you go, so only processed pages are searchable.
+- **Start with the story.** On the pages before it, choose **Start story** or say “skip the index” when Kitabolo knows where the story begins.
 - **Read either way.** Turn pages, bookmark a passage and underline text in **Read myself**. In **Read to me**, change the speed, repeat a passage or ask about the open page.
 - **Keep your place.** The browser remembers reading positions, recent searches and preferences. You can inspect and remove preferences in **Conversation**.
 

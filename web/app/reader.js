@@ -11,13 +11,16 @@ import { clear, onChange, onLeave, view } from "./view.js";
 import { halt, onHalt } from "./voice.js";
 import { during } from "./wait.js";
 
-const GLIDE = "cubic-bezier(.2,.8,.2,1)", MOST_CHAPTERS = 100;
+const GLIDE = "cubic-bezier(.2,.8,.2,1)", MOST_CHAPTERS = 100, LONG_NAME = 16;
 export const waiting = { item: null };
 
 function drawModes() {
   $("own").setAttribute("aria-pressed", own());
   $("tome").setAttribute("aria-pressed", !own());
-  $("play").setAttribute("aria-label", t(aloud.on ? "pause" : "listen"));
+  const does = t(own() ? "listen" : aloud.on ? "short_stop" : "short_resume");
+  $("play").lastElementChild.textContent = does;
+  $("play").setAttribute("aria-label", does);
+  $("play").classList.toggle("long", does.length > LONG_NAME);
   $("play").firstElementChild.firstElementChild.setAttribute("d", aloud.on ? "M8.5 6v12M15.5 6v12" : "M8 5.5v13l10.5-6.5z");
 }
 onBetter(block => {
@@ -33,6 +36,11 @@ export function drawOriginal() {
   $("original").textContent = t(open.original ? "translated" : "original");
 }
 export function dressReader() { drawModes(); drawOriginal(); }
+// Offered on the pages before the story, when it is known where the story begins.
+function drawFront({ id, i }) {
+  const { story } = open;
+  $("tostory").hidden = !story || id > story.id || id === story.id && i >= story.top;
+}
 onHalt(() => { if (!aloud.on) return; scroll.quiet(); drawModes(); });
 
 function moved(place) {
@@ -41,6 +49,7 @@ function moved(place) {
   const stays = item.done && item.id === place.id;
   Object.assign(item, { id: place.id, i: place.i, offset: place.offset ?? 0, at: numberOf(place.id), when: Date.now() });
   item.done = Boolean(place.end || stays || isArticle() && item.part > .97);
+  drawFront(place);
   remember();
 }
 export function onWord(explain) { paper.follow(explain, moved); scroll.follow(explain, moved, drawModes); }
@@ -96,7 +105,8 @@ export async function opening(item, mode, { from = null, place = null, quiet = f
   const old = known(item.first), back = !place && old && !item.chosen && !old.done ? { id: old.id, i: old.i, offset: old.offset } : null;
   const to = place ?? back ?? { id: item.id, i: item.i ?? 0, offset: 0 };
   const kept = touch({ ...entry(item), id: to.id, i: to.i, at: to.id - item.first + 1, done: false });
-  Object.assign(open, { item: kept, original });
+  Object.assign(open, { item: kept, original, story: null });
+  $("tostory").hidden = true;
   document.body.dataset.kind = kept.kind;
   document.body.dataset.mode = mode;
   $("title").textContent = kept.title;
@@ -107,6 +117,7 @@ export async function opening(item, mode, { from = null, place = null, quiet = f
   view("read");
   enter("read", kept);
   clear();
+  const story = kept.kind === "book" ? get(`/api/page/${to.id}/go/story`).catch(() => null) : null;
   try {
     const article = kept.kind === "article";
     if (from && !article && mode === "tome") flyTo("title", from);
@@ -129,6 +140,7 @@ export async function opening(item, mode, { from = null, place = null, quiet = f
     }
     if (run !== visit) return false;
     dressReader();
+    story?.then(found => { if (run === visit) { open.story = found; drawFront(placeNow()); } });
     if (mode === "tome" && !quiet) { await nap(400); if (run === visit && moodNow() !== "listening") listen(); }
     return true;
   } catch (error) {
@@ -250,7 +262,16 @@ export async function original(on = !open.original) {
   open.original = on;
   await reload();
 }
-export async function relay() { if (reading() && held()) await paper.again(); }
+export async function relay() { if (reading() && held()) await paper.resized(); }
+
+// Opens the book offered to new readers, at the first words of its story.
+export async function openExample({ first, title, author, pages }) {
+  try {
+    const story = await get(`/api/page/${first}/go/story`);
+    if (document.body.dataset.view !== "home") return;
+    await begin({ kind: "book", first, title, by: author, of: pages, id: story?.id ?? first, i: story?.heading ?? story?.scene ?? 0 });
+  } catch (error) { trouble(error, [[t("retry"), () => { hush(); openExample({ first, title, author, pages }); }]], 0); }
+}
 
 export async function toPlace(to) {
   if (!held()) return scroll.goTo(to);
@@ -304,4 +325,4 @@ export const wordsHere = () => !reading() ? "" : held() ? paper.wordsHere() : sc
 export const pageHere = () => held() ? paper.wordsHere() : scroll.pageHere();
 addEventListener("pagehide", () => { if (reading() && open.item) moved(placeNow()); });
 let sized = 0;
-addEventListener("resize", () => { clearTimeout(sized); sized = setTimeout(() => relay().catch(trouble), 150); });
+addEventListener("resize", () => { clearTimeout(sized); sized = setTimeout(() => { if ($("typing").hidden) relay().catch(trouble); }, 150); });

@@ -1,16 +1,16 @@
 import { $, get, held, make, memory, nap, onFull, reading, remember, state, t } from "./base.js";
 import * as paper from "./book.js";
-import { cancel, changeLanguage, changeLetters, changePaper, changeSpeed, explain, heard, look, onDress, sleep, typed } from "./ask.js";
+import { cancel, changeLanguage, changeLetters, changePaper, changeSpeed, explain, heard, look, onDress, sleep, tapped, typed, typedNothing, waitForTyping } from "./ask.js";
 import { beginCredits, drawCredits } from "./credits.js";
 import { onReady } from "./adding.js";
-import { earState, hears, listenIfAllowed, mute, toggle } from "./ear.js";
+import { earState, hears, listenIfAllowed, mute, toggle, wake } from "./ear.js";
 import { languageName } from "./locale.js";
 import { aloud, hush, label, stay, tell, trouble } from "./mood.js";
-import { dressReader, goBack, goHome, listen, onRowBack, onWord, openFound, original, pause, setMode, take, wordsHere } from "./reader.js";
+import { dressReader, goBack, goHome, listen, onRowBack, onWord, openExample, openFound, original, pause, setMode, take, wordsHere } from "./reader.js";
 import { backToRow, drawSearches, forget, onOpen, showHistory } from "./results.js";
 import * as scroll from "./scroll.js";
 import { draw, refresh, showShelf } from "./shelf.js";
-import { close as closeTalk, draw as drawTalk } from "./talk.js";
+import { close as closeTalk, draw as drawTalk, show as showTalk } from "./talk.js";
 import { home } from "./stage.js";
 import { drawBack, way } from "./trail.js";
 import { changing } from "./wait.js";
@@ -52,15 +52,14 @@ addEventListener("storage", () => { draw(); drawSearches(); });
 
 const NO_EAR = { blocked: "blocked", missing: "no_mic", taken: "mic_busy" };
 function showEar(ear) {
-  if (ear !== lastEar && way.here.place === "home" && !$("said").textContent) home();
+  if (ear !== lastEar && [ear, lastEar].includes("dozing") && way.here.place === "home" && !$("said").textContent) home();
   lastEar = ear;
-  $("micoff").hidden = ear !== "dozing";
+  $("micoff").hidden = !["on", "dozing"].includes(ear);
   $("rest").textContent = ear === "on" ? t("short_sleep") : ear === "dozing" ? t("short_wake") : "";
-  $("ear").setAttribute("aria-label", `${t({ on: "ear_on", dozing: "ear_dozing" }[ear] ?? "ear_off")}. ${t(ear === "on" ? "sleep" : "wake")}`);
+  $("ear").setAttribute("aria-label", ear === "on" ? `${t("ear_on")}. ${t("sleep")}` : ear === "dozing" ? `${t("ear_dozing")}. ${t("wake")}` : t("short_speak"));
   if (NO_EAR[ear]) tell(t(NO_EAR[ear]), [[t("type_instead"), () => { hush(); typing(true); }]], 0);
   else if (ear === "off" && $("caption").textContent === t("goodnight")) hush();
-  else if (ear === "asleep" && !memory.met) tell(t("privacy"), [], 0);
-  else if (ear === "on" && [t("privacy"), ...Object.values(NO_EAR).map(key => t(key))].some(text => $("caption").textContent.startsWith(text))) hush();
+  else if (ear === "on" && Object.values(NO_EAR).map(key => t(key)).some(text => $("caption").textContent.startsWith(text))) hush();
 }
 
 hears((...given) => heard(...given).catch(trouble), showEar, wordsHere);
@@ -69,15 +68,21 @@ onOpen(byHand(openFound));
 onReady(byHand(take));
 onRowBack(backToRow);
 
-$("ear").onclick = () => earState() === "on" ? sleep() : toggle();
+// The first time, the reader learns what the microphone hears before it is turned on.
+$("ear").onclick = () => earState() === "on" ? sleep() : memory.met ? toggle() : $("notice").showModal();
+$("agree").onclick = () => { memory.met = memory.ear = true; remember(); $("notice").close(); wake(); };
+$("rather").onclick = () => { $("notice").close(); typing(true); };
 $("micoff").onclick = mute;
 $("home").onclick = byHand(goHome);
 $("goback").onclick = byHand(goBack);
 $("library").onclick = byHand(() => showShelf());
 $("all").onclick = byHand(showHistory);
 $("forgetall").onclick = () => forget([...memory.searches], t("searches_cleared"));
-$("own").onclick = inTurn(() => setMode("own"));
-$("tome").onclick = inTurn(() => aloud.on || listen());
+$("own").onclick = inTurn(() => { settings(false); return setMode("own"); });
+$("tome").onclick = inTurn(() => { settings(false); return aloud.on || listen(); });
+$("helps").onclick = () => { settings(false); showTalk("can", $("aa")); };
+$("talks").onclick = () => { settings(false); showTalk("said", $("aa")); };
+$("tostory").onclick = () => { $("book").focus({ preventScroll: true }); tapped("story", t("start_story"), { do: "story" }).catch(trouble); };
 $("play").onclick = byHand(() => aloud.on ? pause() : listen());
 $("next").onclick = inTurn(() => held() ? paper.turn(1) : scroll.skip(1));
 $("back").onclick = inTurn(() => held() ? paper.turn(-1) : scroll.skip(-1));
@@ -91,23 +96,36 @@ $("original").onclick = inTurn(() => original());
 document.querySelectorAll("#papers button").forEach(el => { el.onclick = () => changePaper(el.value); });
 $("language").onchange = byHand(() => changeLanguage($("language").value));
 
-const settings = open => { const byKeys = open ? $("aa").matches(":focus-visible") : $("options").contains(document.activeElement); $("options").hidden = !open; if (byKeys) $(open ? "smaller" : "aa").focus(); $("aa").setAttribute("aria-expanded", open); stay(); };
+const settings = open => { const byKeys = open ? $("aa").matches(":focus-visible") : $("options").contains(document.activeElement); $("options").hidden = !open; if (byKeys) $(open ? "own" : "aa").focus(); $("aa").setAttribute("aria-expanded", open); stay(); };
 $("aa").onclick = () => { hush(); settings($("options").hidden); };
 addEventListener("pointerdown", e => { if (!$("options").hidden && !e.target.closest("footer")) settings(false); });
 const hint = () => { const text = t(reading() ? "hint_page" : "hint"); $("words").placeholder = text; $("words").setAttribute("aria-label", text); };
 new MutationObserver(hint).observe(document.body, { attributeFilter: ["data-view"] });
-const typing = open => { hint(); $("typing").hidden = !open; $("keys").setAttribute("aria-expanded", open); if (open) $("words").focus(); };
+// The voice waits at its place while the reader types, and goes on if nothing was asked.
+function typing(open, asked = false) {
+  if (open !== $("typing").hidden) return;
+  const inside = $("typing").contains(document.activeElement);
+  hint();
+  if (open) { settings(false); if (waitForTyping()) hush(); }
+  $("typing").hidden = !open;
+  $("keys").setAttribute("aria-expanded", open);
+  if (open) return $("words").focus();
+  if (inside) $(!reading() ? "keys" : held() ? "book" : "reader").focus({ preventScroll: true });
+  if (!asked) typedNothing();
+  dispatchEvent(new Event("resize"));
+}
 $("keys").onclick = () => typing($("typing").hidden);
 $("typing").onsubmit = e => {
   e.preventDefault();
   const words = $("words").value.trim();
   if (!words) return;
   $("words").value = "";
-  typing(false);
+  typing(false, true);
   Promise.resolve(typed(words)).catch(trouble);
 };
 
 addEventListener("keydown", e => {
+  if ($("notice").open) return;
   if (e.key === "Escape") {
     if (closeTalk()) return;
     if (!$("typing").hidden) return typing(false);
@@ -126,6 +144,11 @@ async function begin() {
   const [info] = await Promise.all([get("/api/info"), refresh().catch(() => {})]);
   state.languages = info.languages;
   $("language").replaceChildren(...info.languages.map(([code, name]) => Object.assign(make("option", languageName(code, code) || name), { value: code })));
+  const { example } = info;
+  if (example) Object.assign($("example").lastElementChild, { textContent: example.title, lang: "en-IN", onclick: () => { cancel(); openExample(example); } });
+  const known = () => { $("example").hidden = !example || memory.shelf.length > 0; };
+  known();
+  new MutationObserver(known).observe(document.body, { attributeFilter: ["data-view"] });
   const local = info.languages.find(([code]) => code.slice(0, 2) === navigator.language.slice(0, 2));
   look();
   await dress(memory.language || local?.[0] || "en-IN");

@@ -1,7 +1,7 @@
 import { $, SPENT, between, held, isArticle, make, memory, nap, own, plainly, reading, remember, send, state, t } from "./base.js";
 import * as paper from "./book.js";
 import { offer, redraw } from "./adding.js";
-import { doze, earState, ignored, mute, silence, toggle, understood } from "./ear.js";
+import { doze, ignored, mute, silence, toggle, understood } from "./ear.js";
 import { languageName } from "./locale.js";
 import { Light } from "./light.js";
 import { aloud, busy, confirm, hush, moment, moodNow, reason, setMood, tell, trouble } from "./mood.js";
@@ -23,7 +23,7 @@ const asking = () => way.here.place === "ask" ? waiting.item : null;
 const clarifying = () => way.here.place === "ask" && !waiting.item;
 const bare = () => way.here.place === "home" || clarifying();
 const isCommand = found => found.act === "do" && !found.cards && !found.question;
-let turns = 0, settled = 0, flight = null, typing = "", resuming = null, talk = null, request = "", readNext = null, busyWith = 0;
+let turns = 0, settled = 0, flight = null, typing = "", resuming = null, talk = null, request = "", readNext = null, busyWith = 0, silent = null;
 
 const cut = text => text.slice(0, LONGEST);
 const wasReading = () => aloud.on || Boolean(resuming?.reading);
@@ -84,6 +84,8 @@ async function run(job) {
   // A language that was chosen stays until the reader begins to speak another one.
   job.tongue ??= job.language && job.language !== (memory.spoken || memory.language) ? job.language : memory.language;
   job.request = job.text;
+  // A question is about the page that was open when it was asked, even if its answer comes later.
+  if (reading() && open.item) job.about ??= placeNow().id;
   if (job.voice) flight = job; else settled = turn;
   clearTimeout(busyWith);
   if (!job.voice) note(job);
@@ -332,18 +334,26 @@ export function tapped(key, text, step) {
   cancel();
   if (onScreen().length && movesOn(step && [step])) changed();
   if (key === "wake") return toggle();
-  if (key === "find" && text === t("short_find")) return invite();
   if (!step) return run({ text, voice: false, source: "tap" });
   const job = { text, voice: false, source: "tap" }, steps = [step];
   settled = ++turns;
   Object.assign(note(job), { act: "do", kind: "tapped" });
   return act({ act: "do", intent: { kind: "tapped" }, steps }, job, turns);
 }
-function invite() {
-  if (way.here.place !== "home") goHome();
-  settleDown();
-  Object.assign($("main"), { className: "lit", lang: memory.language, textContent: t("hint") });
-  if (earState() !== "on") $("keys").click();
+// Stops the voice where it is while the reader types. The answer is true if the voice was reading.
+export function waitForTyping() {
+  if (!aloud.on) return false;
+  pause();
+  resuming = silent = { reading: true, first: open.item.first, place: placeNow() };
+  return true;
+}
+// Nothing was asked, so the voice goes on, unless the reader has moved or done something else since.
+export function typedNothing() {
+  const mine = silent;
+  silent = null;
+  if (!mine || resuming !== mine || !reading() || open.item.first !== mine.first) return;
+  resuming = null;
+  if (samePlace(mine.place, placeNow())) listen();
 }
 
 async function perform(steps, was, job) {
@@ -575,22 +585,27 @@ function meant(said) {
 }
 async function question(text, job, about = null) {
   halt();
-  const run = voice.run, id = placeNow().id;
+  const spoken = voice.run, id = job.about ?? placeNow().id, waits = job.waits || job.way.before.reading, goOn = waits ? [[t("talk_goon"), () => { hush(); return listen(); }]] : [];
   busy();
   setMood("thinking");
   try {
     const got = await send("/api/answer", { page: id, text: about?.word ?? text, ...about ? { sentence: about.sentence } : { chat: conversation() }, language: memory.language });
-    if (run !== voice.run) return;
+    if (spoken !== voice.run) return;
     busy();
     setMood("ready");
     job.entry.said = cut(got.text);
     if (!about) talk = { when: Date.now(), text: cut(`Reader: ${job.text} Kitabolo: ${got.text}`) };
     finish(job.entry, about ? t("talk_explained", { x: about.word }) : got.text, { full: got.text });
-    const held = job.way.before.reading;
-    if (held && resuming) resuming.reading = false;
-    tell([quote(about?.word ?? text), make("span", got.text)], [...held ? [[t("talk_goon"), () => { hush(); return listen(); }]] : [], [t("close"), hush]], 0);
+    if (resuming) resuming.reading = false;
+    tell([quote(about?.word ?? text), make("span", got.text)], [...goOn, [t("close"), hush]], 0);
     if (job.voice) { await speak(got.text); await nap(1500); }
-  } catch (error) { job.sorry = reason(error); if (run === voice.run) trouble(error); }
+  } catch (error) {
+    job.sorry = reason(error);
+    if (resuming) resuming.reading = false;
+    if (spoken !== voice.run) return;
+    const again = () => { hush(); return run({ source: job.source, text: job.text, voice: job.voice, language: job.language, about: job.about, waits }).catch(trouble); };
+    trouble(error, [...SPENT.includes(error.code) ? [] : [[t("retry"), again]], ...goOn], 0);
+  }
   finally { busy(); }
 }
 export async function explain({ word, sentence, page }, place) {

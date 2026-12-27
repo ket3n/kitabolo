@@ -13,7 +13,8 @@ svg { display: block; width: 22px; height: 22px; fill: none; stroke: currentColo
 :focus-visible { outline: 2px solid var(--you); outline-offset: 2px; }
 
 #app { position: relative; height: 100%; overflow: clip; isolation: isolate; background: var(--bg); color: var(--ink); transition: background .5s, color .5s; --rule: color-mix(in srgb, var(--ink) 13%, transparent); --head: 112px; --foot: 116px; }
-[data-view=read][data-mode=own][data-kind=book] #app { --head: 78px; --desk: color-mix(in srgb, var(--ink) 5%, var(--bg)); background: var(--desk); }
+[data-view=read][data-kind=book] #app { --head: 78px; }
+[data-view=read][data-kind=book] #app { background: color-mix(in srgb, var(--ink) 5%, var(--bg)); }
 #app[data-paper=warm] { --bg: #fbf5e9; --ink: #2b2520; --soft: #746a5e; --line: #2b25201f; --wash: #efe0c3; }
 #app[data-paper=night] { --bg: #14171d; --ink: #d3d6dc; --soft: #949ba8; --line: #ffffff1f; --you: #9dbbe0; --wash: #2d3a4c; }
 #light { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; }
@@ -109,7 +110,7 @@ body:not([data-view=home]) :is(#example, #recent), body:has(#cards:not(:empty)) 
 body:not([data-view=read]) :is(#named, #dock .book) { display: none; }
 [data-mode=tome]:not([data-kind=article]) #where { display: none; }
 
-[data-view=read][data-mode=own][data-kind=book] header { height: var(--head); padding-top: 0; }
+[data-view=read][data-kind=book] header { height: var(--head); padding-top: 0; }
 .calm header > :not(#named), .calm footer { opacity: 0; }
 #tostory { --tone: var(--you); font-size: 18px; font-weight: 560; }
 #named:has(#tostory:not([hidden])) #where { display: none; }
@@ -153,7 +154,7 @@ body:not([data-view=read]) :is(#named, #dock .book) { display: none; }
 #notice div { display: flex; flex-wrap: wrap; gap: 0 28px; }
 #notice .lined { color: var(--you); font-weight: 560; }
 @media (max-height: 700px) {
-  [data-view=read] #app, [data-view=read][data-mode=own][data-kind=book] #app { --head: 58px; --foot: 60px; }
+  [data-view=read] #app, [data-view=read][data-kind=book] #app { --head: 58px; --foot: 60px; }
   [data-view=read] header { height: var(--head); padding-top: 0; }
   #named:has(#tostory:not([hidden])) { display: flex; align-items: center; gap: 22px; }
 }
@@ -165,7 +166,7 @@ body:not([data-view=read]) :is(#named, #dock .book) { display: none; }
   [data-view=read] #play.long span { display: none; }
 }
 @media (max-width: 760px) {
-  [data-view=read] #app, [data-view=read][data-mode=own][data-kind=book] #app { --head: 50px; --foot: 66px; }
+  [data-view=read] #app, [data-view=read][data-kind=book] #app { --head: 50px; --foot: 66px; }
   [data-view=read][data-mode=tome]:not([data-kind=article]) #app { --foot: 104px; }
   [data-view=read][data-kind=article] #dock { margin-top: 0; }
   [data-view=read] #library { display: none; }

@@ -16,7 +16,7 @@ footer:is(:has(#caption:not(:empty)),:has(#typing:not([hidden])),:has(#options:n
 #ear:hover #rest { color: var(--you); text-decoration: underline 2px var(--you); }
 [data-mood=asleep] #ear i { background: none; box-shadow: inset 0 0 0 1.5px var(--soft); scale: 1; }
 #last { position: absolute; z-index: 2; left: 74px; bottom: 58px; width: var(--aside,256px); font-size: 1rem; line-height: 1.375; text-align: left; }
-[data-view=read][data-mode=own][data-kind=book] #last { bottom: 14px; }
+[data-view=read][data-kind=book] #last { bottom: 14px; }
 #open { display: flex; align-items: center; gap: 3px; min-height: 32px; padding: 0; font-weight: 560; }
 #open span { text-decoration: underline 1px color-mix(in srgb,var(--ink) 34%,transparent); text-underline-offset: 5px; }
 #open:hover { color: var(--you); }
@@ -111,7 +111,7 @@ body:not(.stack) :is(#shelf,#history) { mask: linear-gradient(#0000,#000 34px ca
 footer:has(#options:not([hidden])) #caption { display: none; }
 #talked .taste { border-top: 0; border-bottom: 1px solid var(--rule); padding-bottom: 6px; }
 #credits { position: absolute; z-index: 1; right: 74px; bottom: 62px; display: grid; gap: 6px; min-width: 120px; color: var(--soft); font-size: 15px; text-align: right; pointer-events: none; }
-[data-view=read][data-mode=own][data-kind=book] #credits { bottom: 18px; }
+[data-view=read][data-kind=book] #credits { bottom: 18px; }
 .stack #credits { display: none; }
 .outcome { display: flex; align-items: center; gap: 5px; min-width: 0; color: var(--soft); }
 .outcome span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -150,7 +150,10 @@ footer:has(#live[data-status=working]:not([hidden])) #caption { display: none; }
 #spent small { color: var(--soft); font-size: 14px; }
 @media(max-width:760px) { #live b { font-size: 18px; } }
 @media(prefers-reduced-motion:reduce) { #live[data-status=working] p span { width: auto; height: auto; text-indent: 0; background: none; animation: none; } }
-[data-view=read][data-mode=own][data-kind=book] #live { background: none; }
+[data-view=read][data-kind=book] #live { background: none; }
+@media (min-width: 761px) {
+  [data-view=read][data-kind=book] #caption { background: none; }
+}
 
 @media (max-width: 760px), (max-height: 700px) {
   [data-view=read] #tries { display: none; }
@@ -193,8 +196,12 @@ footer:has(#live[data-status=working]:not([hidden])) #caption { display: none; }
   #typing input::placeholder { font-size: 14px; text-overflow: ellipsis; }
   #options label { flex-basis: 100%; padding-top: 6px; }
   #options label:has(#rustle) { flex-basis: auto; }
-  [data-view=read][data-mode=own] #light { visibility: hidden; }
+  [data-view=read][data-kind=book] #light { visibility: hidden; }
 }
 @media (min-width: 381px) and (max-width: 760px) {
   body:not([data-view=read]) #tongue select { padding-left: 27px; }
 }
+
+/* Hints and counters leave while someone reads. The controls themselves stay. */
+#tries, #credits { transition: opacity .5s; }
+.calm :is(#tries, #credits) { opacity: 0; }

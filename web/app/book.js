@@ -21,6 +21,20 @@ export function empty() {
 
 const step = () => book.single ? 1 : 2;
 
+// Whether this browser knows where to split the long words of a language.
+const splitting = {};
+function splits(code) {
+  if (code in splitting) return splitting[code];
+  const word = Object.assign(make("p", "extraordinary understanding", ""), { lang: code });
+  word.style.cssText = "position:absolute;visibility:hidden;width:7ch;hyphens:auto;overflow-wrap:normal";
+  document.body.append(word);
+  const split = word.getClientRects()[0]?.height;
+  word.style.hyphens = "manual";
+  splitting[code] = split > word.getClientRects()[0]?.height;
+  word.remove();
+  return splitting[code];
+}
+
 function measure(code = shown()) {
   const app = $("app").getBoundingClientRect();
   const space = name => parseFloat(getComputedStyle($("app")).getPropertyValue(name)), top = space("--head"), room = app.height - top - space("--foot"), high = Math.min(900, room);
@@ -34,8 +48,8 @@ function measure(code = shown()) {
   book.from = top + (room - high) / 2;
   for (const [name, value] of Object.entries({ letters: size, from: book.from, page, high, side, above: above + (high - above - below - book.high) / 2, text: book.wide, lines: book.high, row: line })) box.style.setProperty(`--${name}`, `${value}px`);
   box.classList.toggle("single", book.single);
-  // Even edges tear holes into short lines.
-  box.classList.toggle("even", book.wide >= size * EVEN);
+  // Even edges tear holes into the lines when they are short or when long words cannot be split.
+  box.classList.toggle("even", book.wide >= size * EVEN && splits(code));
 }
 
 export function lying() {

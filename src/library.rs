@@ -396,6 +396,9 @@ pub fn story(pages: &[&str]) -> Option<Story> {
 }
 
 pub fn opening(pages: &[&str]) -> (usize, usize) {
+    if let Some(story) = story(pages) {
+        return (story.page, story.line);
+    }
     let long = |l: &str| l.len() > 120;
     let told = |p: &&str| {
         let prose: usize = p.lines().filter(|l| long(l)).map(str::len).sum();
@@ -766,6 +769,7 @@ mod tests {
         let part = "PART ONE\nI. THE OLD SEA-DOG\nII. BLACK DOG";
         let titled = format!("{part}\nI The Old Sea-dog\n{}", PROSE.repeat(6));
         assert_eq!(story(&[&titled]), begins(0, 4, Some(3)));
+        assert_eq!(opening(&[&titled, &PROSE.repeat(9)]), (0, 4));
         let spoken = format!("Notes\nI thought so\nToo\n{}", PROSE.repeat(6));
         assert_eq!(story(&[&spoken]), None);
         let letter = format!("CHAPTER 1\nI\nntroduces the Rest\n{}", PROSE.repeat(6));

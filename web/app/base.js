@@ -67,7 +67,7 @@ const PATIENCE = 90_000;
 const COSTS = /^\/api\/(ask|hear|introduce|speak|more|bring|article|answer|taste|library|page\/\d+\/(translate|part|read|contents))/;
 export async function call(url, options = {}) {
   let reply;
-  try { reply = await fetch(url, { signal: AbortSignal.timeout(PATIENCE), ...options, headers: { ...options.headers, "x-reader": memory.key } }); }
+  try { reply = await fetch(url, { ...options, headers: { ...options.headers, "x-reader": memory.key } }); }
   catch (error) {
     if (error.name === "AbortError") throw error;
     if (error.name === "TimeoutError") throw new Trouble("busy", "The server took too long.");
@@ -79,7 +79,8 @@ export async function call(url, options = {}) {
   throw new Trouble(told.code || "trouble", told.error);
 }
 export const get = async url => (await call(url)).json();
-export const send = async (url, data) => (await call(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data) })).json();
+// An upload may take as long as it needs, but an answer that never comes is given up.
+export const send = async (url, data) => (await call(url, { signal: AbortSignal.timeout?.(PATIENCE), method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data) })).json();
 
 const GLIDE = "cubic-bezier(.3,.75,.2,1)";
 export function fly(el, from, time = 620) {

@@ -16,7 +16,7 @@ Built for the **Read More Books** track of the [Sarvam Year-End Hackathon](https
 
 ## Try a reading session
 
-Open the [live app](https://kitabolo.taila2fe1e.ts.net/) without an API key. Choose **Talk**, read what the microphone hears and turn it on, or choose **Type**. A new reader can also open *Alice’s Adventures in Wonderland* from the first screen. The hosted demo has a daily credit limit. If it is reached, the [recorded demo](https://github.com/ket3n/kitabolo/releases/tag/demo-1) is still available.
+Open the [live app](https://kitabolo.taila2fe1e.ts.net/) without an API key. Tap the librarian in the middle (**Tap and talk**), read what the microphone hears and turn it on. You can also choose **Type** or **Add a book**. A new reader can open *Alice’s Adventures in Wonderland* from the first screen. The hosted demo has a daily credit limit. If it is reached, the [recorded demo](https://github.com/ket3n/kitabolo/releases/tag/demo-1) is still available.
 
 | Try saying | What to look for |
 | --- | --- |

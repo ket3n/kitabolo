@@ -56,6 +56,7 @@ const FIT: &str = "A reader wants something to read. Below are numbered books yo
 
 /// How long a book that is already here waits for what only adds to it.
 const EXTRA_WAIT: Duration = Duration::from_secs(4);
+const COMPARING: Duration = Duration::from_secs(6);
 const MOST_SUGGESTED: usize = 5;
 const MOST_FOR_SALE: usize = 2;
 const MOST_PAGES: usize = 3;
@@ -563,7 +564,10 @@ impl Finder<'_> {
             .collect();
         ids.sort_unstable();
         ids.dedup();
-        let groups = ids.chunks(ids.len().div_ceil(GROUPS).max(1));
+        if ids.is_empty() {
+            return None;
+        }
+        let groups = ids.chunks(ids.len().div_ceil(GROUPS));
         // Without one of the groups the right page may be missing, and a wrong one would win.
         let rounds = try_join_all(groups.map(|g| self.compare(request, &plan.scene, g)));
         let rounds = rounds.await.ok()?;
@@ -1085,8 +1089,12 @@ impl Finder<'_> {
             .collect();
         let (picks, page) = tokio::join!(
             self.choose(request, plan, &ids, &near, 480),
-            self.page_of(request, plan, sense, compared, &beside)
+            timeout(
+                COMPARING,
+                self.page_of(request, plan, sense, compared, &beside)
+            )
         );
+        let page = page.ok().flatten();
         let mut picks = picks?;
         if picks.is_empty()
             && let Some(book) = &named

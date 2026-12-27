@@ -5,7 +5,7 @@ import { bring, fetchArticle, passOthers, rowFor } from "./results.js";
 import * as scroll from "./scroll.js";
 import { draw, joinRecent, known, onTake, settleOn, touch, travel } from "./shelf.js";
 import { askWay, choseWay, home, settleDown } from "./stage.js";
-import { first, numberOf, onBetter, onItsWay, open, shown } from "./text.js";
+import { first, mine, numberOf, onBetter, onItsWay, open, shown } from "./text.js";
 import { enter, show, showsAs, way } from "./trail.js";
 import { clear, onChange, onLeave, view } from "./view.js";
 import { halt, onHalt } from "./voice.js";
@@ -72,6 +72,7 @@ export const placeNow = () => held() ? paper.place() : scroll.placeNow();
 onLeave(() => { paper.stop(); scroll.stop(); moved(placeNow()); lies(null); draw(); });
 
 const entry = item => ({ kind: item.kind, first: item.first, title: item.title, by: item.by, of: item.of, id: item.id, i: item.i ?? 0, at: numberOfItem(item), ...item.minutes && { minutes: item.minutes }, ...item.url && { url: item.url }, ...item.heads && { heads: item.heads }, ...item.own && { own: item.own }, scan: Boolean(item.scan) });
+const at = ({ id, i }) => `${id}/${i ?? 0}`;
 const numberOfItem = item => item.id - item.first + 1;
 
 export async function begin(item, from, { spoken = false, read = false, mode = read ? "tome" : memory.opens } = {}) {
@@ -118,9 +119,11 @@ export async function opening(item, mode, { from = null, place = null, quiet = f
   if (reading() && open.item) moved(placeNow());
   if (!quiet || open.item?.first !== item.first) { paper.empty(); scroll.empty(); }
   const old = known(item.first), back = !place && old && !item.chosen && !old.done ? { id: old.id, i: old.i, offset: old.offset } : null;
-  const left = !place && old && item.chosen && !old.done && (old.id !== item.id || old.i !== (item.i ?? 0)) ? { id: old.id, i: old.i, offset: old.offset ?? 0 } : null;
+  const left = !place && old && item.chosen && !old.done && at(old) !== old.glance && at(old) !== at(item) ? { id: old.id, i: old.i, offset: old.offset ?? 0 } : null;
   const to = place ?? back ?? { id: item.id, i: item.i ?? 0, offset: 0 };
   const kept = touch({ ...entry(item), id: to.id, i: to.i, at: to.id - item.first + 1, done: false });
+  // A scene that was only looked at is no place to come back to.
+  if (item.chosen) kept.glance = at(to);
   Object.assign(open, { item: kept, original, story: null });
   $("tostory").hidden = true;
   document.body.dataset.kind = kept.kind;
@@ -169,6 +172,7 @@ export async function opening(item, mode, { from = null, place = null, quiet = f
 
 // A scene opens elsewhere in a book that is being read, so the page the reader had reached gets a bookmark.
 function keepPlace(place) {
+  if (memory.marks.some(mark => mine(mark) && at(mark) === at(place))) return;
   const kept = { language: shown(), ...place };
   memory.marks.push(kept);
   remember();

@@ -1,5 +1,5 @@
 import { $, button, call, fly, get, make, memory, remember, still, t } from "./base.js";
-import { cover, line, where } from "./covers.js";
+import { cover, line, small, where } from "./covers.js";
 import { confirm, moment, setMood, tell, trouble } from "./mood.js";
 import { enter, showsAs, forgetPlace } from "./trail.js";
 import { clear, view } from "./view.js";
@@ -33,13 +33,18 @@ export function added(book) {
 }
 
 export function draw() {
-  const last = memory.shelf.filter(item => (item.at > 1 || item.part > 0 || item.i > 0) && !item.done).slice(0, RECENT);
+  const last = memory.shelf.filter(item => (item.at > 1 || item.part > 0 || item.i > 0 || item.offset > 0) && !item.done).slice(0, RECENT);
   recent.hidden = !last.length;
-  recent.querySelector("ol").replaceChildren(...last.map(item => {
+  recent.querySelector("ol").replaceChildren(...last.map((item, n) => {
     const li = make("li"), open = button("", () => take(item, open));
     open.dataset.first = item.first;
     const name = make("b", item.title);
-    open.append(name, line(item), make("small", where(item)));
+    if (n) open.append(name, line(item), make("small", where(item)));
+    else {
+      const about = make("span", "", "about");
+      about.append(name, make("small", where(item)), line(item), make("span", t("say_resume"), "goon"));
+      open.append(item.kind === "book" ? cover(item) : small(item), about);
+    }
     li.append(open);
     return li;
   }));
@@ -148,6 +153,6 @@ export async function settleOn(item, from) {
 }
 export function joinRecent(item, from) {
   draw();
-  const name = recent.querySelector(`[data-first="${item.first}"] b`);
+  const name = recent.querySelector(`[data-first="${item.first}"] :is(.about > b, :scope > b)`);
   if (name?.getClientRects().length && from?.bottom > 0) fly(name, { left: Math.max(from.left, 0), top: from.top, width: from.width, height: Math.min(from.height, 60) });
 }

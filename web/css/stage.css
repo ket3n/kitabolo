@@ -15,15 +15,14 @@ body:not([data-view=home]) #stage { display: none; }
 .say span { transition: opacity .3s; }
 .say .wait { opacity: .28; }
 
-#asked, #recent { position: absolute; z-index: 2; top: 126px; }
+#asked { position: absolute; z-index: 2; top: 126px; }
 #asked { left: 74px; width: 300px; }
-#recent { right: 74px; width: 196px; }
-:is(#asked, #recent) ol { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
-body:not([data-view=home]) :is(#asked, #recent), body:has(#cards:not(:empty)) :is(#asked, #recent) { display: none; }
-:is(#asked, #recent) b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; font-weight: 450; line-height: 1.4; transition: color .25s; }
-:is(#asked, #recent) small { font-size: 15px; opacity: 0; }
-:is(#asked, #recent) li button { width: 100%; color: var(--soft); }
-:is(#asked, #recent) li button:is(:hover, :focus-visible) :is(b, small) { color: var(--ink); opacity: 1; translate: 0 0; }
+#asked ol { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+body:not([data-view=home]) #asked, body:has(#cards:not(:empty)) #asked { display: none; }
+#asked b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; font-weight: 450; line-height: 1.4; transition: color .25s; }
+#asked small { font-size: 15px; opacity: 0; }
+#asked li button { width: 100%; color: var(--soft); }
+#asked li button:is(:hover, :focus-visible) :is(b, small) { color: var(--ink); opacity: 1; translate: 0 0; }
 #asked li button { display: flex; align-items: baseline; gap: 14px; padding: 6px 0 16px; text-align: left; }
 #asked b { min-width: 0; margin-left: -6px; }
 #asked b::before { content: "“"; }
@@ -31,11 +30,21 @@ body:not([data-view=home]) :is(#asked, #recent), body:has(#cards:not(:empty)) :i
 #asked small { flex: none; translate: -6px 0; transition: opacity .25s, translate .3s var(--glide); }
 #all { gap: 7px; font-size: 15px; }
 #all svg { width: 17px; height: 17px; }
-#recent li button { position: relative; display: block; padding: 6px 0 9px; text-align: right; }
-#recent b { display: block; width: fit-content; max-width: 100%; margin: 0 0 5px auto; }
-#recent small { position: absolute; right: calc(100% + 18px); bottom: 0; white-space: nowrap; transition: opacity .25s; }
 #recent button:is(:hover, :focus-visible) .progress i { animation: load .9s var(--glide); }
 @keyframes load { from { transform: scaleX(0); } }
+
+/* The book being read comes first, and its page is always told. */
+#recent { margin: 14px 0 4px; }
+#recent ol { display: flex; align-items: center; gap: 44px; }
+#recent button { display: grid; gap: 7px; width: 168px; padding: 8px 0; text-align: left; }
+#recent :is(button, .about) > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; font-weight: 450; }
+#recent :is(button, .about) > small { color: var(--soft); font-size: 15px; }
+#recent li:first-child button { --w: 74px; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 20px; width: 330px; padding: 6px; }
+#recent span.cover { width: var(--w); height: calc(var(--w) * 1.46); box-shadow: 0 0 0 1px var(--rule), 0 10px 22px -12px #161a2659; }
+#recent .about { display: grid; gap: 5px; }
+#recent .about > b { font-size: 19px; font-weight: 560; }
+#recent .goon { justify-self: start; margin-top: 5px; color: var(--you); font-weight: 560; text-decoration: underline 1px color-mix(in srgb, var(--you) 40%, transparent); text-underline-offset: 5px; }
+#recent button:hover .goon { text-decoration: underline 2px var(--you); }
 
 #cards { width: min(720px, 100%); text-align: left; }
 #cards:has(.found) { width: min(760px, 100%); min-height: 0; padding-bottom: 16px; overflow: auto; scrollbar-width: none; mask: linear-gradient(#000 calc(100% - 26px), #0000); }
@@ -109,7 +118,6 @@ body:not([data-view=home]) :is(#asked, #recent), body:has(#cards:not(:empty)) :i
   .found .bring { grid-column: 2; grid-row: 2; justify-self: center; min-height: 28px; background-position-y: 100%; white-space: normal; text-align: center; }
   .found.away:not(:has(.buy)) :is(.about, .n) { grid-row: 1 / 3; }
   .found.away .about { grid-column: 3; }
-  #recent { top: 92px; right: 40px; width: calc(50% - 56px); }
   #asked { left: 40px; top: 92px; width: calc(50% - 52px); }
   #asked small { display: none; }
 }
@@ -119,12 +127,6 @@ body:not([data-view=home]) :is(#asked, #recent), body:has(#cards:not(:empty)) :i
   .way svg { grid-row: 1 / 3; margin: 0; }
   .way b { font-size: 20px; line-height: 1.25; }
   .way small { font-size: 16px; line-height: 1.3; }
-}
-@media (hover: none), (max-width: 760px) {
-  #recent small { position: static; display: block; margin-top: 4px; opacity: 1; }
-}
-@media (max-width: 760px) and (max-height: 820px) {
-  #recent li:nth-child(n + 2) { display: none; }
 }
 @media (max-height: 760px) {
   #stage:has(.found) { inset: 104px 0 128px; gap: 8px; }

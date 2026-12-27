@@ -176,8 +176,11 @@ footer:has(#live[data-status=working]:not([hidden])) #caption { display: none; }
   .way b, .found b, .found.away b { font-size: 17px; }
   .way small, .found small, .found .why, .found.away small, .found .bring, .buy .act { font-size: 14px; }
   .way svg { width: 28px; height: 28px; }
-  :is(#asked, #recent) b { font-size: 14.5px; }
-  :is(#asked, #recent) small, #all { font-size: 13px; }
+  #asked b { font-size: 14.5px; }
+  #asked small, #all, #recent .about > small { font-size: 13px; }
+  #recent li + li { display: none; }
+  #recent .about > b { font-size: 16px; }
+  #recent li:first-child button { --w: 66px; width: 290px; gap: 16px; }
   #talked ul .word, #talked .idle, .told, .mine b, #live b { font-size: 16px; }
   #talked small, .did, .doing .word, .asked-for b { font-size: 14px; }
   #notice h2 { font-size: 20px; }

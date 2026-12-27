@@ -18,7 +18,7 @@ export const onScreen = () => document.body.dataset.view === "home" && $("cards"
 
 export function itemsOf(found) {
   const items = [], { missing } = found;
-  for (const card of found.cards ?? []) items.push({ kind: "book", title: card.title, by: card.author, first: card.id - card.number + 1, id: card.id, i: card.scene, at: card.number, of: card.of, part: card.part, why: card.why || "", scan: card.scan });
+  for (const card of found.cards ?? []) items.push({ kind: "book", title: card.title, by: card.author, first: card.id - card.number + 1, id: card.id, i: card.scene, scene: ["scene", "material"].includes(found.intent?.kind), at: card.number, of: card.of, part: card.part, why: card.why || "", scan: card.scan });
   for (const lost of [missing].flat().filter(Boolean)) {
     const away = lost.add ? "bring" : "link", shops = lost.buy ?? [];
     items.push({ kind: "book", title: lost.title, by: lost.author, away, add: lost.add, why: "", shops, url: shops[0]?.url ?? null });

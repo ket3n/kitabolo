@@ -6,7 +6,7 @@ import { onReady } from "./adding.js";
 import { earState, hears, listenIfAllowed, mute, toggle, wake } from "./ear.js";
 import { languageName } from "./locale.js";
 import { aloud, hush, label, stay, tell, trouble } from "./mood.js";
-import { drawMarks, dressReader, goBack, goHome, listen, onRowBack, onWord, openExample, openFound, original, pause, setMode, take, wordsHere } from "./reader.js";
+import { drawMarks, dressReader, goBack, goHome, listen, onRowBack, onWord, openExample, openFound, original, pause, reopen, setMode, take, wordsHere } from "./reader.js";
 import { backToRow, drawSearches, forget, onOpen, showHistory } from "./results.js";
 import * as scroll from "./scroll.js";
 import { draw, refresh, showShelf } from "./shelf.js";
@@ -174,5 +174,6 @@ for (let begun = false; !begun;) {
   }
 }
 home();
+await reopen();
 beginCredits();
 listenIfAllowed().catch(trouble);

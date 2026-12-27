@@ -5,13 +5,13 @@ import { bring, fetchArticle, passOthers, rowFor } from "./results.js";
 import * as scroll from "./scroll.js";
 import { draw, joinRecent, known, onTake, settleOn, touch, travel } from "./shelf.js";
 import { askWay, choseWay, home, settleDown } from "./stage.js";
-import { first, numberOf, onBetter, onItsWay, open } from "./text.js";
+import { first, numberOf, onBetter, onItsWay, open, shown } from "./text.js";
 import { enter, show, showsAs, way } from "./trail.js";
 import { clear, onChange, onLeave, view } from "./view.js";
 import { halt, onHalt } from "./voice.js";
 import { during } from "./wait.js";
 
-const GLIDE = "cubic-bezier(.2,.8,.2,1)", MOST_CHAPTERS = 100, LONG_NAME = 16;
+const GLIDE = "cubic-bezier(.2,.8,.2,1)", MOST_CHAPTERS = 100, LONG_NAME = 16, OPEN = "kitabolo-open";
 export const waiting = { item: null };
 
 function drawModes() {
@@ -51,6 +51,15 @@ function moved(place) {
   item.done = Boolean(place.end || stays || isArticle() && item.part > .97);
   drawFront(place);
   remember();
+  lies({ first: item.first, mode: document.body.dataset.mode, original: open.original });
+}
+// The book that lies open in this tab, so that loading the page again opens it where it was.
+function lies(book) { try { book ? sessionStorage.setItem(OPEN, JSON.stringify(book)) : sessionStorage.removeItem(OPEN); } catch { /* storage is not allowed here */ } }
+export async function reopen() {
+  let book = null;
+  try { book = JSON.parse(sessionStorage.getItem(OPEN)); } catch { /* nothing was open */ }
+  const item = book && known(book.first);
+  if (item) await opening(item, book.mode, { place: { id: item.id, i: item.i, offset: item.offset }, quiet: true, original: book.original });
 }
 export function onWord(explain) { paper.follow(explain, moved); scroll.follow(explain, moved, drawModes); }
 // The bookmarks of the open book, each with the way to it.
@@ -60,7 +69,7 @@ export function drawMarks() {
   $("marks").replaceChildren(make("span", t("bookmark")), ...here.map(({ id, i, offset }) => button(t("page_n", { page: numberOf(id) }), () => { $("aa").click(); toPlace({ id, i, offset }).catch(trouble); }, "act lined")));
 }
 export const placeNow = () => held() ? paper.place() : scroll.placeNow();
-onLeave(() => { paper.stop(); scroll.stop(); moved(placeNow()); draw(); });
+onLeave(() => { paper.stop(); scroll.stop(); moved(placeNow()); lies(null); draw(); });
 
 const entry = item => ({ kind: item.kind, first: item.first, title: item.title, by: item.by, of: item.of, id: item.id, i: item.i ?? 0, at: numberOfItem(item), ...item.minutes && { minutes: item.minutes }, ...item.url && { url: item.url }, ...item.heads && { heads: item.heads }, ...item.own && { own: item.own }, scan: Boolean(item.scan) });
 const numberOfItem = item => item.id - item.first + 1;
@@ -109,6 +118,7 @@ export async function opening(item, mode, { from = null, place = null, quiet = f
   if (reading() && open.item) moved(placeNow());
   if (!quiet || open.item?.first !== item.first) { paper.empty(); scroll.empty(); }
   const old = known(item.first), back = !place && old && !item.chosen && !old.done ? { id: old.id, i: old.i, offset: old.offset } : null;
+  const left = !place && old && item.chosen && !old.done && (old.id !== item.id || old.i !== (item.i ?? 0)) ? { id: old.id, i: old.i, offset: old.offset ?? 0 } : null;
   const to = place ?? back ?? { id: item.id, i: item.i ?? 0, offset: 0 };
   const kept = touch({ ...entry(item), id: to.id, i: to.i, at: to.id - item.first + 1, done: false });
   Object.assign(open, { item: kept, original, story: null });
@@ -147,6 +157,7 @@ export async function opening(item, mode, { from = null, place = null, quiet = f
     if (run !== visit) return false;
     dressReader();
     story?.then(found => { if (run === visit) { open.story = found; drawFront(placeNow()); } });
+    if (left) keepPlace(left);
     if (mode === "tome" && !quiet) { await nap(400); if (run === visit && moodNow() !== "listening") listen(); }
     return true;
   } catch (error) {
@@ -154,6 +165,14 @@ export async function opening(item, mode, { from = null, place = null, quiet = f
     trouble(error, [[t("retry"), () => opening(kept, mode, { place: to, original })]], 0);
     return false;
   }
+}
+
+// A scene opens elsewhere in a book that is being read, so the page the reader had reached gets a bookmark.
+function keepPlace(place) {
+  const kept = { language: shown(), ...place };
+  memory.marks.push(kept);
+  remember();
+  tell(t("talk_marked", { x: numberOf(place.id) }), [[t("say_resume"), () => { hush(); memory.marks = memory.marks.filter(mark => mark !== kept); toPlace(place).catch(trouble); }]], 9000);
 }
 
 export async function openFound(item, row, options = {}) {
@@ -186,7 +205,7 @@ export async function openFound(item, row, options = {}) {
   if (!await stillHere(run) || row && !rowFor(item)) return false;
   pending = null;
   remember();
-  if (await begin(item.kind === "book" ? { ...item, chosen: true } : item, from, options) === false) return false;
+  if (await begin(item.kind === "book" ? { ...item, chosen: item.scene } : item, from, options) === false) return false;
   options.opened?.();
   return true;
 }

@@ -549,6 +549,9 @@ impl Finder<'_> {
         books: &[Found],
         likely: &[u32],
     ) -> Option<Pick> {
+        if books.is_empty() && likely.is_empty() {
+            return None;
+        }
         let asks = [&plan.scene, &plan.event].map(|t| format!("task: search result | query: {t}"));
         let senses = self.sarvam.embed(&asks).await.unwrap_or_default();
         let senses: Vec<&Sense> = senses.iter().map(Vec::as_slice).chain([sense]).collect();

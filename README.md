@@ -153,6 +153,6 @@ cargo run --release -- build data data/books.jsonl more.jsonl
 
 ## Sources and licence
 
-The [catalogue filter](src/catalogue.rs) checks author and translator dates for Project Gutenberg editions and excludes uncertain translations, with a small set of manually reviewed exceptions. Wikimedia articles link to their sources. Books and articles retain their respective licences.
+The [catalogue filter](src/catalogue.rs) checks author and translator dates for Project Gutenberg editions and excludes uncertain translations, with a small set of manually reviewed exceptions. Wikimedia articles show their licence and link to their sources. Books and articles retain their respective licences.
 
 Kitabolo’s code is available under the [MIT licence](LICENSE). Anek, Literata and Tiro Devanagari Hindi use the [SIL Open Font License](web/fonts/OFL.txt).

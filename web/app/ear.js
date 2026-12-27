@@ -18,7 +18,7 @@ const TAP = `registerProcessor("tap", class extends AudioWorkletProcessor {
 // `change` is told whenever the ear opens or closes, and `text` gives the words on the page, which a voice may be reading.
 export function hears(heard, change, text) { onheard = heard; onchange = change; passage = text; }
 
-// asleep: not started, blocked: refused by the reader or the browser, missing: no microphone here, off: muted, dozing: waits for its name, on
+// asleep: not started, blocked: refused by the reader or the browser, missing: no microphone here, taken: another app may be using it, off: muted, dozing: waits for its name, on
 export function earState() {
   if (ear.stream) return ear.context.state !== "running" ? "asleep" : ear.dozing ? "dozing" : "on";
   if (ear.refused) return ear.refused;
@@ -57,7 +57,7 @@ export async function wake() {
     remember();
   } catch (error) {
     close();
-    ear.refused = navigator.mediaDevices && error.name !== "NotFoundError" ? "blocked" : "missing";
+    ear.refused = !navigator.mediaDevices || error.name === "NotFoundError" ? "missing" : error.name === "NotReadableError" ? "taken" : "blocked";
   }
   ear.starting = false;
   show();

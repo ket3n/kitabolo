@@ -68,6 +68,8 @@ li:is(:hover, :focus-within) > .remove { opacity: 1; }
 :is([data-state=empty], [data-state=problem]) #addsline { visibility: hidden; }
 #addsmore { margin-top: 8px; min-height: 1.4em; font-size: 19px; color: var(--soft); }
 #addsdo { display: flex; flex-wrap: wrap; justify-content: center; gap: 30px; margin-top: 22px; min-height: 48px; }
+#addsnote { max-width: 34em; margin-top: 18px; font-size: 15px; line-height: 1.45; color: var(--soft); text-wrap: pretty; }
+:is([data-state=working], [data-state=ready]) #addsnote { display: none; }
 #addsdo .main { font-weight: 560; }
 
 @media (max-width: 760px) {

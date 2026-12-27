@@ -76,7 +76,8 @@ function dress() {
   }
   if (page.blocks.at(-1)?.id === last() && item.url) {
     const end = make("div", "", "end");
-    end.append(make("span", t("from_site", { site: item.by })), Object.assign(make("a", t("open_original")), { href: item.url, target: "_blank", rel: "noreferrer" }));
+    const link = (words, href) => Object.assign(make("a", words), { href, target: "_blank", rel: "noreferrer" });
+    end.append(make("span", t("from_site", { site: item.by })), link("CC BY-SA 4.0", "https://creativecommons.org/licenses/by-sa/4.0/"), link(t("open_original"), item.url), make("p", t("left_out")));
     text.append(end);
   }
   drawContents();

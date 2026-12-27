@@ -50,7 +50,7 @@ onDress(dress);
 onFull(() => tell(t("not_kept"), [], 9000));
 addEventListener("storage", () => { draw(); drawSearches(); });
 
-const NO_EAR = { blocked: "blocked", missing: "no_mic" };
+const NO_EAR = { blocked: "blocked", missing: "no_mic", taken: "mic_busy" };
 function showEar(ear) {
   if (ear !== lastEar && way.here.place === "home" && !$("said").textContent) home();
   lastEar = ear;
@@ -60,7 +60,7 @@ function showEar(ear) {
   if (NO_EAR[ear]) tell(t(NO_EAR[ear]), [[t("type_instead"), () => { hush(); typing(true); }]], 0);
   else if (ear === "off" && $("caption").textContent === t("goodnight")) hush();
   else if (ear === "asleep" && !memory.met) tell(t("privacy"), [], 0);
-  else if (ear === "on" && [t("privacy"), t("blocked"), t("no_mic")].some(text => $("caption").textContent.startsWith(text))) hush();
+  else if (ear === "on" && [t("privacy"), ...Object.values(NO_EAR).map(key => t(key))].some(text => $("caption").textContent.startsWith(text))) hush();
 }
 
 hears((...given) => heard(...given).catch(trouble), showEar, wordsHere);
@@ -95,7 +95,7 @@ const settings = open => { const byKeys = open ? $("aa").matches(":focus-visible
 $("aa").onclick = () => { hush(); settings($("options").hidden); };
 addEventListener("pointerdown", e => { if (!$("options").hidden && !e.target.closest("footer")) settings(false); });
 const hint = () => { const text = t(reading() ? "hint_page" : "hint"); $("words").placeholder = text; $("words").setAttribute("aria-label", text); };
-$("words").addEventListener("focus", hint);
+new MutationObserver(hint).observe(document.body, { attributeFilter: ["data-view"] });
 const typing = open => { hint(); $("typing").hidden = !open; $("keys").setAttribute("aria-expanded", open); if (open) $("words").focus(); };
 $("keys").onclick = () => typing($("typing").hidden);
 $("typing").onsubmit = e => {

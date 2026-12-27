@@ -192,7 +192,7 @@ pub fn front_matter(page: &str) -> bool {
 }
 
 /// The word for a chapter in the Indian languages of the app.
-const CHAPTERS: [&str; 15] = [
+const CHAPTERS: [&str; 18] = [
     "अध्याय",
     "परिच्छेद",
     "प्रकरण",
@@ -208,6 +208,9 @@ const CHAPTERS: [&str; 15] = [
     "પ્રકરણ",
     "અધ્યાય",
     "ਅਧਿਆਇ",
+    "അധ്യായം",
+    "അദ്ധ്യായം",
+    "ଅଧ୍ୟାୟ",
 ];
 const LONGEST_HEADING: usize = 80;
 const LONGEST_NAMED: usize = 10;
@@ -262,11 +265,17 @@ fn is_first_chapter(line: &str) -> bool {
         .iter()
         .any(|w| low.starts_with(w))
         && words.next().is_some();
+    // A sentence can begin with "letter" too, as in "letter. I have been here twice".
+    let sentence = low.strip_prefix("letter").is_some_and(|rest| {
+        let rest = rest.trim_start();
+        rest.starts_with('.') || rest.starts_with("i ") && !line.contains(" I. ")
+    });
     line.len() < 80
+        && !sentence
         && words
             .next()
             .is_some_and(|w| ["i", "1", "one", "first"].contains(&w))
-        && (named || words.next().is_none())
+        && (named || words.next().is_none() && !line.trim_end().ends_with(['”', '"']))
 }
 
 /// Where the story itself begins: the page, its first paragraph and the heading above it.
@@ -280,7 +289,7 @@ pub struct Story {
 /// A story is told only where so many letters follow without another heading, unlike a contents list.
 const TOLD: usize = 400;
 pub const OPENING_PAGES: usize = 40;
-const BEFORE_THE_STORY: [&str; 15] = [
+const BEFORE_THE_STORY: [&str; 20] = [
     "preface",
     "introduction",
     "introductory",
@@ -296,6 +305,11 @@ const BEFORE_THE_STORY: [&str; 15] = [
     "ಮುನ್ನುಡಿ",
     "પ્રસ્તાવના",
     "ਭੂਮਿਕਾ",
+    "ആമുഖം",
+    "അവതാരിക",
+    "മുഖവുര",
+    "ମୁଖବନ୍ଧ",
+    "ଭୂମିକା",
 ];
 fn starts_front_part(line: &str) -> bool {
     let low = line.to_lowercase();
@@ -303,7 +317,24 @@ fn starts_front_part(line: &str) -> bool {
 }
 
 fn is_first_named(line: &str) -> bool {
-    let first = |w: &str| ["1", "पहला", "पहिला", "प्रथम", "প্রথম"].contains(&w);
+    let first = |w: &str| {
+        [
+            "1",
+            "पहला",
+            "पहिला",
+            "प्रथम",
+            "প্রথম",
+            "முதல்",
+            "మొదటి",
+            "ಮೊದಲ",
+            "પ્રથમ",
+            "પહેલું",
+            "ਪਹਿਲਾ",
+            "ഒന്നാം",
+            "ପ୍ରଥମ",
+        ]
+        .contains(&w)
+    };
     let plain: String = line.chars().map(crate::desk::ascii_digit).collect();
     names_chapter(line) && plain.split([' ', '.', ':', '-', '–', '—', '।']).any(first)
 }
@@ -751,6 +782,18 @@ mod tests {
         assert_eq!(story(&[&poems]), None);
         assert_eq!(story(&[&format!("The Lamp\n{}", PROSE.repeat(6))]), None);
         assert_eq!(story(&[]), None);
+        for line in [
+            "letter. I have been here only twice",
+            "letter I wrote",
+            "I—”",
+        ] {
+            let page = format!("The Lamp\n{line}\n{}", PROSE.repeat(6));
+            assert_eq!(story(&[&page]), None, "{line}");
+        }
+        for line in ["LETTER I", "CHAPTER 1—“Uncle Sam”"] {
+            let page = format!("{line}\n{}", PROSE.repeat(6));
+            assert_eq!(story(&[&page]), begins(0, 1, Some(0)), "{line}");
+        }
     }
 
     #[test]
@@ -759,6 +802,15 @@ mod tests {
         for heading in ["अध्याय १", "अध्याय 1", "पहला अध्याय"]
         {
             let page = format!("अनुक्रम\n{heading}\nअध्याय 2\n{heading}\n{prose}");
+            assert_eq!(story(&[&page]), begins(0, 4, Some(3)), "{heading}");
+        }
+        for (preface, heading) in [
+            ("ആമുഖം", "അധ്യായം 1"),
+            ("അവതാരിക", "ഒന്നാം അധ്യായം"),
+            ("ମୁଖବନ୍ଧ", "ଅଧ୍ୟାୟ ୧"),
+            ("ଭୂମିକା", "ପ୍ରଥମ ଅଧ୍ୟାୟ"),
+        ] {
+            let page = format!("{preface}\n1\n{prose}\n{heading}\n{prose}");
             assert_eq!(story(&[&page]), begins(0, 4, Some(3)), "{heading}");
         }
     }

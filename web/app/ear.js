@@ -4,7 +4,7 @@ import { aloud, label, moodNow, setMood, trouble } from "./mood.js";
 import { working } from "./talk.js";
 import { chime, lower, playing, voice } from "./voice.js";
 
-const QUIET = 850, EARLY = 380, GUESSES = 2, LONGEST = 24000, SHORTEST = 200, FAINT = .3, RUMBLE = 110, JOIN = 2600, CALL = 6000, PATIENCE = 12, SAME = .5, PASSAGE = 6, WHOLE = .75, WRITING = 45_000;
+const QUIET = 850, EARLY = 380, GUESSES = 2, LONGEST = 24000, SHORTEST = 200, FAINT = .3, RUMBLE = 110, JOIN = 2600, CALL = 6000, PATIENCE = 12, SAME = .5, PASSAGE = 6, WHOLE = .75, WRITING = 45_000, SOON = 3000;
 const ear = { floor: .004, before: [], sound: [], loud: 0, voiced: 0, quiet: 0, talking: false, ignored: 0, ended: 0, waiting: [], early: null, guesses: 0 };
 let onheard = () => {}, onchange = () => {}, passage = () => "";
 
@@ -131,8 +131,8 @@ function hearing(chunk, time) {
   const rate = ear.context.sampleRate;
   // Words are written down while the reader may still go on, so that a finished request waits less. Each try costs, so a hesitant one gets few.
   if (!ear.early && !ear.dozing && ear.guesses < GUESSES && ear.quiet >= EARLY && ear.voiced >= SHORTEST) {
-    const stop = new AbortController(), heard = write([...ear.sound], rate, ear.quiet, stop.signal);
-    heard.catch(() => {});
+    const stop = new AbortController(), late = setTimeout(() => stop.abort(new DOMException("", "TimeoutError")), WRITING), heard = write([...ear.sound], rate, ear.quiet, stop.signal);
+    heard.catch(() => {}).then(() => clearTimeout(late));
     Object.assign(ear, { early: { stop, heard }, guesses: ear.guesses + 1 });
   }
   if (ear.quiet < QUIET && ear.sound.length * time < LONGEST) return;
@@ -156,16 +156,16 @@ async function understand(writing, joined, ours) {
   if (!ear.talking) release();
 }
 
-async function write(chunks, rate, quiet, stop) {
-  const long = Math.max(0, Math.round(chunks.length * 1024 / rate * 1000 - quiet)), asleep = Boolean(ear.dozing), limit = patience(WRITING);
+async function write(chunks, rate, quiet, signal = patience(WRITING)) {
+  const long = Math.max(0, Math.round(chunks.length * 1024 / rate * 1000 - quiet)), asleep = Boolean(ear.dozing);
   if (asleep && long > CALL) return {};
   const about = new URLSearchParams({ language: memory.spoken || memory.language, hint: ear.hint || "", long, asleep });
-  return (await call(`/api/hear?${about}`, { signal: stop ? AbortSignal.any([stop, limit]) : limit, method: "POST", headers: { "content-type": "audio/wav" }, body: wav(chunks, rate) })).json();
+  return (await call(`/api/hear?${about}`, { signal, method: "POST", headers: { "content-type": "audio/wav" }, body: wav(chunks, rate) })).json();
 }
 async function written(early, chunks, rate, quiet) {
   const began = performance.now(), asleep = Boolean(ear.dozing);
   try {
-    const heard = await early?.catch(error => { if (error.code !== "offline") throw error; }) ?? await write(chunks, rate, quiet);
+    const heard = await early?.catch(error => { if (!["offline", "busy"].includes(error.code) || performance.now() - began > SOON) throw error; }) ?? await write(chunks, rate, quiet);
     voice.heardIn = performance.now() - began;
     ear.hint = heard.hint;
     if (asleep && heard.text && heard.call !== "sleep") { Object.assign(ear, { dozing: false, ignored: 0 }); show(); }

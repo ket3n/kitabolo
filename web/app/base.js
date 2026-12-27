@@ -53,7 +53,7 @@ export const held = () => own() && !isArticle();
 export const letterSize = () => (innerWidth <= 760 ? 17 : innerWidth >= 1500 && innerHeight >= 950 ? 21 : 19) + memory.letters * (memory.letters < 0 ? 1.5 : 2);
 export const t = (name, values = {}) => (state.labels[name] ?? "").replace(/\{(\w+)\}/g, (_, key) => values[key] ?? "");
 // Text is measured only with its own letters, or the place in it would move once they arrive.
-export const lettersFor = block => document.fonts.load("19px Page, Anek", block.paras.join(" ").slice(0, 2000)).catch(() => {});
+export const lettersFor = block => Promise.race([document.fonts.load("19px Page, Anek", block.paras.join(" ").slice(0, 2000)).catch(() => {}), nap(LETTERS_TIME)]);
 export const minutes = n => unit(Math.max(1, Math.round(n)), "minute");
 
 export class Trouble extends Error {
@@ -63,7 +63,7 @@ let paid = () => {};
 export const onPaid = act => { paid = act; };
 export const paidNow = () => paid();
 export const SPENT = ["used", "network", "session"];
-const PATIENCE = 90_000;
+const PATIENCE = 90_000, LETTERS_TIME = 3000;
 export const patience = (time = PATIENCE) => AbortSignal.timeout?.(time);
 const COSTS = /^\/api\/(ask|hear|introduce|speak|more|bring|article|answer|taste|library|page\/\d+\/(translate|part|read|contents))/;
 export async function call(url, options = {}) {

@@ -55,7 +55,7 @@ impl Kind {
     fn allowance(self) -> (usize, Duration) {
         let minute = Duration::from_secs(60);
         match self {
-            Kind::Listen => (30, minute),
+            Kind::Listen => (45, minute),
             Kind::Ask => (30, minute),
             Kind::Read => (120, minute),
             Kind::Speak => (60, minute),

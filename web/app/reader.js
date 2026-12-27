@@ -5,7 +5,7 @@ import { bring, fetchArticle, passOthers, rowFor } from "./results.js";
 import * as scroll from "./scroll.js";
 import { draw, joinRecent, known, onTake, settleOn, touch, travel } from "./shelf.js";
 import { askWay, choseWay, home, settleDown } from "./stage.js";
-import { first, mine, numberOf, onBetter, onItsWay, open, shown } from "./text.js";
+import { first, numberOf, onBetter, onItsWay, open, shown } from "./text.js";
 import { enter, show, showsAs, way } from "./trail.js";
 import { clear, onChange, onLeave, view } from "./view.js";
 import { halt, onHalt } from "./voice.js";
@@ -172,11 +172,10 @@ export async function opening(item, mode, { from = null, place = null, quiet = f
 
 // A scene opens elsewhere in a book that is being read, so the page the reader had reached gets a bookmark.
 function keepPlace(place) {
-  if (memory.marks.some(mark => mine(mark) && at(mark) === at(place))) return;
-  const kept = { language: shown(), ...place };
-  memory.marks.push(kept);
+  const fresh = memory.marks.some(mark => at(mark) === at(place)) ? null : { language: shown(), ...place };
+  if (fresh) memory.marks.push(fresh);
   remember();
-  tell(t("talk_marked", { x: numberOf(place.id) }), [[t("say_resume"), () => { hush(); memory.marks = memory.marks.filter(mark => mark !== kept); toPlace(place).catch(trouble); }]], 9000);
+  tell(t("talk_marked", { x: numberOf(place.id) }), [[t("say_resume"), () => { hush(); memory.marks = memory.marks.filter(mark => mark !== fresh); toPlace(place).catch(trouble); }]], 9000);
 }
 
 export async function openFound(item, row, options = {}) {

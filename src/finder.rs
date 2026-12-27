@@ -666,7 +666,7 @@ impl Finder<'_> {
 
     /// Of books with the title that was said, puts the one by the writer who was named first, if there is
     /// one. The model may prefer a better known book, or make one up for a writer named by mistake.
-    pub async fn keep_writer(&self, plan: &mut Plan, request: &str) {
+    pub async fn keep_writer(&self, plan: &mut Plan, request: &str, heard: Option<&str>) {
         let Some(title) = plan.named_title().map(str::to_owned) else {
             return;
         };
@@ -690,16 +690,26 @@ impl Finder<'_> {
             if !alike.iter().all(theirs) {
                 let (mut kept, others): (Vec<_>, Vec<_>) = alike.into_iter().partition(theirs);
                 if kept.is_empty() {
-                    kept.push((title, writer));
+                    // The model may also change the title to one that fits the better known writer.
+                    let heard = heard.and_then(title_and_author).map(|h| h.0);
+                    let heard = heard.filter(|h| title_words(h) != words);
+                    kept.extend(
+                        [Some(title), heard]
+                            .into_iter()
+                            .flatten()
+                            .map(|t| (t, writer.clone())),
+                    );
                 }
-                let (title, author) = &kept[0];
-                let exists = self.shelf.book(self.reader, title, author).is_some()
-                    || self.real(title, author).await;
-                alike = if exists {
-                    [kept, others].concat()
-                } else {
-                    others
-                };
+                let mut theirs = Vec::new();
+                for (title, author) in kept {
+                    if self.shelf.book(self.reader, &title, &author).is_some()
+                        || self.real(&title, &author).await
+                    {
+                        theirs.push((title, author));
+                        break;
+                    }
+                }
+                alike = [theirs, others].concat();
             }
         }
         alike.extend(rest);
@@ -1081,7 +1091,7 @@ mod tests {
         let finder = finder(&books);
         let first = async |writer: &str, request: &str, list: &str| {
             let mut plan = read_plan(&format!("NAMED: yes\nWRITER: {writer}\nBOOKS: {list}"));
-            finder.keep_writer(&mut plan, request).await;
+            finder.keep_writer(&mut plan, request, None).await;
             plan.books[0].1.clone()
         };
         let list = "The Lost World by Conan Doyle | Emma by Jane Austen | The Lost World by Michael Crichton";

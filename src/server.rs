@@ -835,16 +835,19 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
             Some(title) => format!("{request}\n(The title they said, as it was heard: {title})"),
             None => request.clone(),
         };
+        let by_title = titled.is_some() || ask.agreed.as_deref() == Some("book");
         let (plan, writer) = tokio::join!(
             books_asked(&desk.sarvam, &wish, known.as_deref(), here),
-            async { titled.is_some() && finder.names_writer(&request).await }
+            async { by_title && finder.names_writer(&request).await }
         );
         let mut plan = plan?;
         if writer && plan.writer.is_none() {
             plan.writer = finder.writer_said(&request).await;
         }
         finder.as_heard(&mut plan, titled.as_deref());
-        finder.keep_writer(&mut plan, &request).await;
+        finder
+            .keep_writer(&mut plan, &request, titled.as_deref())
+            .await;
         let mut answer = finder.suggest(&request, &plan).await?;
         finder
             .add_free(&request, known.as_deref(), &mut answer)

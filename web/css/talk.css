@@ -161,7 +161,6 @@ footer:has(#live[data-status=working]:not([hidden])) #caption { display: none; }
   body, .word, #last, #open, .plain, #text .plain, .end, .masthead span, .meaning { font-size: 15px; }
   #home { font-size: 18px; }
   nav #library, #tongue select, #goback { font-size: 15px; }
-  #tongue select { padding-left: 27px; }
   #tongue b { font-size: 16px; }
   #tongue span { font-size: 12px; }
   #main:not(.small) { font-size: 26px; }
@@ -188,4 +187,11 @@ footer:has(#live[data-status=working]:not([hidden])) #caption { display: none; }
   #options svg { width: 18px; height: 18px; }
   #bigger { font-size: 21px; }
   #typing input, #options select { font-size: 16px; }
+  #typing input::placeholder { font-size: 14px; text-overflow: ellipsis; }
+  #options label { flex-basis: 100%; padding-top: 6px; }
+  #options label:has(#rustle) { flex-basis: auto; }
+  [data-view=read][data-mode=own] #light { visibility: hidden; }
+}
+@media (min-width: 381px) and (max-width: 760px) {
+  body:not([data-view=read]) #tongue select { padding-left: 27px; }
 }

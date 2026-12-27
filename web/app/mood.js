@@ -25,7 +25,7 @@ export async function moment(next, during) {
 }
 export function busy(name = "") { working = name; label(); }
 
-const WORDS = { on: "ear_on", dozing: "ear_dozing", };
+const WORDS = { on: "ear_on", dozing: "ear_dozing" };
 export function label() {
   // Beside a page there is room only for the state itself. How to wake it is said elsewhere.
   const ear = t(WORDS[body.dataset.ear] ?? "short_speak"), resting = reading() ? ear.split(/[.।,]/)[0] : ear;

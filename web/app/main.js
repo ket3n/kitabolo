@@ -109,7 +109,7 @@ $("all").onclick = byHand(showHistory);
 $("forgetall").onclick = () => forget([...memory.searches], t("searches_cleared"));
 const toPage = () => { if (reading()) $(held() ? "book" : "reader").focus({ preventScroll: true }); };
 $("own").onclick = inTurn(async () => { settings(false); await setMode("own"); toPage(); });
-$("tome").onclick = inTurn(() => { settings(false); toPage(); return aloud.on || listen(); });
+$("tome").onclick = inTurn(async () => { settings(false); if (aloud.on) return; await setMode("tome"); toPage(); return listen(); });
 $("helps").onclick = () => { settings(false); showTalk("can", $("aa")); };
 $("talks").onclick = () => { settings(false); showTalk("said", $("aa")); };
 $("tostory").onclick = () => { $("book").focus({ preventScroll: true }); tapped("story", t("start_story"), { do: "story" }).catch(trouble); };

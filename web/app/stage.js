@@ -1,4 +1,5 @@
 import { $, button, fly, make, memory, nap, still, t } from "./base.js";
+import { cover } from "./covers.js";
 import { hush, setMood } from "./mood.js";
 import { speak } from "./voice.js";
 import { enter, showsAs } from "./trail.js";
@@ -55,6 +56,7 @@ export function askWay(item, from, spoken, chosen) {
   view("home");
   clear();
   enter("ask", item);
+  if (item.kind !== "article") $("front").replaceChildren(cover(item));
   Object.assign($("said"), { className: "chosen", textContent: item.title });
   fly($("said"), from);
   const speaking = answer(t("which_way"), spoken);

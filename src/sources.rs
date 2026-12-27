@@ -45,7 +45,7 @@ const FEWEST_WORDS: u64 = 120;
 /// Of 100 words these sites count, about this many are text, and the rest are references and tables.
 const TO_READ: u64 = 65;
 const FEWEST_LETTERS: usize = 400;
-/// A page with a larger share of its letters in links only leads to other pages.
+/// A Wikisource page with a larger share of its letters in links only leads to other pages. Recipes link most of what goes into them.
 const MOST_LINKED: f64 = 1.0 / 3.0;
 const CHECKING: Duration = Duration::from_secs(4);
 const MOST_SHOWN: usize = 5;
@@ -492,7 +492,10 @@ impl Sources {
             sections(reply["query"]["pages"][0]["extract"].as_str().unwrap_or(""))
         } else {
             let html = main_text(reply["parse"]["text"].as_str().unwrap_or(""));
-            ensure!(!leads_elsewhere(&html), "This page has no text to read");
+            ensure!(
+                site != Site::Wikisource || !leads_elsewhere(&html),
+                "This page has no text to read"
+            );
             html_text(&html)
         };
         ensure!(

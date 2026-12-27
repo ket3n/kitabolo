@@ -1,6 +1,6 @@
 import { $, dayOf, Trouble, button, fly, forgetOld, get, make, memory, minutes, nap, progress, remember, send, still, t } from "./base.js";
 import { offer } from "./adding.js";
-import { small } from "./covers.js";
+import { cover, small } from "./covers.js";
 import { clock } from "./locale.js";
 import { busy, hush, setMood, tell, trouble } from "./mood.js";
 import { all } from "./shelf.js";
@@ -43,7 +43,9 @@ function rowOf(item, i, from) {
   const why = make("small", item.away && item.kind === "book" ? t(item.away === "bring" ? "can_bring" : "not_free") : kept, "why");
   why.lang = kept ? item.whyIn ?? memory.language : memory.language;
   words.append(make("b", item.title), make("small", [item.by, place, owned && t("on_shelf")].filter(Boolean).join(", ")), why);
-  open.append(make("span", String(i + 1), "n"), small(item), words);
+  const front = item.kind === "book" ? cover(item) : small(item);
+  front.setAttribute("aria-hidden", "true");
+  open.append(front, make("span", String(i + 1), "n"), words);
   if (item.away) { li.classList.add("away"); if (!shops.length) open.append(make("span", t(away ? "visit" : "bring_it"), "bring act lined")); }
   else open.append(make("span", t("open_it"), "bring act lined"));
   li.append(open);
@@ -176,7 +178,7 @@ export function showResults(search, from) {
 }
 showsAs("results", showResults);
 export function backToRow(item, from) {
-  const at = current.found.findIndex(one => one.first !== undefined ? one.first === item.first : one.url && one.url === item.url), name = $("cards").children[at]?.querySelector("b");
+  const at = current.found.findIndex(one => one.first !== undefined ? one.first === item.first : one.url && one.url === item.url), name = $("cards").children[at]?.querySelector(".about b");
   name?.closest("li").scrollIntoView({ block: "nearest" });
   if (name) fly(name, from);
   const focused = document.activeElement;

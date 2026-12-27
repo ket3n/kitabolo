@@ -501,7 +501,6 @@ fn plainly(intent: &Intent) -> bool {
         && !["close", "home", "mute", "done"].contains(&intent.kind.as_str())
 }
 
-/// Uses the plan the model is already making, unless the words are plain enough to act on at once.
 impl Plan {
     /// The planner tends to shorten a question, and a condition such as "no spoilers" would be lost.
     pub fn ask_in_full(&mut self, said: &str) {
@@ -513,6 +512,7 @@ impl Plan {
     }
 }
 
+/// Uses the plan the model is already making, unless the words are plain enough to act on at once.
 pub async fn respond(
     intent: &Intent,
     agreed: bool,

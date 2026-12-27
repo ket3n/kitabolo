@@ -20,5 +20,5 @@ export function view(name) {
 export function clear() {
   $("said").className = "";
   $("main").className = "";
-  for (const id of ["said", "main", "cards"]) $(id).replaceChildren();
+  for (const id of ["front", "said", "main", "cards"]) $(id).replaceChildren();
 }

@@ -204,7 +204,7 @@ export async function openFound(item, row, options = {}) {
     row = rowFor(item);
     if (!row) return false;
   }
-  const from = row?.querySelector("b").getBoundingClientRect();
+  const from = row?.querySelector(".about b").getBoundingClientRect();
   if (row) passOthers(row);
   setMood("done");
   if (item.site && item.first === undefined || item.kind === "article" && !item.heads) await fetchArticle(item);

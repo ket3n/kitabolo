@@ -53,7 +53,7 @@ export const held = () => own() && !isArticle();
 export const letterSize = () => (innerWidth <= 760 ? 17 : innerWidth >= 1500 && innerHeight >= 950 ? 21 : 19) + memory.letters * (memory.letters < 0 ? 1.5 : 2);
 export const t = (name, values = {}) => (state.labels[name] ?? "").replace(/\{(\w+)\}/g, (_, key) => values[key] ?? "");
 // Text is measured only with its own letters, or the place in it would move once they arrive.
-export const lettersFor = block => document.fonts.load("19px Page", block.paras.join(" ").slice(0, 2000)).catch(() => {});
+export const lettersFor = block => document.fonts.load("19px Page, Anek", block.paras.join(" ").slice(0, 2000)).catch(() => {});
 export const minutes = n => unit(Math.max(1, Math.round(n)), "minute");
 
 export class Trouble extends Error {

@@ -58,7 +58,7 @@ footer > * { pointer-events: auto; }
 #dock .book:first-child { gap: 4px; }
 #dock #ear { gap: 10px; color: var(--ink); }
 #ear i { width: 10px; height: 10px; border-radius: 50%; background: var(--you); scale: calc(1 + var(--level, 0) * .9); transition: background .4s; }
-body:is([data-ear=off], [data-ear=blocked], [data-ear=asleep], [data-ear=dozing]) #ear i { background: var(--soft); }
+body:is([data-ear=off], [data-ear=blocked], [data-ear=missing], [data-ear=asleep], [data-ear=dozing]) #ear i { background: var(--soft); }
 #number { padding: 0 2px; color: var(--soft); font-variant-numeric: tabular-nums; }
 #dock #back, #dock #next { padding: 0; }
 #modes { display: flex; gap: 24px; }

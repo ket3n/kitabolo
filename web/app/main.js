@@ -36,8 +36,7 @@ async function dress(code) {
   document.querySelectorAll("[data-name]").forEach(el => { el.setAttribute("aria-label", t(el.dataset.name)); });
   $("back").setAttribute("aria-label", t("back"));
   $("next").setAttribute("aria-label", t("next"));
-  $("words").placeholder = t("hint");
-  $("words").setAttribute("aria-label", t("hint"));
+  hint();
   label();
   drawBack();
   dressReader();
@@ -51,16 +50,17 @@ onDress(dress);
 onFull(() => tell(t("not_kept"), [], 9000));
 addEventListener("storage", () => { draw(); drawSearches(); });
 
+const NO_EAR = { blocked: "blocked", missing: "no_mic" };
 function showEar(ear) {
   if (ear !== lastEar && way.here.place === "home" && !$("said").textContent) home();
   lastEar = ear;
   $("micoff").hidden = ear !== "dozing";
   $("rest").textContent = ear === "on" ? t("short_sleep") : ear === "dozing" ? t("short_wake") : "";
   $("ear").setAttribute("aria-label", `${t({ on: "ear_on", dozing: "ear_dozing" }[ear] ?? "ear_off")}. ${t(ear === "on" ? "sleep" : "wake")}`);
-  if (ear === "blocked") tell(t("blocked"), [], 0);
+  if (NO_EAR[ear]) tell(t(NO_EAR[ear]), [[t("type_instead"), () => { hush(); typing(true); }]], 0);
   else if (ear === "off" && $("caption").textContent === t("goodnight")) hush();
   else if (ear === "asleep" && !memory.met) tell(t("privacy"), [], 0);
-  else if (ear === "on" && [t("privacy"), t("blocked")].includes($("caption").textContent)) hush();
+  else if (ear === "on" && [t("privacy"), t("blocked"), t("no_mic")].some(text => $("caption").textContent.startsWith(text))) hush();
 }
 
 hears((...given) => heard(...given).catch(trouble), showEar, wordsHere);
@@ -94,7 +94,9 @@ $("language").onchange = byHand(() => changeLanguage($("language").value));
 const settings = open => { const byKeys = open ? $("aa").matches(":focus-visible") : $("options").contains(document.activeElement); $("options").hidden = !open; if (byKeys) $(open ? "smaller" : "aa").focus(); $("aa").setAttribute("aria-expanded", open); stay(); };
 $("aa").onclick = () => { hush(); settings($("options").hidden); };
 addEventListener("pointerdown", e => { if (!$("options").hidden && !e.target.closest("footer")) settings(false); });
-const typing = open => { $("typing").hidden = !open; $("keys").setAttribute("aria-expanded", open); if (open) $("words").focus(); };
+const hint = () => { const text = t(reading() ? "hint_page" : "hint"); $("words").placeholder = text; $("words").setAttribute("aria-label", text); };
+$("words").addEventListener("focus", hint);
+const typing = open => { hint(); $("typing").hidden = !open; $("keys").setAttribute("aria-expanded", open); if (open) $("words").focus(); };
 $("keys").onclick = () => typing($("typing").hidden);
 $("typing").onsubmit = e => {
   e.preventDefault();

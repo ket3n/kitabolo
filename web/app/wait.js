@@ -22,20 +22,27 @@ function end() {
   if ($("changing").hidden || still.matches) return gone();
   $("changing").animate([{ opacity: 1 }, { opacity: 0 }], { duration: 260 }).onfinish = gone;
 }
-const LEAST = 550;
-let switches = 0;
-// A change of language is announced at once with the name of the new one, and long enough to be noticed.
-export async function switching(name, work) {
+const LEAST = 550, SLOW = 2500;
+let switches = 0, offers = 0;
+// A change of language is announced at once with the name of the new one, and long enough to be noticed. A slow one can be called off.
+export async function switching(name, work, stop) {
   const least = nap(LEAST);
   switches++;
   running++;
   clearTimeout(shows);
   $("changing").firstElementChild.textContent = name;
   document.body.classList.add("switching");
+  clearTimeout(offers);
+  $("quit").onclick = stop;
+  offers = setTimeout(() => { $("quit").hidden = false; }, SLOW);
   begin(false);
   try { return await work(); } finally {
     await least;
-    if (!--switches) document.body.classList.remove("switching");
+    if (!--switches) {
+      clearTimeout(offers);
+      $("quit").hidden = true;
+      document.body.classList.remove("switching");
+    }
     if (!--running) end();
   }
 }

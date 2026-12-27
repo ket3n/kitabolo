@@ -67,7 +67,13 @@ function stopped(entry) {
   Object.assign(entry, { status: "stopped", did: t("talk_stopped"), full: "" });
   if (live === entry) leave();
 }
-export function interrupt() { memory.history.filter(entry => entry.status === "working").forEach(stopped); draw(); }
+export const working = () => memory.history.some(entry => entry.status === "working");
+export function interrupt() {
+  if (!working()) return;
+  memory.history.filter(entry => entry.status === "working").forEach(stopped);
+  remember();
+  draw();
+}
 // Writes down what really happened. A newer change of the same thing ends the way back from an older one.
 export function finish(entry, did, { full = "", status = "done", undo = null, name = t("undo"), then = "", about = [], again = null } = {}) {
   Object.assign(entry, { did, status, full: full === did ? "" : full });
@@ -158,8 +164,11 @@ function fit() {
   body.classList.toggle("stack", now);
   app.style.setProperty("--aside", `${Math.min(256, Math.max(168, side))}px`);
   app.style.setProperty("--ear", `${$("ear").offsetWidth}px`);
+  body.classList.remove("crowded");
   if (tries.offsetHeight) tries.className = "";
   if (wide <= NARROW) for (const name of ["tight", "tighter"]) if (tries.offsetHeight > 50) tries.classList.add(name);
+  if (spot() === "home" && tries.getBoundingClientRect().bottom > app.clientHeight - 8) tries.classList.add("bare");
+  if (spot() === "home" && last.offsetHeight && tries.offsetHeight) body.classList.toggle("crowded", tries.getBoundingClientRect().bottom > last.getBoundingClientRect().top);
   if (now !== was) { drawLast(); if (reading() && held()) dispatchEvent(new Event("resize")); }
 }
 
@@ -183,12 +192,20 @@ function settle() {
   const to = $("lately").querySelector(".asked-for b");
   if (from?.width && to && !still.matches) fly(to, from);
 }
+let drawnFor = null, drawnIn = "";
 const plain = text => text.replace(/\s+/g, " ").trim();
 function drawLive() {
   const box = $("live"), now = heardNow ?? live, large = now && ["main", "said"].some(id => plain($(id).textContent) === plain(now.heard)), works = now?.status === "working";
   box.hidden = !now || large && !works;
   body.classList.toggle("living", !box.hidden);
-  if (box.hidden) return box.replaceChildren();
+  if (box.hidden) { drawnFor = null; return box.replaceChildren(); }
+  // Only the words change while someone waits, so Cancel keeps its focus.
+  if (works && drawnFor === now && drawnIn === memory.language) {
+    box.querySelector("b").hidden = large;
+    box.querySelector("p span").textContent = waitWords(now.when);
+    return;
+  }
+  [drawnFor, drawnIn] = [works ? now : null, memory.language];
   const quote = make("b", now.heard), line = make("p"), undo = undoOf(now) && undoWord(now);
   quote.lang = now.code ?? memory.language;
   quote.hidden = large;
@@ -351,6 +368,8 @@ addEventListener("resize", fit);
 // The hints are measured again when they come back from behind a message, and when the words beside the microphone change.
 let seen = true;
 new ResizeObserver(() => { const now = tries.offsetHeight > 0; if (now && !seen) fit(); seen = now; }).observe(tries);
+const above = new ResizeObserver(fit);
+for (const id of ["recent", "example"]) above.observe($(id));
 new ResizeObserver(() => app.style.setProperty("--ear", `${$("ear").offsetWidth}px`)).observe($("ear"));
 document.fonts.ready.then(fit);
 

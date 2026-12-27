@@ -45,6 +45,7 @@ function rowOf(item, i, from) {
   words.append(make("b", item.title), make("small", [item.by, place, owned && t("on_shelf")].filter(Boolean).join(", ")), why);
   open.append(make("span", String(i + 1), "n"), small(item), words);
   if (item.away) { li.classList.add("away"); if (!shops.length) open.append(make("span", t(away ? "visit" : "bring_it"), "bring act lined")); }
+  else open.append(make("span", t("open_it"), "bring act lined"));
   li.append(open);
   if (shops.length) {
     const buy = make("span", "", "buy");

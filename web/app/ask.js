@@ -5,10 +5,10 @@ import { doze, ignored, mute, silence, toggle, understood } from "./ear.js";
 import { languageName } from "./locale.js";
 import { Light } from "./light.js";
 import { aloud, busy, confirm, hush, moment, moodNow, reason, setMood, tell, trouble } from "./mood.js";
-import { chooseWay, finished, goBack, goHome, listen, moveChapters, movePages, openFound, opening, original, pageHere, pause, placeNow, readOnceOpen, relay, reload, setMode, take, waiting, waitToOpen, toStory } from "./reader.js";
+import { chooseWay, finished, goBack, goHome, listen, moveChapters, movePages, openFound, opening, original, pageHere, pause, placeNow, readOnceOpen, relay, reload, setMode, stopOpening, take, waiting, waitToOpen, toStory } from "./reader.js";
 import { explore, itemsOf, onScreen, current, partly, redress, results, showHistory, showResults } from "./results.js";
 import { all, drop, showShelf } from "./shelf.js";
-import { begin, close, draw as drawTalk, finish, follow, hearing, goOnWith, interrupt, latest, show as showTalk, takeBack } from "./talk.js";
+import { begin, close, draw as drawTalk, finish, follow, hearing, goOnWith, interrupt, latest, show as showTalk, takeBack, working } from "./talk.js";
 import { answer, askWay, choices, heardAs, settleDown } from "./stage.js";
 import { numberOf, open, sentenceAt, shown } from "./text.js";
 import { remembered } from "./recall.js";
@@ -23,7 +23,7 @@ const asking = () => way.here.place === "ask" ? waiting.item : null;
 const clarifying = () => way.here.place === "ask" && !waiting.item;
 const bare = () => way.here.place === "home" || clarifying();
 const isCommand = found => found.act === "do" && !found.cards && !found.question;
-let turns = 0, settled = 0, flight = null, typing = "", resuming = null, talk = null, request = "", readNext = null, busyWith = 0, silent = null;
+let turns = 0, settled = 0, flight = null, typing = null, resuming = null, talk = null, request = "", readNext = null, busyWith = 0, silent = null;
 
 const cut = text => text.slice(0, LONGEST);
 const wasReading = () => aloud.on || Boolean(resuming?.reading);
@@ -66,12 +66,12 @@ export async function heard(text, joined, language, call) {
 }
 export function typed(text, agreed) {
   text = text.trim();
-  if (!text || typing === text) return;
-  typing = text;
-  return run({ text, voice: false, agreed }).finally(() => { typing = ""; });
+  if (!text || typing?.text === text) return;
+  const job = typing = { text, voice: false, agreed };
+  return run(job).finally(() => { if (typing === job) typing = null; });
 }
 // Forgets a request that is still running, because the reader has moved on.
-export function cancel() { settled = ++turns; flight = resuming = talk = null; interrupt(); calm(); }
+export function cancel() { settled = ++turns; flight = resuming = talk = typing = null; interrupt(); calm(); }
 
 const calm = () => { clearTimeout(busyWith); hearing(null); if (moodNow() === "thinking") setMood("ready"); };
 const quote = text => make("q", text);
@@ -124,7 +124,7 @@ async function run(job) {
     if (job.entry) finish(job.entry, reason(error), { status: "failed", again: { name: t("retry"), act: again } });
     const over = SPENT.includes(error.code);
     if (over || !job.voice || !playing()) trouble(error, over ? [] : [[t("retry"), again]], over ? 7000 : 0);
-  } finally { decided(); if (turn === turns) calm(); }
+  } finally { decided(); if (turn === turns || !flight && !working()) calm(); if (working() && moodNow() === "ready") setMood("thinking"); }
 }
 
 // Notes what the reader said about their taste, for choosing books later.
@@ -589,11 +589,12 @@ function meant(said) {
 async function question(text, job, about = null) {
   halt();
   const spoken = voice.run, id = job.about ?? placeNow().id, waits = job.waits || job.way.before.reading, goOn = waits ? [[t("talk_goon"), () => { hush(); return listen(); }]] : [];
+  const stopped = () => job.entry.status === "stopped";
   busy();
   setMood("thinking");
   try {
     const got = await send("/api/answer", { page: id, text: about?.word ?? text, ...about ? { sentence: about.sentence } : { chat: conversation() }, language: memory.language });
-    if (spoken !== voice.run) return;
+    if (stopped() || spoken !== voice.run) return;
     busy();
     setMood("ready");
     job.entry.said = cut(got.text);
@@ -603,6 +604,7 @@ async function question(text, job, about = null) {
     tell([quote(about?.word ?? text), make("span", got.text)], [...goOn, [t("close"), hush]], 0);
     if (job.voice) { await speak(got.text); await nap(1500); }
   } catch (error) {
+    if (stopped()) return;
     job.sorry = reason(error);
     if (resuming) resuming.reading = false;
     if (spoken !== voice.run) return;
@@ -616,4 +618,4 @@ export async function explain({ word, sentence, page }, place) {
   try { place.textContent = (await send("/api/answer", { page, text: word, sentence, language: memory.language })).text; }
   catch (error) { place.textContent = reason(error); }
 }
-follow((...given) => Promise.resolve(tapped(...given)).catch(trouble), () => { halt(); setMood("ready"); }, () => listen(), pageHere, () => { cancel(); hush(); });
+follow((...given) => Promise.resolve(tapped(...given)).catch(trouble), () => { halt(); setMood("ready"); }, () => listen(), pageHere, () => { cancel(); stopOpening(); hush(); });

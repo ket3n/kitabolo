@@ -106,11 +106,14 @@ async function stillHere(run) {
   return run === visit;
 }
 // Whatever is still on its way must not open over a screen the reader has gone to since.
-onChange(() => {
+function stop() {
   visit++;
   if (pending) for (const row of $("cards").children) row.classList.remove("passed");
   pending = null;
-});
+}
+onChange(stop);
+// Calls off a book that is still on its way, and leaves one that is already open alone.
+export function stopOpening() { if (pending) stop(); }
 export async function opening(item, mode, { from = null, place = null, quiet = false, original = false, done = false } = {}) {
   const run = ++visit;
   settleDown();

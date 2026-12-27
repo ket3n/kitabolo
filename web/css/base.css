@@ -141,7 +141,7 @@ body:not([data-view=read]) :is(#named, #dock .book) { display: none; }
   #tongue select { width: 44px; padding-left: 44px; }
 }
 
-/* Someone new sees the question, the two ways to answer it and one book, all together in the middle. */
+/* Whether to read or to listen is asked in the middle of the screen. */
 [data-view=home]:has(.way) #stage { justify-content: safe center; overflow: auto; }
 [data-view=home]:not(:has(#cards:not(:empty))) :is(#example, #recent, #live) { order: 3; }
 [data-view=home]:not(:has(#cards:not(:empty))) #tries { order: 4; }

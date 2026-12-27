@@ -1,4 +1,4 @@
-import { $, get, held, make, memory, nap, onFull, reading, remember, state, t } from "./base.js";
+import { $, Trouble, call, get, held, make, memory, nap, onFull, reading, remember, state, t } from "./base.js";
 import * as paper from "./book.js";
 import { cancel, changeLanguage, changeLetters, changePaper, changeSpeed, explain, heard, look, onDress, sleep, tapped, typed, typedNothing, waitForTyping } from "./ask.js";
 import { beginCredits, drawCredits } from "./credits.js";
@@ -13,7 +13,7 @@ import { draw, refresh, showShelf } from "./shelf.js";
 import { close as closeTalk, draw as drawTalk, show as showTalk } from "./talk.js";
 import { home } from "./stage.js";
 import { drawBack, onBack, way } from "./trail.js";
-import { changing, switching } from "./wait.js";
+import { changing, during, switching } from "./wait.js";
 
 const TRY_AGAIN = 3000;
 let lastEar = "";
@@ -22,17 +22,38 @@ const byHand = act => (...given) => { cancel(); return Promise.resolve(act(...gi
 // Turning again while a page is still on its way would only pile up requests.
 const inTurn = act => (...given) => changing() ? undefined : byHand(act)(...given);
 
-let dressing = 0;
+const SLOWEST = 15_000;
+let dressing = 0, fetching = null;
 async function dress(code) {
   const mine = ++dressing;
+  fetching?.abort();
   // Choosing the language that is still shown calls off a change that is on its way.
   if (state.labels && document.documentElement.lang === code) { memory.language = $("language").value = code; return remember(); }
-  if (Object.keys(state.labels).length) return switching(languageName(code, code), () => put(code, mine));
+  if (Object.keys(state.labels).length) return switching(languageName(code, code), () => put(code, mine), stopDressing);
   return put(code, mine);
 }
+function stopDressing() {
+  if (!fetching || !document.body.classList.contains("switching")) return false;
+  dressing++;
+  fetching.abort();
+  $("language").value = memory.language;
+  cancel();
+  return true;
+}
+async function words(code, mine) {
+  const now = fetching = new AbortController(), late = setTimeout(() => now.abort(), SLOWEST);
+  try { return await (await call(`/api/labels?language=${code}`, { signal: now.signal })).json(); }
+  catch (error) {
+    if (mine !== dressing) return null;
+    throw error.name === "AbortError" ? new Trouble("busy", "The server took too long.") : error;
+  } finally {
+    clearTimeout(late);
+    if (fetching === now) fetching = null;
+  }
+}
 async function put(code, mine) {
-  const labels = await get(`/api/labels?language=${code}`);
-  if (mine !== dressing) return false;
+  const labels = await words(code, mine);
+  if (!labels || mine !== dressing) return false;
   state.labels = labels;
   memory.language = $("language").value = document.documentElement.lang = code;
   remember();
@@ -64,8 +85,9 @@ function showEar(ear) {
   $("ear").setAttribute("aria-label", ear === "on" ? `${t("ear_on")}. ${t("sleep")}` : ear === "dozing" ? `${t("ear_dozing")}. ${t("wake")}` : t("short_speak"));
   if (NO_EAR[ear]) tell(t(NO_EAR[ear]), [[t("type_instead"), () => { hush(); typing(true); }]], 0);
   else if (ear === "off" && $("caption").textContent === t("goodnight")) hush();
-  else if (ear === "on" && Object.values(NO_EAR).map(key => t(key)).some(text => $("caption").textContent.startsWith(text))) hush();
+  else if (ear === "on" && noEarShown()) hush();
 }
+const noEarShown = () => Object.values(NO_EAR).some(key => $("caption").textContent.startsWith(t(key)));
 
 hears((...given) => heard(...given).catch(trouble), showEar, wordsHere);
 onWord(explain);
@@ -74,8 +96,9 @@ onReady(byHand(take));
 onRowBack(backToRow);
 
 // The first time, the reader learns what the microphone hears before it is turned on.
-$("ear").onclick = () => earState() === "on" ? sleep() : memory.met ? toggle() : $("notice").showModal();
-$("agree").onclick = () => { memory.met = memory.ear = true; remember(); $("notice").close(); wake(); };
+const labelled = () => Boolean(t("privacy"));
+$("ear").onclick = () => !labelled() ? undefined : earState() === "on" ? sleep() : memory.met ? toggle() : $("notice").showModal();
+$("agree").onclick = () => { if (!labelled()) return; memory.met = memory.ear = true; remember(); $("notice").close(); wake(); };
 $("rather").onclick = () => { $("notice").close(); typing(true); };
 $("micoff").onclick = mute;
 $("addown").onclick = byHand(() => tapped("add", t("upload"), { do: "add" }));
@@ -117,7 +140,7 @@ function typing(open, asked = false) {
   if (open !== $("typing").hidden) return;
   const inside = $("typing").contains(document.activeElement);
   hint();
-  if (open) { settings(false); if (waitForTyping()) hush(); }
+  if (open) { settings(false); if (waitForTyping() || noEarShown()) hush(); }
   $("typing").hidden = !open;
   $("keys").setAttribute("aria-expanded", open);
   if (open) return $("words").focus();
@@ -145,16 +168,16 @@ function closes() {
   else return false;
   return true;
 }
-onBack(() => { if ($("notice").open) $("notice").close(); else if (!closes()) byHand(goBack)(); });
+onBack(() => { if ($("notice").open) $("notice").close(); else if (!stopDressing() && !closes()) byHand(goBack)(); });
 
 addEventListener("keydown", e => {
   if ($("notice").open) return;
   if (e.key === "Escape") {
-    return closes() || byHand(goBack)();
+    return stopDressing() || closes() || byHand(goBack)();
   }
   if (e.target.matches("input, select") || e.ctrlKey || e.metaKey || e.altKey) return;
   const way = { ArrowRight: 1, PageDown: 1, " ": 1, ArrowLeft: -1, PageUp: -1 }[e.key];
-  if (!way || !reading() || !held() || e.key === " " && e.target.matches("button, a")) return;
+  if (!way || !reading() || !held() || !$("options").hidden || !$("talk").hidden || e.key === " " && e.target.matches("button, a")) return;
   e.preventDefault();
   leaf(e.shiftKey && e.key === " " ? -1 : way)();
 });
@@ -173,7 +196,7 @@ async function begin() {
   await dress(memory.language || local?.[0] || "en-IN");
 }
 for (let begun = false; !begun;) {
-  try { await begin(); begun = true; hush(); } catch (error) {
+  try { await during("Kitabolo", begin); begun = true; $("app").inert = false; hush(); } catch (error) {
     $("main").textContent = "Kitabolo";
     trouble(error, [], 0);
     await nap(TRY_AGAIN);

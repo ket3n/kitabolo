@@ -64,6 +64,7 @@ export const onPaid = act => { paid = act; };
 export const paidNow = () => paid();
 export const SPENT = ["used", "network", "session"];
 const PATIENCE = 90_000;
+export const patience = (time = PATIENCE) => AbortSignal.timeout?.(time);
 const COSTS = /^\/api\/(ask|hear|introduce|speak|more|bring|article|answer|taste|library|page\/\d+\/(translate|part|read|contents))/;
 export async function call(url, options = {}) {
   let reply;
@@ -80,7 +81,7 @@ export async function call(url, options = {}) {
 }
 export const get = async url => (await call(url)).json();
 // An upload may take as long as it needs, but an answer that never comes is given up.
-export const send = async (url, data) => (await call(url, { signal: AbortSignal.timeout?.(PATIENCE), method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data) })).json();
+export const send = async (url, data) => (await call(url, { signal: patience(), method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data) })).json();
 
 const GLIDE = "cubic-bezier(.3,.75,.2,1)";
 export function fly(el, from, time = 620) {

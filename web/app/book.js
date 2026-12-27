@@ -469,6 +469,17 @@ export function place(at = book.at) {
   while (low < high) { const middle = low + high >> 1; columnOf(row, middle) >= at ? high = middle : low = middle + 1; }
   return { id: row.id, i: row.i, offset: low };
 }
+// How far the visible pages reach: the last paragraph on them, and how much of it.
+export function reached() {
+  const last = book.rows.at(-1), from = book.at + step();
+  let next = from;
+  while (next < book.columns.length && !isHere(next)) next++;
+  if (next >= book.columns.length) return last && { id: last.id, i: last.i, share: 1 };
+  const { id, i, offset } = place(next), at = book.rows.findIndex(row => row.id === id && row.i === i);
+  if (offset) return { id, i, share: offset / book.rows[at].el.textContent.length };
+  const before = book.rows[at - 1];
+  return before && { id: before.id, i: before.i, share: 1 };
+}
 export const wordsHere = () => [book.at, book.at + 1].flatMap(column => isHere(column) ? book.rows.slice(book.columns[column].from, book.columns[column].to + 1).map(row => row.el.textContent) : []).join(" ");
 
 let picking = null, asked = null;

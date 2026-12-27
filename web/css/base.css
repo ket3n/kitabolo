@@ -155,7 +155,7 @@ body:not([data-view=read]) :is(#named, #dock .book) { display: none; }
 @media (max-height: 700px) {
   [data-view=read] #app, [data-view=read][data-kind=book] #app { --head: 58px; --foot: 60px; }
   [data-view=read] header { height: var(--head); padding-top: 0; }
-  #named:has(#tostory:not([hidden])) { display: flex; align-items: center; gap: 22px; }
+  [data-view=read] #named:has(#tostory:not([hidden])) { display: flex; align-items: center; gap: 22px; }
 }
 @media (max-width: 1180px) {
   [data-view=read] #speech #rest { display: none; }

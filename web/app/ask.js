@@ -5,7 +5,7 @@ import { doze, ignored, mute, silence, toggle, understood } from "./ear.js";
 import { languageName } from "./locale.js";
 import { Light } from "./light.js";
 import { aloud, busy, confirm, hush, moment, moodNow, reason, setMood, tell, trouble } from "./mood.js";
-import { chooseWay, finished, goBack, goHome, listen, moveChapters, movePages, openFound, opening, original, pageHere, pause, placeNow, readOnceOpen, relay, reload, setMode, stopOpening, take, waiting, waitToOpen, toStory } from "./reader.js";
+import { chooseWay, finished, goBack, goHome, listen, moveChapters, movePages, openFound, opening, original, pageHere, pause, placeNow, reached, readOnceOpen, relay, reload, setMode, stopOpening, take, waiting, waitToOpen, toStory } from "./reader.js";
 import { explore, itemsOf, onScreen, current, partly, redress, results, showHistory, showResults } from "./results.js";
 import { all, drop, showShelf } from "./shelf.js";
 import { begin, close, draw as drawTalk, finish, follow, hearing, goOnWith, interrupt, latest, show as showTalk, takeBack, working } from "./talk.js";
@@ -85,7 +85,7 @@ async function run(job) {
   job.tongue ??= job.language && job.language !== (memory.spoken || memory.language) ? job.language : memory.language;
   job.request = job.text;
   // A question is about the page that was open when it was asked, even if its answer comes later.
-  if (reading() && open.item) job.about ??= placeNow().id;
+  if (reading() && open.item && !job.about) Object.assign(job, seenNow());
   if (job.voice) flight = job; else settled = turn;
   clearTimeout(busyWith);
   if (!job.voice) note(job);
@@ -586,14 +586,20 @@ function meant(said) {
   const around = sentenceAt(seen, best.from, best.to);
   return { word: seen.slice(best.from, best.to), sentence: seen.slice(around.from, around.to) };
 }
+// The page a question is about, and how far the reader has come on it, so that nothing later is given away.
+function seenNow() {
+  const upto = reached();
+  return { about: upto?.id ?? placeNow().id, upto: upto && { i: upto.i, share: upto.share } };
+}
 async function question(text, job, about = null) {
+  if (!job.about) Object.assign(job, seenNow());
   halt();
-  const spoken = voice.run, id = job.about ?? placeNow().id, waits = job.waits || job.way.before.reading, goOn = waits ? [[t("talk_goon"), () => { hush(); return listen(); }]] : [];
+  const spoken = voice.run, id = job.about, waits = job.waits || job.way.before.reading, goOn = waits ? [[t("talk_goon"), () => { hush(); return listen(); }]] : [];
   const stopped = () => job.entry.status === "stopped";
   busy();
   setMood("thinking");
   try {
-    const got = await send("/api/answer", { page: id, text: about?.word ?? text, ...about ? { sentence: about.sentence } : { chat: conversation() }, language: memory.language });
+    const got = await send("/api/answer", { page: id, text: about?.word ?? text, ...about ? { sentence: about.sentence } : { chat: conversation(), upto: job.upto }, language: memory.language });
     if (stopped() || spoken !== voice.run) return;
     busy();
     setMood("ready");
@@ -608,7 +614,7 @@ async function question(text, job, about = null) {
     job.sorry = reason(error);
     if (resuming) resuming.reading = false;
     if (spoken !== voice.run) return;
-    const again = () => { hush(); return run({ source: job.source, text: job.text, voice: job.voice, language: job.language, about: job.about, waits }).catch(trouble); };
+    const again = () => { hush(); return run({ source: job.source, text: job.text, voice: job.voice, language: job.language, about: job.about, upto: job.upto, waits }).catch(trouble); };
     trouble(error, [...SPENT.includes(error.code) ? [] : [[t("retry"), again]], ...goOn], 0);
   }
   finally { busy(); }

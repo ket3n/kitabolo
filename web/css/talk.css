@@ -238,6 +238,7 @@ footer:has(#live[data-status=working]:not([hidden])) #caption { display: none; }
 [data-view=home]:not(:has(#cards:not(:empty))) #tries .list { justify-content: center; }
 .crowded #last, #tries.bare :is(.list, .lead) { display: none; }
 .living:is([data-view=home]) :is(#example, #recent, #tries), [data-view=home]:has(#main.small) :is(#example, #recent), [data-mood=asleep]:is([data-view=home]) #tries { display: none; }
+[data-view=home]:has(.way) #live:not([data-status=working]) { display: none; }
 #live { gap: 2px; }
 #live .word { position: relative; min-height: 34px; margin: 0; }
 .switching :is(#stage, footer, header, #shelf, #history, #adding, #asked, #last, #light, #book, #reader) { opacity: .05; pointer-events: none; transition: opacity .15s; }
@@ -279,8 +280,11 @@ footer:has(#live[data-status=working]:not([hidden])) #caption { display: none; }
 @media (max-width: 760px) and (max-height: 700px) {
   [data-view=add] :is(#last, #tries) { display: none; }
   [data-view=add] #app #adding { inset: 74px 0 82px; padding: 0 28px; }
-  [data-view=add] footer { bottom: 18px; }
+  .stack[data-view=add] footer { bottom: 14px; }
   #adding[data-state=empty] #blank { --w: 44px; }
+  [data-view=home]:not(:has(#cards:not(:empty))):has(#caption:not(:empty)) :is(#about, #example, #recent, #tries, #last) { display: none!important; }
+  [data-view=home]:not(:has(#cards:not(:empty))):has(#caption:not(:empty)) { --split: 21vh; --ring: 84px; }
+  [data-view=home] #caption, [data-view=read][data-kind=book] #caption { gap: 0 14px; font-size: 14px; line-height: 1.4; }
   #adding #adds { font-size: 20px; }
   #adding #addsmore { font-size: 14px; line-height: 1.4; }
   #adding #addsdo { margin-top: 8px; gap: 0 24px; }

@@ -90,7 +90,7 @@ export async function chooseWay(mode) {
   if (run !== visit) return;
   memory.opens = $("opens").value = mode;
   remember();
-  if (await opening(item, mode, { from: $("said").getBoundingClientRect() })) tell(t("from_now_on"), [[t("undo"), () => { memory.opens = $("opens").value = ""; remember(); hush(); }]], 5500);
+  if (await opening(item, mode, { from: $("said").getBoundingClientRect() })) tell(t("from_now_on"), [[t("undo"), () => { memory.opens = $("opens").value = ""; remember(); hush(); }]], 4000);
 }
 
 const flyTo = (id, from) => $(id) && fly($(id), from);
@@ -118,6 +118,7 @@ export async function opening(item, mode, { from = null, place = null, quiet = f
   const run = ++visit;
   settleDown();
   halt();
+  anchor = null;
   waiting.item = null;
   if (reading() && open.item) moved(placeNow());
   if (!quiet || open.item?.first !== item.first) { paper.empty(); scroll.empty(); }
@@ -253,9 +254,17 @@ export function goHome() {
   if (fresh) { item.fresh = false; remember(); tell(t("on_shelf_now"), [], 3600); }
 }
 
+// Each mode shows a place by its own lines, so going to and fro would drift back. Someone who has not moved returns to where they were.
+let anchor = null;
+function placeToKeep() {
+  const now = placeNow(), was = anchor;
+  if (!was || now.id !== was.from.id || now.i !== was.from.i) return now;
+  const stayed = own() ? now.offset === was.landed.offset : (now.offset ?? 0) <= (was.from.offset ?? 0);
+  return stayed ? was.from : now;
+}
 export async function setMode(mode) {
   if (document.body.dataset.mode === mode) return;
-  const place = placeNow(), article = isArticle();
+  const place = placeToKeep(), article = isArticle();
   halt();
   scroll.closeNote();
   paper.closeMeaning();
@@ -268,6 +277,7 @@ export async function setMode(mode) {
   change();
   (mode === "own" ? scroll : paper).empty();
   await (mode === "own" ? paper.build(place) : scroll.show(place));
+  anchor = { from: place, landed: placeNow() };
   if (!still.matches) $(mode === "own" ? "book" : "reader").animate([{ opacity: 0, scale: mode === "own" ? .975 : 1 }, { opacity: 1, scale: 1 }], { duration: 380, easing: GLIDE });
   setMood("ready");
 }
@@ -281,6 +291,7 @@ export async function listen(again = false) {
 export function pause() { halt(); drawModes(); setMood("ready"); }
 
 export async function reload() {
+  anchor = null;
   const { id, i } = placeNow(), was = $(held() ? "book" : "reader");
   scroll.closeNote();
   paper.closeMeaning();
@@ -353,6 +364,7 @@ export function finished() {
   tell(t("finished_one"), [], 3000);
 }
 export const wordsHere = () => !reading() ? "" : held() ? paper.wordsHere() : scroll.wordsHere();
+export const reached = () => isArticle() ? null : held() ? paper.reached() : scroll.reached();
 export const pageHere = () => held() ? paper.wordsHere() : scroll.pageHere();
 addEventListener("pagehide", () => { if (reading() && open.item) moved(placeNow()); });
 let sized = 0;

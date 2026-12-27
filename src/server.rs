@@ -11,9 +11,9 @@ use crate::{
     intent::{Act, CHANGES, Intent, Screen, call, names, understand, wakes},
     library::{Library, is_heading},
     limits::{Kind, Limits, SESSION_CREDITS, Stop, Visitor, neighbourhood},
-    sarvam::{Busy, Gone, Heard, Need, Unsure},
+    sarvam::{Busy, Gone, Heard, Need, Sarvam, Unsure},
     shelf::{No, Shelf},
-    sources::{self, Seen, Site},
+    sources::{self, Seen, Site, asks_for_article},
     talk,
     taste::Taste,
     told::{self, Refused},
@@ -62,6 +62,10 @@ const LONGEST_CHANGES: usize = 220;
 const LONGEST_WISH: usize = 280;
 /// Letters of a page that go with a question about it. Usual pages have about 3,000.
 const LONGEST_PAGE: usize = 12_000;
+const BEFORE: usize = 8_000;
+const CHECKING: Duration = Duration::from_secs(2);
+const TELLS_LATER: &str = "Does `answer` tell or hint at something that happens in this story after the end of `read`? A chapter name in a list of contents does not count as read. What the reader names in `question` does not count, and neither do facts about the writer or the real world.";
+const ONLY_READ: &str = " For this answer use nothing but the text below, unless they ask about the writer or the real world. The reader does not want to hear about the story beyond that text, not even what everyone knows about it.";
 const MOST_AHEAD: u32 = 2;
 const MOST_SEEN: usize = 100;
 const GUEST: &str = "guest ";
@@ -761,6 +765,9 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
                 .filter(|_| intent.kind != "yes");
         }
     }
+    if let Some(plan) = plan.as_mut() {
+        plan.ask_in_full(said);
+    }
     let does = |p: &agent::Plan| {
         p.steps
             .iter()
@@ -791,7 +798,12 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
         act = Act::Do;
         if wish.is_some() || !["book", "material"].contains(&intent.kind.as_str()) {
             intent = understand(&desk.sarvam, &request, &Screen::default()).await?;
-            if !["book", "material", "scene"].contains(&intent.kind.as_str()) {
+            let said = ask.chat.iter().map(|c| c.0.as_str()).chain([said.as_str()]);
+            let own_words = said.collect::<Vec<_>>().join("\n");
+            let article = intent.kind != "material"
+                || wish.is_none()
+                || asks_for_article(&desk.sarvam, &own_words).await;
+            if !["book", "material", "scene"].contains(&intent.kind.as_str()) || !article {
                 intent.kind = "book".to_owned();
             }
         }
@@ -1204,6 +1216,49 @@ struct Question {
     sentence: Option<String>,
     #[serde(default)]
     chat: Vec<(String, String)>,
+    /// How far on the page the reader has come. The whole page without it.
+    #[serde(default)]
+    upto: Option<Reached>,
+}
+
+/// The last paragraph the reader has seen, and how much of it.
+#[derive(Deserialize)]
+struct Reached {
+    i: usize,
+    share: f64,
+}
+
+/// Models know famous stories so well that they tell of later events in spite of being told not to.
+async fn tells_later(
+    sarvam: &Sarvam,
+    title: &str,
+    read: &str,
+    question: &str,
+    answer: &str,
+) -> bool {
+    let state = json!({"book": title, "read": last_part(read, LONGEST_PAGE), "question": question, "answer": answer});
+    let questions = json!({"later": {"type": "noul", "instructions": TELLS_LATER}});
+    let told = tokio::time::timeout(CHECKING, sarvam.decide(&state, &questions)).await;
+    told.is_ok_and(|r| r.is_ok_and(|r| r["later"]["noul"].as_f64() >= Some(0.5)))
+}
+
+fn last_part(text: &str, most: usize) -> &str {
+    let skipped = text.chars().count().saturating_sub(most);
+    text.char_indices()
+        .nth(skipped)
+        .map_or("", |(at, _)| &text[at..])
+}
+
+impl Reached {
+    fn cut(&self, text: &str) -> String {
+        let mut lines: Vec<&str> = text.lines().take(self.i.saturating_add(1)).collect();
+        if let Some(last) = lines.get_mut(self.i) {
+            let most = last.chars().count() as f64 * self.share.clamp(0.0, 1.0);
+            let end = last.char_indices().nth(most.ceil() as usize);
+            *last = &last[..end.map_or(last.len(), |(at, _)| at)];
+        }
+        lines.join("\n")
+    }
 }
 
 async fn answer(desk: Desk, Json(q): Json<Question>) -> Result<Json<Value>, Fail> {
@@ -1237,21 +1292,37 @@ async fn answer(desk: Desk, Json(q): Json<Question>) -> Result<Json<Value>, Fail
                 .await?
         }
         None => {
+            let read = match &q.upto {
+                Some(upto) => {
+                    // Without the pages just before, a question about them would seem to be about what follows.
+                    let mut read = upto.cut(&page.text);
+                    for id in (page.first..page.id).rev() {
+                        match desk.read_page(id) {
+                            Ok(before) if read.len() < BEFORE => {
+                                read = format!("{}\n{read}", before.text)
+                            }
+                            _ => break,
+                        }
+                    }
+                    read
+                }
+                None => cut(&page.text, LONGEST_PAGE),
+            };
             let system = format!(
-                "You are Kitabolo, a warm and well read librarian, a woman, talking with a reader about the book they are reading. Answer in simple spoken {name}, in at most 3 short sentences. Go by the open page first. If it does not hold the answer, use what you surely know about the book, its writer or the world, but never give away what happens later in the story. If you do not know, say so. Do not use lists or symbols."
+                "You are Kitabolo, a warm and well read librarian, a woman, talking with a reader about the book they are reading. Answer in simple spoken {name}, in at most 3 short sentences, and keep to every condition the reader names. Go by the text below first. It holds the last pages they have read and ends where they have come to. You may speak of anything up to that point, also from earlier in the book, and of the writer or the world when they ask. They do not know what follows, so never tell, hint at or offer to talk about anything that happens after the end of the text. When only later pages hold the answer, say just that it comes later in the book. Otherwise never remark that more follows, and never invite them to read on. If you do not know, say so. Speak to the reader, never about them. Do not use lists or symbols."
             );
-            desk.sarvam
-                .follow(
-                    &format!(
-                        "{system}\n\nBook: {}\nPage:\n{}",
-                        one_line(&page.title),
-                        cut(&page.text, LONGEST_PAGE)
-                    ),
-                    &before,
-                    &cut(&q.text, LONGEST_SAID),
-                    300,
-                )
-                .await?
+            let (title, text) = (one_line(&page.title), cut(&q.text, LONGEST_SAID));
+            let ask = async |rule: &str| {
+                let read = last_part(&read, LONGEST_PAGE);
+                let system = format!("{system}{rule}\n\nBook: {title}\nRead so far:\n{read}");
+                desk.sarvam.follow(&system, &before, &text, 300).await
+            };
+            let reply = ask("").await?;
+            if q.upto.is_some() && tells_later(&desk.sarvam, &title, &read, &text, &reply).await {
+                ask(ONLY_READ).await?
+            } else {
+                reply
+            }
         }
     };
     desk.said(&reply, Shelf::own_book(page.id));
@@ -1658,6 +1729,19 @@ async fn serve(dir: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_answer_sees_only_what_was_read() {
+        let page = "One two.\nThree four.\nFive.";
+        let upto = |i, share| Reached { i, share }.cut(page);
+        assert_eq!(upto(0, 1.0), "One two.");
+        assert_eq!(upto(1, 0.5), "One two.\nThree ");
+        assert_eq!(upto(9, 1.0), page);
+        assert_eq!(upto(1, -3.0), "One two.\n");
+        assert_eq!(Reached { i: 0, share: 0.5 }.cut("कमल है"), "कमल");
+        assert_eq!(last_part("कमल", 2), "मल");
+        assert_eq!(last_part("ab", 5), "ab");
+    }
 
     #[test]
     fn a_wish_changed_many_times_stays_short_and_keeps_the_newest() {

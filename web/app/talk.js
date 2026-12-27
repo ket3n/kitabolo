@@ -49,9 +49,13 @@ export const latest = () => memory.history.findLast(entry => undoOf(entry));
 const listed = () => memory.history.filter(entry => entry.did || entry.status === "working");
 for (const entry of memory.history) if (entry.status === "working") entry.status = "stopped";
 
+// The requests of this page. Another tab may replace the kept history while one of them is running.
+let running = [];
+const isWorking = entry => entry.status === "working";
 export function begin(heard, source, code) {
   const entry = { when: Date.now(), heard, source, voice: source === "voice", code, status: "working" };
-  for (const other of memory.history) if (other.status === "working") stopped(other);
+  running.filter(isWorking).forEach(stopped);
+  running = [entry];
   memory.history.push(entry);
   if (source !== "tap") goLive(entry);
   draw();
@@ -60,6 +64,7 @@ export function begin(heard, source, code) {
 // The reader said yes to a question about this request, so it goes on.
 export function goOnWith(entry) {
   Object.assign(entry, { act: "do", said: "", did: "", full: "", status: "working" });
+  running.push(entry);
   if (entry.source !== "tap") goLive(entry);
   draw();
 }
@@ -67,10 +72,10 @@ function stopped(entry) {
   Object.assign(entry, { status: "stopped", did: t("talk_stopped"), full: "" });
   if (live === entry) leave();
 }
-export const working = () => memory.history.some(entry => entry.status === "working");
+export const working = () => running.some(isWorking);
 export function interrupt() {
   if (!working()) return;
-  memory.history.filter(entry => entry.status === "working").forEach(stopped);
+  running.filter(isWorking).forEach(stopped);
   remember();
   draw();
 }

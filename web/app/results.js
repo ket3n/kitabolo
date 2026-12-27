@@ -10,7 +10,7 @@ import { enter, showsAs } from "./trail.js";
 import { changed, clear, view } from "./view.js";
 import { halt } from "./voice.js";
 
-const MOST_FOUND = 100, INTRODUCED = 5, OPENING_WAIT = 3000, TASTE = 120, UNDO_TIME = 7000;
+const MOST_FOUND = 100, INTRODUCED = 5, OPENING_WAIT = 3000, TASTE = 120, UNDO_TIME = 7000, PAGE_MINUTES = 2.4;
 let opened = () => {};
 export function onOpen(open) { opened = open; }
 export let current = null;
@@ -129,7 +129,7 @@ function plainWords({ found, near, kind }, opens = false) {
   return t(near ? kind === "book" ? "similar" : "near" : found.length === 1 && found[0].id !== undefined ? "one" : "found");
 }
 async function introduction(wish, items, near, opens, sold) {
-  const results = items.slice(0, opens ? 1 : INTRODUCED).map(item => ({ title: item.title, by: item.by ?? "", why: item.why?.slice(0, 500) ?? "", way: wayOf(item) }));
+  const results = items.slice(0, opens ? 1 : INTRODUCED).map(item => ({ title: item.title, by: item.by ?? "", why: item.why?.slice(0, 500) ?? "", way: wayOf(item), minutes: item.minutes || (item.of ? Math.round(item.of * PAGE_MINUTES) : null) }));
   try { return (await send("/api/introduce", { wish, language: memory.language, results, near, opens, sold })).text; } catch { return ""; }
 }
 // Shows new results and says so. A search is kept with its answers, so choosing it later shows them at once.

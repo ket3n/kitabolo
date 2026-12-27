@@ -502,6 +502,17 @@ fn plainly(intent: &Intent) -> bool {
 }
 
 /// Uses the plan the model is already making, unless the words are plain enough to act on at once.
+impl Plan {
+    /// The planner tends to shorten a question, and a condition such as "no spoilers" would be lost.
+    pub fn ask_in_full(&mut self, said: &str) {
+        if let [step] = self.steps.as_mut_slice()
+            && step["do"] == "explain"
+        {
+            step["text"] = said.trim().into();
+        }
+    }
+}
+
 pub async fn respond(
     intent: &Intent,
     agreed: bool,
@@ -642,6 +653,23 @@ mod tests {
             },
             ..Screen::default()
         }
+    }
+
+    #[test]
+    fn a_question_keeps_its_conditions() {
+        let screen = Screen {
+            open: Some("Alice".into()),
+            ..Screen::default()
+        };
+        let mut plan = read("explain Why is she bored?", &screen);
+        plan.ask_in_full("Why is she bored? No spoilers, please. ");
+        assert_eq!(
+            plan.steps[0]["text"],
+            "Why is she bored? No spoilers, please."
+        );
+        let mut plan = read("page +1\nexplain Who is she?", &screen);
+        plan.ask_in_full("next page, and who is she?");
+        assert_eq!(plan.steps[1]["text"], "Who is she?");
     }
 
     #[test]

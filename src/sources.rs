@@ -8,13 +8,13 @@ use anyhow::{Context, Result, ensure};
 use futures::future::join_all;
 use reqwest::{StatusCode, redirect::Policy};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
-use tokio::time::sleep;
+use tokio::time::{sleep, timeout};
 
 const TOPIC: &str = "A reader wants something to read, such as an article, a story, a poem, a guide or facts. Output exactly four lines:
 OWN: 1 to 4 search words in {language}, in its own script: the topic, the title or the writer, never words such as read, article or find
@@ -32,6 +32,9 @@ const CHOICE: (&str, &str) = (
     "Reader: something about whales\nIn English: The reader wants to read about whales.\nTheir language: English\n\n1. [shop.example, en-IN] Whale toys: Buy soft toys online\n2. [Wikipedia, en-IN] Blue whale: The largest animal known ever to have lived\n3. [Wikisource, en-IN] The Whale Fishery/Chapter 2: On the hunting of whales in 1820",
     "2: Blue whale | The largest animal that ever lived, and how it feeds and travels.\n3: The Whale Fishery, chapter 2 | How sailors hunted whales two hundred years ago.",
 );
+const ASKS: &str =
+    "Does the reader ask for an article, news or facts, and not for a story, a poem or a book?";
+const FITS: &str = "about what `wish` asks for, and suitable for a reader of any age, so not made to sell or promote drugs, gambling, adult content or anything else?";
 const AGENT: &str = "reading-app/0.1";
 const EXA: &str = "https://api.exa.ai/search";
 const STORYWEAVER: &str = "https://storyweaver.org.in";
@@ -42,6 +45,9 @@ const FEWEST_WORDS: u64 = 120;
 /// Of 100 words these sites count, about this many are text, and the rest are references and tables.
 const TO_READ: u64 = 65;
 const FEWEST_LETTERS: usize = 400;
+/// A page with a larger share of its letters in links only leads to other pages.
+const MOST_LINKED: f64 = 1.0 / 3.0;
+const CHECKING: Duration = Duration::from_secs(4);
 const MOST_SHOWN: usize = 5;
 pub const LARGEST_REPLY: usize = 16 << 20;
 const MOST_REMEMBERED: usize = 200;
@@ -437,7 +443,22 @@ impl Sources {
             .await?;
         let mut pieces = chosen(&reply, &found);
         pieces.retain(|p| !seen.has(p));
+        let (readable, fitting) = tokio::join!(
+            join_all(pieces.iter().map(|p| self.readable(p))),
+            fitting(sarvam, &want, &pieces)
+        );
+        let mut kept = readable.into_iter().zip(fitting).map(|(a, b)| a && b);
+        pieces.retain(|_| kept.next().unwrap_or(false));
         Ok(pieces)
+    }
+
+    /// Whether a page that opens here holds text, and not only a list of other pages.
+    async fn readable(&self, piece: &Piece) -> bool {
+        let Some(site) = piece.site.filter(|s| *s != Site::Wikipedia) else {
+            return true;
+        };
+        let opened = self.article(site, &piece.language, &piece.title);
+        matches!(timeout(CHECKING, opened).await, Ok(Ok(_)))
     }
 
     pub async fn article(&self, site: Site, language: &str, title: &str) -> Result<Article> {
@@ -470,10 +491,12 @@ impl Sources {
         let text = if plain {
             sections(reply["query"]["pages"][0]["extract"].as_str().unwrap_or(""))
         } else {
-            html_text(&main_text(reply["parse"]["text"].as_str().unwrap_or("")))
+            let html = main_text(reply["parse"]["text"].as_str().unwrap_or(""));
+            ensure!(!leads_elsewhere(&html), "This page has no text to read");
+            html_text(&html)
         };
         ensure!(
-            text.chars().filter(|c| c.is_alphabetic()).count() >= FEWEST_LETTERS,
+            letters(&text) >= FEWEST_LETTERS,
             "This page has no text to read"
         );
         Ok(Article {
@@ -488,6 +511,68 @@ impl Sources {
             text,
         })
     }
+}
+
+fn letters(text: &str) -> usize {
+    text.chars().filter(|c| c.is_alphabetic()).count()
+}
+
+/// Lists of editions, translations or chapters are mostly links.
+fn leads_elsewhere(html: &str) -> bool {
+    let (mut all, mut linked, mut inside) = (0, 0, false);
+    for piece in html.split('<').skip(1) {
+        let (tag, text) = piece.split_once('>').unwrap_or((piece, ""));
+        if tag == "a" || tag.starts_with("a ") {
+            inside = true;
+        } else if tag.starts_with("/a") {
+            inside = false;
+        }
+        all += letters(text);
+        linked += if inside { letters(text) } else { 0 };
+    }
+    linked as f64 > all as f64 * MOST_LINKED
+}
+
+/// Whether someone who talked about their wish asked for an article. Little time alone does not mean that.
+pub async fn asks_for_article(sarvam: &Sarvam, said: &str) -> bool {
+    let questions = json!({"article": {"type": "noul", "instructions": ASKS}});
+    let state = json!({"reader": said});
+    let told = timeout(CHECKING, sarvam.decide(&state, &questions)).await;
+    told.is_ok_and(|r| r.is_ok_and(|r| r["article"]["noul"].as_f64() >= Some(0.5)))
+}
+
+/// Pages of unknown sites are shown only when they are known to suit the wish and any reader.
+async fn fitting(sarvam: &Sarvam, wish: &str, pieces: &[Piece]) -> Vec<bool> {
+    let unknown = || pieces.iter().enumerate().filter(|(_, p)| p.site.is_none());
+    let name = |n: usize| format!("p{n}");
+    let pages: Map<String, Value> = unknown()
+        .map(|(n, p)| {
+            (
+                name(n),
+                json!({"site": p.from, "title": p.title, "about": p.about}),
+            )
+        })
+        .collect();
+    let questions: Map<String, Value> = pages
+        .keys()
+        .map(|key| {
+            let ask = format!("Is the page `pages.{key}` {FITS}");
+            (key.clone(), json!({"type": "noul", "instructions": ask}))
+        })
+        .collect();
+    let mut told = Value::Null;
+    if !pages.is_empty() {
+        let state = json!({"wish": wish, "pages": pages});
+        let reply = timeout(CHECKING, sarvam.decide(&state, &questions.into())).await;
+        told = reply.ok().and_then(Result::ok).unwrap_or_default();
+    }
+    let suits = |n: usize| told[name(n)]["noul"].as_f64() >= Some(0.5);
+    let known = |p: &Piece| p.site.is_some();
+    pieces
+        .iter()
+        .enumerate()
+        .map(|(n, p)| known(p) || suits(n))
+        .collect()
 }
 
 /// Pages that only list others with the same name, which are not something to read.
@@ -646,6 +731,15 @@ fn main_text(html: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn knows_a_list_of_editions_from_a_text() {
+        let list = "<p>Editions include:</p><ul><li><a href=\"/a\">Alice in Wonderland, first edition</a> 1866</li><li><a href=\"/b\">Alice in Wonderland, second edition</a></li></ul>";
+        let story = "<p>Alice was beginning to get very tired of sitting by her <a href=\"/s\">sister</a> on the bank, and of having nothing to do.</p>";
+        assert!(leads_elsewhere(list));
+        assert!(!leads_elsewhere(story));
+        assert!(!leads_elsewhere(""));
+    }
 
     #[test]
     fn keeps_only_the_text_of_a_page() {

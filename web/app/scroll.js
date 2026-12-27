@@ -360,6 +360,10 @@ export function ink() {
   CSS.highlights.set("kept", new Highlight(...ranges));
 }
 export const pageHere = () => [...text.querySelectorAll("p[data-id]")].filter(isSeen).map(p => said([...wordsOf(p)])).join(" ");
+export function reached() {
+  const p = aloud.on && page.at?.isConnected ? page.at.parentNode : [...text.querySelectorAll("p[data-id]")].filter(isSeen).at(-1);
+  return p && { ...placeOf(p), share: 1 };
+}
 export const wordsHere = () => aloud.on && page.line ? said(page.line) : text.querySelector("p.here")?.textContent ?? "";
 
 export function closeNote() {

@@ -149,6 +149,8 @@ pub struct Shown {
     pub why: String,
     #[serde(default)]
     way: Way,
+    #[serde(default)]
+    minutes: Option<u32>,
 }
 
 fn introduction(
@@ -163,7 +165,7 @@ fn introduction(
         .iter()
         .enumerate()
         .filter(|(_, r)| matches!(r.way, Way::Here | Way::Bring))
-        .map(|(n, r)| json!({"number": n + 1, "title": r.title, "by": r.by, "note": r.why}))
+        .map(|(n, r)| json!({"number": n + 1, "title": r.title, "by": r.by, "note": r.why, "minutes_to_read": r.minutes}))
         .collect();
     let task = match listed.len() {
         0 => return None,
@@ -247,8 +249,8 @@ mod tests {
         assert_eq!(
             data["results"],
             json!([
-                {"number":2,"title":"Kim","by":"","note":""},
-                {"number":4,"title":"Emma","by":"","note":""}
+                {"number":2,"title":"Kim","by":"","note":"","minutes_to_read":null},
+                {"number":4,"title":"Emma","by":"","note":"","minutes_to_read":null}
             ])
         );
         assert!(!prompt.contains("Sold") && !prompt.contains("External"));
@@ -283,7 +285,7 @@ mod tests {
         assert_eq!(data["sold"], "Atomic Habits");
         assert_eq!(
             data["results"],
-            json!([{"number":2,"title":"Walden","by":"","note":""}])
+            json!([{"number":2,"title":"Walden","by":"","note":"","minutes_to_read":null}])
         );
     }
 
@@ -295,7 +297,7 @@ mod tests {
             assert!(prompt.contains(OPENS));
             assert_eq!(
                 data["results"],
-                json!([{"number":1,"title":"Emma","by":"","note":""}])
+                json!([{"number":1,"title":"Emma","by":"","note":"","minutes_to_read":null}])
             );
         }
         let results = [shown("Kim", "bring"), shown("Emma", "here")];

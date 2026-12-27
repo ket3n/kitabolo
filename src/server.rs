@@ -290,6 +290,12 @@ async fn go(
     Query(place): Query<Place>,
 ) -> Result<Json<Value>, Fail> {
     let page = desk.page(id)?;
+    if to == "story" {
+        let found = desk.app.shelf.story(&page);
+        return Ok(Json(json!(found.map(
+            |(id, s)| json!({"id": id, "scene": s.line, "heading": s.heading})
+        ))));
+    }
     let found = desk.app.shelf.go(&page, &to, place.scene);
     Ok(Json(json!(
         found.map(|(id, scene)| json!({"id": id, "scene": scene}))

@@ -269,6 +269,101 @@ fn is_first_chapter(line: &str) -> bool {
         && (named || words.next().is_none())
 }
 
+/// Where the story itself begins: the page, its first paragraph and the heading above it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Story {
+    pub page: usize,
+    pub line: usize,
+    pub heading: Option<usize>,
+}
+
+/// A story is told only where so many letters follow without another heading, unlike a contents list.
+const TOLD: usize = 400;
+pub const OPENING_PAGES: usize = 40;
+const BEFORE_THE_STORY: [&str; 15] = [
+    "preface",
+    "introduction",
+    "introductory",
+    "foreword",
+    "to the reader",
+    "author's note",
+    "author’s note",
+    "प्रस्तावना",
+    "भूमिका",
+    "முன்னுரை",
+    "ভূমিকা",
+    "ముందుమాట",
+    "ಮುನ್ನುಡಿ",
+    "પ્રસ્તાવના",
+    "ਭੂਮਿਕਾ",
+];
+fn starts_front_part(line: &str) -> bool {
+    let low = line.to_lowercase();
+    line.chars().count() < LONGEST_HEADING && BEFORE_THE_STORY.iter().any(|w| low.contains(w))
+}
+
+fn is_first_named(line: &str) -> bool {
+    let first = |w: &str| ["1", "पहला", "पहिला", "प्रथम", "প্রথম"].contains(&w);
+    let plain: String = line.chars().map(crate::desk::ascii_digit).collect();
+    names_chapter(line) && plain.split([' ', '.', ':', '-', '–', '—', '।']).any(first)
+}
+
+/// A title with its number, as in "I The Old Sea-dog", which looks like a sentence about oneself.
+fn is_first_title(line: &str) -> bool {
+    let title = line.strip_prefix(['I', '1']).unwrap_or_default();
+    let title = title.trim_start_matches('.').strip_prefix(' ');
+    title.is_some_and(|t| t.trim_start().starts_with(char::is_uppercase))
+        && line.chars().count() < LONGEST_HEADING
+        && !line
+            .trim_end()
+            .ends_with(['.', ',', ';', ':', '”', '"', '!', '?'])
+}
+
+/// Unlike `opening`, this says when the place is not known, so that nobody is taken to a guess.
+pub fn story(pages: &[&str]) -> Option<Story> {
+    let pages = &pages[..pages.len().min(OPENING_PAGES)];
+    let lines: Vec<(usize, usize, &str)> = pages
+        .iter()
+        .enumerate()
+        .flat_map(|(page, text)| text.lines().enumerate().map(move |(n, l)| (page, n, l)))
+        .filter(|l| !l.2.trim().is_empty())
+        .collect();
+    let told_from = |at: usize| {
+        let body = lines[at..].iter().take_while(|l| !is_heading(l.2));
+        let letters = body.filter(|l| !l.2.contains(DOTS));
+        letters.map(|l| l.2.chars().count()).sum::<usize>() >= TOLD
+    };
+    let mut in_front = false;
+    for (at, &(page, line, text)) in lines.iter().enumerate() {
+        in_front |= starts_front_part(text);
+        let named = text.split_whitespace().count() > 1;
+        let next = lines.get(at + 1).map_or("", |l| l.2);
+        let first = is_first_chapter(text)
+            || is_first_named(text)
+            || is_first_title(text) && next.chars().count() > 120;
+        // The large first letter of a chapter may stand on a line of its own.
+        let letter = named && next.trim().chars().count() == 1;
+        // A preface has numbered parts of its own.
+        if !first
+            || text.contains(DOTS)
+            || in_front && !named
+            || !told_from(at + 1 + usize::from(letter))
+        {
+            continue;
+        }
+        let speaks = |l: &str| l.trim_end().ends_with(['”', '"', '?', '!', '।']);
+        let (on, from, _) = lines[at + 1..]
+            .iter()
+            .find(|l| l.2.chars().count() > 60 || speaks(l.2))?;
+        return Some(Story {
+            page: *on,
+            line: *from,
+            heading: (*on == page).then_some(line),
+        });
+    }
+    None
+}
+
 pub fn opening(pages: &[&str]) -> (usize, usize) {
     let long = |l: &str| l.len() > 120;
     let told = |p: &&str| {
@@ -590,5 +685,81 @@ mod tests {
             "It was a dark night and the wind was loud. ".repeat(12)
         );
         assert_eq!(opening(&[&contents, &story]), (1, 1));
+    }
+
+    const PROSE: &str = "It was a dark night and the wind was loud over the old house by the sea, and nobody in the village slept until the morning came at last. ";
+
+    fn begins(page: usize, line: usize, heading: Option<usize>) -> Option<Story> {
+        Some(Story {
+            page,
+            line,
+            heading,
+        })
+    }
+
+    #[test]
+    fn a_story_begins_after_the_contents_on_the_same_page() {
+        let contents = "Contents\nCHAPTER I. Down the Hole\nCHAPTER II. The Pool";
+        let page = format!("{contents}\nCHAPTER I. Down the Hole\n{}", PROSE.repeat(6));
+        assert_eq!(story(&[&page]), begins(0, 4, Some(3)));
+    }
+
+    #[test]
+    fn a_story_begins_after_the_preface() {
+        let preface = format!("PREFACE\n{}\nI\n{}", PROSE.repeat(6), PROSE.repeat(6));
+        let chapter = format!("CHAPTER ONE\nThe Ball\n{}", PROSE.repeat(6));
+        assert_eq!(story(&[&preface, &chapter]), begins(1, 2, Some(0)));
+        assert_eq!(story(&[&preface]), None);
+    }
+
+    #[test]
+    fn a_story_may_begin_with_a_few_words() {
+        let page = format!(
+            "CHAPTER I\n“Tom!”\nNo answer.\n“Tom!”\nNo answer.\n“Where is that boy?”\n{}",
+            PROSE.repeat(6)
+        );
+        assert_eq!(story(&[&page]), begins(0, 1, Some(0)));
+    }
+
+    #[test]
+    fn a_chapter_may_go_on_over_the_page() {
+        let first = format!("The Lamp\nCHAPTER I\n{PROSE}");
+        let second = PROSE.repeat(6);
+        assert_eq!(story(&[&first, &second]), begins(0, 2, Some(1)));
+        let alone = "The Lamp\nCHAPTER I";
+        assert_eq!(story(&[alone, &second]), begins(1, 0, None));
+    }
+
+    #[test]
+    fn a_story_begins_under_a_numbered_title_or_a_large_letter() {
+        let part = "PART ONE\nI. THE OLD SEA-DOG\nII. BLACK DOG";
+        let titled = format!("{part}\nI The Old Sea-dog\n{}", PROSE.repeat(6));
+        assert_eq!(story(&[&titled]), begins(0, 4, Some(3)));
+        let spoken = format!("Notes\nI thought so\nToo\n{}", PROSE.repeat(6));
+        assert_eq!(story(&[&spoken]), None);
+        let letter = format!("CHAPTER 1\nI\nntroduces the Rest\n{}", PROSE.repeat(6));
+        assert_eq!(story(&[&letter]), begins(0, 3, Some(0)));
+    }
+
+    #[test]
+    fn an_opening_that_is_not_known_is_not_guessed() {
+        let contents = "CONTENTS\n".to_owned() + &"CHAPTER I. A start\n".repeat(9);
+        let preface = format!("Introduction\n{}", PROSE.repeat(6));
+        let poems = "I wandered\nLonely as a cloud\nThat floats on high".repeat(9);
+        assert_eq!(story(&[&contents]), None);
+        assert_eq!(story(&[&preface, &PROSE.repeat(6)]), None);
+        assert_eq!(story(&[&poems]), None);
+        assert_eq!(story(&[&format!("The Lamp\n{}", PROSE.repeat(6))]), None);
+        assert_eq!(story(&[]), None);
+    }
+
+    #[test]
+    fn a_story_in_an_indian_language_begins_at_its_first_chapter() {
+        let prose = "रात अँधेरी थी और हवा पुराने घर के ऊपर ज़ोर से चल रही थी। ".repeat(12);
+        for heading in ["अध्याय १", "अध्याय 1", "पहला अध्याय"]
+        {
+            let page = format!("अनुक्रम\n{heading}\nअध्याय 2\n{heading}\n{prose}");
+            assert_eq!(story(&[&page]), begins(0, 4, Some(3)), "{heading}");
+        }
     }
 }

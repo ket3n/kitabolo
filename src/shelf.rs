@@ -5,7 +5,9 @@ use crate::{
     },
     import::{Imported, Leaf, language_of, one_page},
     index,
-    library::{Library, front_matter, is_heading, opening, split_pages},
+    library::{
+        Library, OPENING_PAGES, Story, front_matter, is_heading, opening, split_pages, story,
+    },
     scan::Turns,
     setup::MIRROR,
     sources::Article,
@@ -817,6 +819,19 @@ impl Shelf {
         }
     }
 
+    /// Where the story itself begins, or none when that is not known. A page that has not been read
+    /// yet ends the search, because reading it costs money.
+    pub fn story(&self, page: &Page) -> Option<(u32, Story)> {
+        let texts: Vec<String> = (page.first..page.first + page.of)
+            .take(OPENING_PAGES)
+            .map_while(|id| self.page(id))
+            .take_while(|p| ["ready", "blank"].contains(&p.state))
+            .map(|p| p.text)
+            .collect();
+        let story = story(&texts.iter().map(String::as_str).collect::<Vec<_>>())?;
+        Some((page.first + story.page as u32, story))
+    }
+
     /// The heading a place stands under, and the page where the next chapter begins.
     pub fn chapter(&self, page: &Page, at: usize) -> (Option<String>, Option<u32>) {
         let last = |text: &str, most: usize| {
@@ -917,6 +932,24 @@ mod tests {
         let theirs = shelf.own_books("ravi")[0].0;
         shelf.remove("ravi", theirs).unwrap();
         assert!(empty_shelf(dir.path()).keep("ravi", "", diary()).unwrap() > theirs);
+    }
+
+    #[test]
+    fn the_story_of_a_scan_is_known_only_from_pages_that_were_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let shelf = empty_shelf(dir.path());
+        let chapter = format!("Chapter 1\n\n{}", "The lamp was lit. ".repeat(40));
+        let leaves = |first| vec![first, Leaf::Words(chapter.clone()), Leaf::Picture];
+        let opening = |file: &str, first| {
+            let id = shelf.keep_scan("asha", file, file.into(), leaves(first), file.as_bytes());
+            let first = Shelf::first_of_own(id.unwrap());
+            let page = shelf.page(first + 2).unwrap();
+            shelf
+                .story(&page)
+                .map(|(id, s)| (id - first, s.line, s.heading))
+        };
+        assert_eq!(opening("read", Leaf::Blank), Some((1, 1, Some(0))));
+        assert_eq!(opening("unread", Leaf::Picture), None);
     }
 
     #[test]

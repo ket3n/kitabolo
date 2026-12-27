@@ -134,6 +134,23 @@
     "lights": true,
     "night": false
    }
+  },
+  "returning": {
+   "past": [
+    "Kim",
+    "Dracula"
+   ],
+   "now": {
+    "title": "",
+    "page": 0,
+    "of": 0,
+    "language": "hi-IN",
+    "speed": 1,
+    "volume": 75,
+    "letters": 0,
+    "lights": true,
+    "night": false
+   }
   }
  },
  "phrases": [
@@ -1391,6 +1408,110 @@
    "say": "meri shelf dikhao",
    "want": [
     "library"
+   ]
+  },
+  {
+   "set": "resume",
+   "screen": "returning",
+   "say": "go on from where I stopped",
+   "want": [
+    "open Kim",
+    "open Kim; read"
+   ]
+  },
+  {
+   "set": "resume",
+   "screen": "returning",
+   "say": "continue my book",
+   "want": [
+    "open Kim",
+    "open Kim; read"
+   ]
+  },
+  {
+   "set": "resume",
+   "screen": "returning",
+   "say": "मेरी किताब आगे पढ़ो",
+   "want": [
+    "open Kim",
+    "open Kim; read"
+   ]
+  },
+  {
+   "set": "resume",
+   "screen": "returning",
+   "say": "जहाँ छोड़ा था वहीं से सुनाओ",
+   "want": [
+    "open Kim; read"
+   ]
+  },
+  {
+   "set": "resume",
+   "screen": "returning",
+   "say": "கதையை விட்ட இடத்திலிருந்து வாசி",
+   "want": [
+    "open Kim",
+    "open Kim; read"
+   ]
+  },
+  {
+   "set": "resume",
+   "screen": "returning",
+   "say": "काल जिथे थांबलो होतो तिथून वाच",
+   "want": [
+    "open Kim",
+    "open Kim; read"
+   ]
+  },
+  {
+   "set": "resume",
+   "screen": "returning",
+   "say": "যেখানে থেমেছিলাম সেখান থেকে পড়ে শোনাও",
+   "want": [
+    "open Kim; read"
+   ]
+  },
+  {
+   "set": "resume",
+   "screen": "returning",
+   "say": "ఎక్కడ ఆపానో అక్కడి నుంచి చదువు",
+   "want": [
+    "open Kim",
+    "open Kim; read"
+   ]
+  },
+  {
+   "set": "resume",
+   "screen": "returning",
+   "say": "read me the rest of Dracula",
+   "want": [
+    "open Dracula",
+    "open Dracula; read"
+   ]
+  },
+  {
+   "set": "resume",
+   "screen": "returning",
+   "say": "ड्रैकुला वहीं से शुरू करो जहाँ रुके थे",
+   "want": [
+    "open Dracula",
+    "open Dracula; read"
+   ]
+  },
+  {
+   "set": "resume",
+   "screen": "returning",
+   "say": "go to the last page of Kim",
+   "want": [
+    "open Kim; page =last"
+   ]
+  },
+  {
+   "set": "resume",
+   "screen": "returning",
+   "say": "open Kim at page 40",
+   "want": [
+    "open Kim; page =40"
    ]
   }
  ]

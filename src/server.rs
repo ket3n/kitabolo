@@ -719,7 +719,7 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
                 .map(|mut p| {
                     if intent.searches() {
                         p.without_language(&ask.language, intent.changes_tongue);
-                        aloud = p.only_searches() && p.has("read");
+                        aloud = p.only_searches(&screen) && p.has("read");
                         titled = p.opens().map(str::to_owned);
                     }
                     p.pick_instead(&intent, &screen);
@@ -727,7 +727,7 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
                 })
                 .filter(|p| p.say.is_none() && !p.steps.is_empty())
                 .filter(|p| intent.kind != "unsure" || !p.only("library"))
-                .filter(|p| !p.only_searches() || p.has("read") && !intent.searches())
+                .filter(|p| !p.only_searches(&screen) || p.has("read") && !intent.searches())
                 .filter(|_| intent.kind != "no" || !bare(said))
                 // The page holds what the reader is agreeing to, so a new plan would only ask again.
                 .filter(|_| intent.kind != "yes");

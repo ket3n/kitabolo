@@ -11,7 +11,7 @@ read: read aloud from here. again: repeat the last part aloud. stop: stop readin
 myself: show the book as pages, for a reader who wants to read by themselves. bookmark: mark this place in the book, or take the mark off
 find WORDS: look for something new to read, in the reader's own words: a book, a story, a scene, a poem, any subject, an article or news, or the answer to a question about the world, such as why something happens. Put a language change before it, and read after it only if they ask to hear it aloud, not when they say they want to read
 pick N: open one of the found pages. more: show further results like the ones found, when they want others or more of them
-open TITLE: open a book from the reader's earlier or own books
+open TITLE: open a book from the reader's earlier or own books. It opens at the page where they stopped, so going on with a book is open, with read after it when they tell you to read or say it to them (सुनाओ, पढ़ो, read to me): never add a page step for that, and never ask where they were. If they name no book, it is the first of the earlier books
 explain QUESTION: answer a question about the open page or its story
 define WORD: say what one word or phrase on the open page means. Write only that word, as it is said
 library, home, help, finished: open the shelf with the reader's books, the first screen, the help, or the list of finished scenes

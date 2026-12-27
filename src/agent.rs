@@ -108,6 +108,19 @@ impl Plan {
         self.wrote = written(&self.steps);
     }
 
+    /// With no book open, reading can only go on in the latest one.
+    fn open_latest(&mut self, screen: &Screen) {
+        let opens = ["open", "pick", "find"].iter().any(|s| self.has(s));
+        if screen.open.is_some() || !screen.cards.is_empty() || opens || !self.has("read") {
+            return;
+        }
+        if let Some(book) = screen.past.first() {
+            let title = book.split(": ").next().unwrap_or(book);
+            self.steps.insert(0, json!({"do": "open", "text": title}));
+            self.wrote = written(&self.steps);
+        }
+    }
+
     /// Opens the earlier book that was meant, because the model may name one from its examples.
     pub fn open_instead(&mut self, title: &str) {
         if self.steps.is_empty() && self.say.is_none() {
@@ -140,8 +153,13 @@ impl Plan {
 
     /// Whether this is only a search, which the finder does best from the reader's own words. Reading
     /// what was found aloud is left to the page.
-    pub fn only_searches(&self) -> bool {
-        let searches = |s: &Value| s["do"] == "find" || s["do"] == "open";
+    pub fn only_searches(&self, screen: &Screen) -> bool {
+        let had = |s: &Value| {
+            let title = s["text"].as_str().unwrap_or_default();
+            let mut known = screen.past.iter().chain(&screen.own);
+            known.any(|b| b.split(": ").next() == Some(title))
+        };
+        let searches = |s: &Value| s["do"] == "find" || s["do"] == "open" && !had(s);
         self.steps.iter().any(searches)
             && self.steps.iter().all(|s| searches(s) || s["do"] == "read")
     }
@@ -550,7 +568,9 @@ pub async fn plan(sarvam: &Sarvam, said: &str, screen: &Screen, language: &str) 
     );
     let system = SYSTEM.replace("{language}", language);
     let reply = sarvam.follow(&system, &SHOTS, &user, 160).await?;
-    Ok(read(&reply, screen))
+    let mut plan = read(&reply, screen);
+    plan.open_latest(screen);
+    Ok(plan)
 }
 
 #[cfg(test)]
@@ -732,6 +752,28 @@ mod tests {
         );
     }
 
+    #[test]
+    fn reading_with_no_book_open_goes_on_in_the_latest_one() {
+        let mut home = Screen {
+            past: vec!["Kim: a boy".into(), "Emma".into()],
+            ..Screen::default()
+        };
+        let wrote = |line: &str, screen: &Screen| {
+            let mut plan = read(line, screen);
+            plan.open_latest(screen);
+            plan.wrote
+        };
+        assert_eq!(wrote("read", &home), "open Kim; read");
+        assert_eq!(wrote("open Emma\nread", &home), "open Emma; read");
+        assert_eq!(
+            wrote("lights off", &home),
+            wrote("lights off", &Screen::default())
+        );
+        assert_eq!(wrote("read", &screen()), read("read", &screen()).wrote);
+        home.past.clear();
+        assert_eq!(wrote("read", &home), "read");
+    }
+
     #[tokio::test]
     async fn goes_back_a_screen_only_when_that_was_heard() {
         let heard = |kind: &str| Intent {
@@ -761,12 +803,18 @@ mod tests {
 
     #[test]
     fn knows_a_search_that_asks_for_more() {
-        assert!(read("find भूत वाली कहानी", &screen()).only_searches());
+        assert!(read("find भूत वाली कहानी", &screen()).only_searches(&screen()));
         assert_eq!(
             read("find x\nlanguage ta-IN", &screen()).wrote,
             "language ta-IN; find x"
         );
-        assert!(!read("language ta-IN\nfind भूत वाली कहानी", &screen()).only_searches());
+        assert!(!read("language ta-IN\nfind भूत वाली कहानी", &screen()).only_searches(&screen()));
+        let had = Screen {
+            past: vec!["Kim: a boy".into()],
+            ..Screen::default()
+        };
+        assert!(!read("open Kim\nread", &had).only_searches(&had));
+        assert!(read("open Emma", &had).only_searches(&had));
         assert_eq!(
             read("pick 2", &screen()).steps,
             [json!({"do": "pick", "to": 2.0})]

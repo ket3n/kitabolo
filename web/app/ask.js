@@ -459,7 +459,8 @@ function takeOff(item, job) {
 }
 async function help(job) { settle(job, [{ do: "help" }], { ...job.way, after: snapshot() }); showTalk("can"); if (job.voice) await speak(t("can")); }
 
-const asLongAs = (turn = turns) => () => turn === turns;
+// Words that turn out not to be meant for the app do not count as something newer.
+const asLongAs = (at = settled) => () => settled === at;
 
 const does = {
   page: inBook(step => movePages(step)),

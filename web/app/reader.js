@@ -266,15 +266,31 @@ export async function movePages({ by, to, part, last: end }) {
   await toPlace({ id: first() + goal - 1, i: 0 });
   return true;
 }
-export async function moveChapters({ by, to }) {
+// Whether the reader is still at the place from which a move began, and has asked for nothing else since.
+function fromHere(wanted) {
+  const run = visit, { id, i } = placeNow();
+  const same = now => now.id === id && now.i === i;
+  return () => run === visit && reading() && wanted() && same(placeNow());
+}
+export async function moveChapters({ by, to }, wanted = () => true) {
   let place = placeNow();
+  const here = fromHere(wanted);
   const steps = to !== undefined ? ["start", ...Array(between(0, Math.round(to) - 1, MOST_CHAPTERS)).fill("next")] : Array(between(1, Math.abs(Math.round(by)), MOST_CHAPTERS)).fill(by < 0 ? "back" : "next");
   for (const step of steps) {
     const next = await get(`/api/page/${place.id}/go/${step}?scene=${place.i ?? place.scene ?? 0}`);
+    if (!here()) return false;
     if (!next) { tell(t("no_chapter"), [], 4000); return false; }
     place = { id: next.id, i: next.scene };
   }
   await toPlace({ ...place, offset: 0 });
+  return true;
+}
+// Goes to where the story itself begins. The answer is null when that is not known.
+export async function toStory(wanted = () => true) {
+  const here = fromHere(wanted), story = await get(`/api/page/${placeNow().id}/go/story`);
+  if (!here()) return false;
+  if (!story) return null;
+  await toPlace({ id: story.id, i: story.heading ?? story.scene, offset: 0 });
   return true;
 }
 export function finished() {

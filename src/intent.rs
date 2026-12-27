@@ -200,6 +200,8 @@ const VAGUE_WISH: f32 = 0.2;
 const REFUSAL: f32 = 0.15;
 const MORE_LIKE_IT: f32 = 0.5;
 const UNKNOWN: f64 = 0.5;
+/// In tests a wish to leave the front pages had 0.97 or more, and one for the first chapter 0.57.
+const SURELY_FRONT: f32 = 0.8;
 /// In tests a named result had 0.95 or more, and one that nobody named up to 0.8.
 const SURELY_NAMED: f32 = 0.9;
 /// In tests words to the family had 0.65 or more, and a worry told to the app 0.46.
@@ -209,6 +211,7 @@ const STORY: &str = "Do the words describe an event, a character or an image fro
 const ARTICLE: &str = "Does the reader ask for an article, an essay, Wikipedia, a website, news, today's facts or practical instructions, or ask a question about the real world that a few facts answer? Answer no when they only name a subject, a person or a place they want to read about, because a book can cover it, and when they want a book, a story or a poem.";
 const VAGUE: &str = "Would a librarian have to ask what kind of thing the reader wants before looking for it? Answer yes when they only want something, anything, a book or a story, even a good, new or interesting one. Answer no when anything they said, first or last, even a single word, names or hints at a title, a writer, a subject, a kind of story, a person it is for, a feeling, a purpose or an event.";
 const PART: &str = "Besides naming one certain book, does the reader say which scene or event in that book they want?";
+const FRONT: &str = "Does the reader want to leave, skip or be done with the pages that come before the story in the open book, such as its index, contents, preface or introduction, or to be taken to where its main story itself begins? Answer no when they ask what such a page says or want it read, when they want to start the book again from its beginning, when they only want the next page, the next chapter, a page by its number or the very first page, when they want another book or story, and when they name something that happens in a story.";
 /// Stands between a wish and what the reader changed about it.
 pub const CHANGES: &str = "\nThe reader then changed that wish. Each change counts more than the wish, the newest first: ";
 const TASTE: &str = "Does the reader say something lasting about themselves as a reader: what they always, usually or never like to read, a favourite kind of book or writer, or who they read with? Answer no for a wish for one book or story now, for a feeling, and for a command.";
@@ -477,6 +480,10 @@ fn questions(screen: &Screen) -> Value {
         );
     }
     if screen.open.is_some() {
+        out.insert(
+            "front".to_owned(),
+            json!({"type": "noul", "instructions": FRONT}),
+        );
         let mut counts: Map<String, Value> = COUNTS
             .iter()
             .map(|n| (n.to_string(), format!("{n}").into()))
@@ -751,6 +758,10 @@ pub async fn understand(sarvam: &Sarvam, said: &str, screen: &Screen) -> Result<
     let part = noul("part");
     if part > 0.5 && ["book", "past", "unsure"].contains(&kind.as_str()) {
         (kind, sure) = ("scene".to_owned(), sure.max(part));
+    }
+    let front = noul("front");
+    if front >= SURELY_FRONT {
+        (kind, sure) = ("story".to_owned(), front);
     }
     if answer == "yes" || answer == "no" {
         sure = sureness("answer", &answer);

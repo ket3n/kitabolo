@@ -169,6 +169,45 @@
     "lights": true,
     "night": false
    }
+  },
+  "front": {
+   "open": "Alice's Adventures in Wonderland, page 1 of 55",
+   "past": [
+    "Alice's Adventures in Wonderland: एक बिल्ली, open now",
+    "Dracula: छिपकली की तरह उतरता काउंट",
+    "Treasure Island: सेब का पीपा"
+   ],
+   "now": {
+    "title": "Alice's Adventures in Wonderland",
+    "page": 1,
+    "of": 55,
+    "language": "hi-IN",
+    "speed": 1,
+    "volume": 75,
+    "letters": 0,
+    "lights": true,
+    "night": false
+   }
+  },
+  "front_aloud": {
+   "open": "Pride and Prejudice, page 3 of 253",
+   "past": [
+    "Alice's Adventures in Wonderland: एक बिल्ली, open now",
+    "Dracula: छिपकली की तरह उतरता काउंट",
+    "Treasure Island: सेब का पीपा"
+   ],
+   "aloud": true,
+   "now": {
+    "title": "Pride and Prejudice",
+    "page": 3,
+    "of": 253,
+    "language": "hi-IN",
+    "speed": 1,
+    "volume": 75,
+    "letters": 0,
+    "lights": true,
+    "night": false
+   }
   }
  },
  "phrases": [
@@ -1630,6 +1669,192 @@
     "Do scene",
     "Do book",
     "find *"
+   ]
+  },
+  {
+   "set": "opening",
+   "screen": "front",
+   "say": "finish the index pages",
+   "want": [
+    "story"
+   ]
+  },
+  {
+   "set": "opening",
+   "screen": "front",
+   "say": "skip the index page and go to main story",
+   "want": [
+    "story"
+   ]
+  },
+  {
+   "set": "opening",
+   "screen": "front_aloud",
+   "say": "finish the index pages",
+   "want": [
+    "story"
+   ]
+  },
+  {
+   "set": "opening",
+   "screen": "front_aloud",
+   "say": "skip the index page and go to main story",
+   "want": [
+    "story"
+   ]
+  },
+  {
+   "set": "opening",
+   "screen": "front",
+   "say": "I don't want the table of contents, take me to where the story really begins",
+   "want": [
+    "story"
+   ]
+  },
+  {
+   "set": "opening",
+   "screen": "front_aloud",
+   "say": "enough of the preface, get to the actual book",
+   "want": [
+    "story"
+   ]
+  },
+  {
+   "set": "opening",
+   "screen": "front",
+   "say": "इंडेक्स छोड़ो और असली कहानी पर चलो",
+   "want": [
+    "story"
+   ]
+  },
+  {
+   "set": "opening",
+   "screen": "front_aloud",
+   "say": "ये भूमिका रहने दो, कहानी जहाँ से शुरू होती है वहाँ ले चलो",
+   "want": [
+    "story"
+   ]
+  },
+  {
+   "set": "opening",
+   "screen": "front",
+   "say": "முன்னுரையை விட்டுவிட்டு கதை தொடங்கும் இடத்துக்குப் போ",
+   "want": [
+    "story"
+   ]
+  },
+  {
+   "set": "opening",
+   "screen": "front",
+   "say": "skip the introduction and read me the story",
+   "want": [
+    "story",
+    "story; read"
+   ]
+  },
+  {
+   "set": "opening",
+   "screen": "quiet",
+   "say": "go to page one",
+   "want": [
+    "page =1"
+   ]
+  },
+  {
+   "set": "opening",
+   "screen": "front",
+   "say": "read me the index page",
+   "want": [
+    "read",
+    "page*",
+    "explain*",
+    "page =1; read"
+   ]
+  },
+  {
+   "set": "opening",
+   "screen": "front",
+   "say": "what is an index page for?",
+   "want": [
+    "explain*",
+    "find*",
+    "say*"
+   ]
+  },
+  {
+   "set": "opening",
+   "screen": "front",
+   "say": "next chapter",
+   "want": [
+    "chapter +1",
+    "chapter +1; read"
+   ]
+  },
+  {
+   "set": "opening",
+   "screen": "front_aloud",
+   "say": "next page",
+   "want": [
+    "page +1",
+    "page +1; read"
+   ]
+  },
+  {
+   "set": "opening",
+   "screen": "quiet",
+   "say": "skip this page",
+   "want": [
+    "page +1",
+    "page +1; read"
+   ]
+  },
+  {
+   "set": "opening",
+   "screen": "front",
+   "say": "find the story where a boy finds a lamp with a genie",
+   "want": [
+    "Do scene",
+    "Do book",
+    "find *"
+   ]
+  },
+  {
+   "set": "opening",
+   "screen": "front",
+   "say": "the part where Alice drinks from the bottle and shrinks",
+   "want": [
+    "Do scene",
+    "find *",
+    "page*"
+   ]
+  },
+  {
+   "set": "opening",
+   "screen": "front_aloud",
+   "say": "find me another story to read",
+   "want": [
+    "Do unsure",
+    "Do book",
+    "find*",
+    "say*"
+   ]
+  },
+  {
+   "set": "opening",
+   "screen": "quiet",
+   "say": "shuru se sunao",
+   "want": [
+    "page =1; read",
+    "chapter =1; read"
+   ]
+  },
+  {
+   "set": "opening",
+   "screen": "quiet",
+   "say": "start reading from the beginning",
+   "want": [
+    "page =1; read",
+    "chapter =1; read"
    ]
   }
  ]

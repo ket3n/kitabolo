@@ -5,7 +5,7 @@ import { doze, earState, ignored, mute, silence, toggle, understood } from "./ea
 import { languageName } from "./locale.js";
 import { Light } from "./light.js";
 import { aloud, busy, confirm, hush, moment, moodNow, reason, setMood, tell, trouble } from "./mood.js";
-import { chooseWay, finished, goBack, goHome, listen, moveChapters, movePages, openFound, opening, original, pageHere, pause, placeNow, readOnceOpen, relay, reload, setMode, take, waiting, waitToOpen } from "./reader.js";
+import { chooseWay, finished, goBack, goHome, listen, moveChapters, movePages, openFound, opening, original, pageHere, pause, placeNow, readOnceOpen, relay, reload, setMode, take, waiting, waitToOpen, toStory } from "./reader.js";
 import { explore, itemsOf, onScreen, current, partly, redress, results, showHistory, showResults } from "./results.js";
 import { all, drop, showShelf } from "./shelf.js";
 import { begin, close, draw as drawTalk, finish, follow, goOnWith, interrupt, latest, show as showTalk, takeBack } from "./talk.js";
@@ -251,6 +251,7 @@ function outcome(step, before, after) {
       if (samePlace(before.place, after.place) && !isArticle()) return [t(step.by < 0 ? "first_page" : "last_page")];
       if (isArticle()) return [t(step.by < 0 ? "talk_up" : "talk_down")];
       return [t(pagesSeen().includes("–") ? "talk_on_pages" : "talk_on_page", { x: pagesSeen() }), ...numberOf(before.place.id) === numberOf(after.place.id) ? [t("undo")] : [back(pageOf(before.place))], pageOf(before.place)];
+    case "story": return [t(pagesSeen().includes("–") ? "talk_on_pages" : "talk_on_page", { x: pagesSeen() }), ...samePlace(before.place, after.place) ? [] : [back(pageOf(before.place)), pageOf(before.place)]];
     case "speed": return changed ? [t("talk_speed", { x: now.speed }), t("talk_to_speed", { x: was.speed }), t("talk_speed", { x: was.speed })] : [now.speed < 1 ? t("talk_slowest") : t("talk_speed", { x: now.speed })];
     case "volume": return [`${t("volume")} ${Math.round(now.volume * 100)}`];
     case "letters": return now.letters > was.letters ? [t("talk_bigger"), t("talk_smaller"), t("talk_as_before")] : [`${t("letters")} ${now.letters}`];
@@ -307,7 +308,7 @@ async function act(found, job, turn) {
     return settle(job, steps, { before, after: snapshot() });
   }
   const lasting = found.steps ? steps.some(step => !PASSING.includes(step.do)) : !["question", "no"].includes(kind);
-  job.way = { before, lasting, turned: steps.some(step => ["page", "chapter"].includes(step.do)) };
+  job.way = { before, lasting, turned: steps.some(step => ["page", "chapter", "story"].includes(step.do)) };
   if (!steps.length || steps.some(step => !STEADY.includes(step.do))) { halt(); resuming = null; }
   calm();
   if (found.question) return askMore(found, job);
@@ -359,7 +360,8 @@ async function perform(steps, was, job) {
       return done;
     }
     if (ok && !job.sorry) { record(job, step); done.push(step); }
-    else went = false;
+    // The reader stays where they are, so a voice that was reading goes on.
+    else if (step.do !== "story" || !job.sorry) went = false;
     // What was asked for next was meant for the book that did not open.
     if (!went && ["pick", "open"].includes(step.do)) break;
     if (LEAVES.includes(step.do)) mine.reading = false;
@@ -457,9 +459,12 @@ function takeOff(item, job) {
 }
 async function help(job) { settle(job, [{ do: "help" }], { ...job.way, after: snapshot() }); showTalk("can"); if (job.voice) await speak(t("can")); }
 
+const asLongAs = (turn = turns) => () => turn === turns;
+
 const does = {
   page: inBook(step => movePages(step)),
-  chapter: inBook(step => moveChapters(step)),
+  chapter: inBook(step => moveChapters(step, asLongAs())),
+  story: inBook(async (step, job) => await toStory(asLongAs()) ?? sorry("no_opening", job)),
   speed: step => changeSpeed(amount(step, memory.speed)),
   volume: step => { memory.volume = between(.1, amount(step, memory.volume * 100) / 100, 1); look(); },
   letters: step => changeLetters(amount(step, memory.letters)),

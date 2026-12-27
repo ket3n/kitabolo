@@ -16,9 +16,9 @@ const INSTANT: [&str; 6] = ["stop", "sleep", "undo", "help", "next", "back"];
 const LEAVING: [&str; 3] = ["close", "home", "done"];
 const SCREENS: [&str; 6] = ["library", "home", "searches", "add", "help", "goback"];
 const VAGUE_WORDS: usize = 5;
-const PLAIN: [&str; 19] = [
+const PLAIN: [&str; 20] = [
     "myself", "bookmark", "goback", "more", "searches", "add", "original", "read", "again", "stop",
-    "library", "finished", "home", "help", "close", "done", "mute", "sleep", "undo",
+    "library", "finished", "home", "help", "close", "done", "mute", "sleep", "undo", "story",
 ];
 const PLACEHOLDERS: [&str; 4] = ["TITLE", "WORDS", "WORD", "QUESTION"];
 const SHOTS: [(&str, &str); 10] = [
@@ -105,6 +105,36 @@ impl Plan {
             .retain(|s| !matches!(s["do"].as_str(), Some("pick" | "open" | "find")));
         self.steps.insert(at, row);
         self.say = None;
+        self.wrote = written(&self.steps);
+    }
+
+    /// The model does not know where the story begins, so any other place it names is a guess.
+    fn go_to_story(&mut self) {
+        let keeps = |s: &Value| {
+            let name = s["do"].as_str().unwrap_or_default();
+            [
+                "read", "myself", "language", "original", "speed", "volume", "letters", "lights",
+                "night",
+            ]
+            .contains(&name)
+        };
+        if !self.has("story") {
+            let guess = self.steps.iter().position(|s| !keeps(s)).unwrap_or(0);
+            self.steps.insert(guess, json!({"do": "story"}));
+        }
+        self.steps.retain(|s| s["do"] == "story" || keeps(s));
+        self.say = None;
+        self.wrote = written(&self.steps);
+    }
+
+    /// Without a wish to leave the front pages, the story means the beginning of the book, unless
+    /// another place is named as well.
+    fn begin_instead(&mut self) {
+        let elsewhere = self.has("page") || self.has("chapter");
+        self.steps.retain(|s| s["do"] != "story" || !elsewhere);
+        for step in self.steps.iter_mut().filter(|s| s["do"] == "story") {
+            *step = json!({"do": "chapter", "to": 1.0});
+        }
         self.wrote = written(&self.steps);
     }
 
@@ -282,9 +312,10 @@ fn changes(step: &Value, now: &Now) -> bool {
 /// How the screen will be after a step, so that the next one is compared with that.
 fn after(step: &Value, now: &mut Now) {
     let name = step["do"].as_str().unwrap_or_default();
-    if moves(step) || name == "chapter" {
+    let within_book = ["chapter", "story"].contains(&name);
+    if moves(step) || within_book {
         (now.page, now.of) = (0, 0);
-        if name != "chapter" {
+        if !within_book {
             now.title.clear();
         }
         return;
@@ -525,7 +556,22 @@ pub async fn respond(
         }
         read(&rest.join("\n"), screen)
     });
+    if intent.kind == "story" && !agreed {
+        let mut plan = planned.unwrap_or_else(|_| read("story", screen));
+        plan.go_to_story();
+        return Ok(plan);
+    }
     match planned {
+        // The planner is quick to go to the story, and whether that was asked is judged apart from it.
+        Ok(mut plan) if plan.has("story") && !agreed => {
+            if plan.only("story")
+                && let Some(heard) = known()
+            {
+                return Ok(heard);
+            }
+            plan.begin_instead();
+            Ok(plan)
+        }
         // The reader has said yes to this, so it is done even if the words alone were not clear.
         Ok(plan) if agreed && plan.steps.is_empty() => Ok(known().unwrap_or(plan)),
         // Asking a silent book for another pace means it should start reading.
@@ -972,6 +1018,64 @@ mod tests {
                 .await
                 .is_err()
         );
+    }
+
+    #[tokio::test]
+    async fn leaving_the_front_pages_goes_to_the_story_of_the_open_book() {
+        let intent = Intent {
+            kind: "story".into(),
+            sure: 0.9,
+            meant: 1.0,
+            ..Intent::default()
+        };
+        let said = "skip the index page and go to the main story";
+        let does = |reply: &'static str| {
+            let intent = intent.clone();
+            async move {
+                let planned = async move { Ok(read(reply, &screen())) };
+                let plan = respond(&intent, false, said, &screen(), planned).await;
+                let plan = plan.unwrap();
+                (plan.wrote, plan.say)
+            }
+        };
+        for (reply, wanted) in [
+            ("story", "story"),
+            ("find the main story", "story"),
+            ("page +1", "story"),
+            ("page =last\npage -1", "story"),
+            ("chapter =1\nread", "story; read"),
+            ("language ta-IN\nstory", "language ta-IN; story"),
+            ("say I cannot skip the index.", "story"),
+            ("done", "story"),
+            ("", "story"),
+        ] {
+            assert_eq!(does(reply).await, (wanted.to_owned(), None), "{reply}");
+        }
+        let next = Intent {
+            kind: "next".into(),
+            single: true,
+            ..intent.clone()
+        };
+        let planned = async { Ok(read("story", &screen())) };
+        let turned = respond(&next, false, "skip this page", &screen(), planned).await;
+        assert_eq!(turned.unwrap().wrote, "page +1");
+        let far = Intent {
+            single: false,
+            ..next
+        };
+        let planned = async { Ok(read("page +4\nstory", &screen())) };
+        let turned = respond(&far, false, "skip four pages", &screen(), planned).await;
+        assert_eq!(turned.unwrap().wrote, "page +4");
+        let aloud = Intent {
+            kind: "read".into(),
+            ..intent.clone()
+        };
+        let planned = async { Ok(read("story\nread", &screen())) };
+        let begun = respond(&aloud, false, "read from the start", &screen(), planned).await;
+        assert_eq!(begun.unwrap().wrote, "chapter =1; read");
+        let fails = async { anyhow::bail!("no answer") };
+        let alone = respond(&intent, false, said, &screen(), fails).await;
+        assert_eq!(alone.unwrap().wrote, "story");
     }
 
     #[tokio::test]

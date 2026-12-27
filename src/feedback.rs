@@ -69,7 +69,7 @@ pub fn feedback(steps: &[Value], screen: &Screen) -> Value {
                     return json!({"do": name, "from": old, "to": new});
                 }
                 _ => {
-                    moved |= moves(step) || name == "chapter";
+                    moved |= moves(step) || ["chapter", "story"].contains(&name);
                     if !["read", "again", "stop", "help", "explain", "define"].contains(&name) {
                         undo = None;
                     }

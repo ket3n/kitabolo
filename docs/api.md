@@ -96,7 +96,7 @@ The reply always has `act` and `intent`:
 
 #### Steps
 
-`page`, `chapter`, `speed`, `volume` and `letters` carry `to` or `by`. Speed is 0.7 to 1.3, volume 10 to 100 and letters -3 to 6, and the server keeps values inside that. `page` can also carry `part`, a percentage, or `last`, the pages before the last one. `language`, `lights`, `night` and `pick` carry `to`. `find`, `open` and `explain` carry `text`, and so does `remove`, where null means the open book. `define` carries `text`, a word on the open page: send it to `/api/answer` with its `sentence`. The rest are plain: `read`, `again`, `stop`, `myself` (pages to read by oneself), `bookmark`, `original`, `library`, `finished`, `home`, `goback` (the screen before), `more` (further results), `searches` (what was asked before), `add` (a book of their own), `help`, `close`, `done`, `sleep`, `mute`, `undo`.
+`page`, `chapter`, `speed`, `volume` and `letters` carry `to` or `by`. Speed is 0.7 to 1.3, volume 10 to 100 and letters -3 to 6, and the server keeps values inside that. `page` can also carry `part`, a percentage, or `last`, the pages before the last one. `language`, `lights`, `night` and `pick` carry `to`. `find`, `open` and `explain` carry `text`, and so does `remove`, where null means the open book. `define` carries `text`, a word on the open page: send it to `/api/answer` with its `sentence`. The rest are plain: `read`, `again`, `stop`, `myself` (pages to read by oneself), `bookmark`, `original`, `library`, `finished`, `home`, `goback` (the screen before), `more` (further results), `searches` (what was asked before), `add` (a book of their own), `help`, `close`, `done`, `sleep`, `mute`, `undo` and `story` (leave the index or preface for the story of the open book).
 
 #### Feedback
 
@@ -114,7 +114,7 @@ Every reply with steps has `feedback`, so that the reader can see what was done:
 
 - `limit` is true when it could not go as far as was asked, such as past the last page.
 - One page forward or back with `now.held` has `"unit": "leaf"` and no `from` or `to`, because only the page knows how much text a leaf holds.
-- `undo` holds the steps that put everything back. It is null when nothing changed or when a step left the page, such as `find`, `open` or `chapter`. For those, the page keeps what it showed before.
+- `undo` holds the steps that put everything back. It is null when nothing changed or when a step left the page, such as `find`, `open`, `chapter` or `story`. For those, the page keeps what it showed before.
 - The values come from `screen.now`, so send it with every request.
 
 ### Books and pages

@@ -183,6 +183,12 @@ async fn finds_scenes_in_books_the_reader_has() {
 
 #[tokio::test]
 #[ignore = "calls Sarvam"]
+async fn leaves_the_front_pages_for_the_story() {
+    carries_out("opening", 0.9).await;
+}
+
+#[tokio::test]
+#[ignore = "calls Sarvam"]
 async fn never_repeats_what_is_done() {
     carries_out("history", 0.9).await;
 }

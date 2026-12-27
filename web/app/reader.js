@@ -141,6 +141,7 @@ export async function opening(item, mode, { from = null, place = null, quiet = f
 export async function openFound(item, row, options = {}) {
   halt();
   if (item.away === "link") return false;
+  hush();
   const run = ++visit;
   pending = { requests: [], options };
   if (item.away === "bring") {

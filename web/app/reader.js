@@ -59,7 +59,7 @@ export async function reopen() {
   let book = null;
   try { book = JSON.parse(sessionStorage.getItem(OPEN)); } catch { /* nothing was open */ }
   const item = book && known(book.first);
-  if (item) await opening(item, book.mode, { place: { id: item.id, i: item.i, offset: item.offset }, quiet: true, original: book.original });
+  if (item) await opening(item, book.mode, { place: { id: item.id, i: item.i, offset: item.offset }, quiet: true, original: book.original, done: item.done });
 }
 export function onWord(explain) { paper.follow(explain, moved); scroll.follow(explain, moved, drawModes); }
 // The bookmarks of the open book, each with the way to it.
@@ -111,7 +111,7 @@ onChange(() => {
   if (pending) for (const row of $("cards").children) row.classList.remove("passed");
   pending = null;
 });
-export async function opening(item, mode, { from = null, place = null, quiet = false, original = false } = {}) {
+export async function opening(item, mode, { from = null, place = null, quiet = false, original = false, done = false } = {}) {
   const run = ++visit;
   settleDown();
   halt();
@@ -121,7 +121,7 @@ export async function opening(item, mode, { from = null, place = null, quiet = f
   const old = known(item.first), back = !place && old && !item.chosen && !old.done ? { id: old.id, i: old.i, offset: old.offset } : null;
   const left = !place && old && item.chosen && !old.done && at(old) !== old.glance && at(old) !== at(item) ? { id: old.id, i: old.i, offset: old.offset ?? 0 } : null;
   const to = place ?? back ?? { id: item.id, i: item.i ?? 0, offset: 0 };
-  const kept = touch({ ...entry(item), id: to.id, i: to.i, at: to.id - item.first + 1, done: false });
+  const kept = touch({ ...entry(item), id: to.id, i: to.i, at: to.id - item.first + 1, done: Boolean(done) });
   // A scene that was only looked at is no place to come back to.
   if (item.chosen) kept.glance = at(to);
   Object.assign(open, { item: kept, original, story: null });
@@ -160,8 +160,8 @@ export async function opening(item, mode, { from = null, place = null, quiet = f
     if (run !== visit) return false;
     dressReader();
     story?.then(found => { if (run === visit) { open.story = found; drawFront(placeNow()); } });
-    if (left) keepPlace(left);
     if (mode === "tome" && !quiet) { await nap(400); if (run === visit && moodNow() !== "listening") listen(); }
+    if (left && run === visit) keepPlace(left);
     return true;
   } catch (error) {
     if (run !== visit) return false;

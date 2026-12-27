@@ -1,4 +1,4 @@
-import { $, button, held, letterSize, make, memory, nap, reading, remember, state, still, t } from "./base.js";
+import { $, button, held, letterSize, lettersFor, make, memory, nap, reading, remember, state, still, t } from "./base.js";
 import { cover } from "./covers.js";
 import { hush, setMood, stay, tell, trouble } from "./mood.js";
 import { LETTER, chapterAt, first, languageOf, last, load, mine, numberOf, onItsWay, open, prepare, same, sentenceAt, shortName, shown, stayed, underline, wordless } from "./text.js";
@@ -206,6 +206,7 @@ async function fill() {
 export async function build(to, blocks) {
   const run = ++book.turning;
   blocks ??= [await load(to.id)];
+  await lettersFor(blocks[0]);
   if (run !== book.turning || !reading()) return false;
   // A place at the start of a paragraph begins its own page, so that nothing before it is read by mistake.
   const top = to.i > 0 && !to.offset ? { id: to.id, i: to.i } : blocks.some(block => block.id === book.top?.id) ? book.top : null;

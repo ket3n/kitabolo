@@ -174,6 +174,6 @@ for (let begun = false; !begun;) {
   }
 }
 home();
-await reopen();
 beginCredits();
 listenIfAllowed().catch(trouble);
+reopen().catch(trouble);

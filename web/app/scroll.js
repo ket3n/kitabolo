@@ -1,9 +1,9 @@
-import { $, button, get, isArticle, make, memory, minutes, own, reading, remember, send, still, t } from "./base.js";
+import { $, button, get, isArticle, lettersFor, make, memory, minutes, own, reading, remember, send, still, t } from "./base.js";
 import { aloud, confirm, hush, moodNow, setMood, tell, trouble } from "./mood.js";
 import { first, languageOf, last, load, mine, numberOf, open, prepare, same, sentenceAt, shown, stayed, underline, wordless } from "./text.js";
 import { halt, sing, speak, voice } from "./voice.js";
 
-const SCENE_LETTERS = 700, SHORT_SCENE = 450, MOST_WORDLESS = 3;
+const SCENE_LETTERS = 700, SHORT_SCENE = 450, MOST_WORDLESS = 3, ABOVE = 60;
 const box = $("reader"), text = $("text"), marker = $("marker");
 const page = { blocks: [], run: 0, busy: false, at: null, next: null, empty: 0, pull: 0, grip: false, top: 0 };
 let explain = () => {}, moved = () => {}, begun = () => {};
@@ -94,6 +94,7 @@ export function empty() {
 }
 export async function show(to, sweep = false) {
   const run = ++page.run, block = await load(to.id);
+  await lettersFor(block);
   if (run !== page.run) return false;
   empty();
   page.blocks = [block];
@@ -102,6 +103,7 @@ export async function show(to, sweep = false) {
   const p = paraAt(to);
   page.at = p ? wordAt(p, to.offset ?? 0) : null;
   if (isArticle() && to.id === first() && !to.i) box.scrollTo({ top: 0, behavior: "instant" });
+  else if (p && isArticle() && own()) box.scrollTo({ top: p.offsetTop - ABOVE, behavior: "instant" });
   else if (p) centre(page.at ?? p, false);
   here(p);
   stayed(to.id);
@@ -176,7 +178,7 @@ export async function goTo(to) {
   if (!p) return;
   page.at = wordAt(p, to.offset ?? 0);
   here(p);
-  if (isArticle()) box.scrollTo({ top: p.offsetTop - 60, behavior: still.matches ? "instant" : "smooth" });
+  if (isArticle()) box.scrollTo({ top: p.offsetTop - ABOVE, behavior: still.matches ? "instant" : "smooth" });
   else centre(page.at ?? p);
   moved(placeOf(p));
   if (was) readAloud();
@@ -219,7 +221,7 @@ box.addEventListener("scroll", () => {
   clearTimeout(noted);
   noted = setTimeout(() => {
     if (!aloud.on && page.at && !isSeen(page.at)) page.at = null;
-    if (reading() && box.offsetParent !== null && isArticle() && !aloud.on) { moved(placeNow()); }
+    if (reading() && box.offsetParent !== null && !aloud.on) moved(placeNow());
   }, 400);
 }, { passive: true });
 

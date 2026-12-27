@@ -1,4 +1,4 @@
-import { $, button, held, make, memory, nap, reading, remember, still, t } from "./base.js";
+import { $, button, held, make, memory, nap, reading, remember, state, still, t } from "./base.js";
 import { cover } from "./covers.js";
 import { hush, setMood, stay, tell, trouble } from "./mood.js";
 import { LETTER, chapterAt, first, languageOf, last, load, mine, numberOf, onItsWay, open, prepare, same, sentenceAt, shortName, shown, stayed, underline, wordless } from "./text.js";
@@ -28,7 +28,7 @@ function measure(code = shown()) {
   const spread = Math.min(high * .74, (app.width - 150) / 2), edge = 46;
   // Two pages lie side by side only when each has room for comfortable lines.
   book.single = app.width < 900 || spread - edge * 2 < letters() * NARROWEST;
-  const page = book.single ? Math.min(app.width, WIDEST) : spread, line = letters() * (code === "en-IN" ? 1.6 : 1.75), side = book.single ? 24 : edge;
+  const page = book.single ? Math.min(app.width, WIDEST) : spread, line = Math.round(letters() * (code === "en-IN" ? 1.6 : 1.75)), side = book.single ? 24 : edge;
   book.wide = Math.floor(page - side * 2);
   book.high = Math.max(1, Math.floor((high - (book.single ? 20 : 88)) / line)) * line;
   book.from = top + (room - high) / 2;
@@ -58,17 +58,27 @@ function lay(fresh = 0) {
   book.rows = book.blocks.flatMap(block => block.state === "ready"
     ? block.paras.map((words, i) => ({ id: block.id, i, el: Object.assign(make("p", words, block.heads.has(i) ? "head" : ""), { lang: languageOf(block, i) }, block.heads.has(i) && { role: "heading", ariaLevel: 3 }) })).filter(row => row.el.firstChild)
     : [{ id: block.id, i: 0, el: wordless(block, retry), plain: true }]);
+  // Kept on the paragraph itself, because a page is drawn without the heading before it.
+  book.rows.forEach((row, n) => { if (row.el.role !== "heading" && book.rows[n - 1]?.el.role === "heading") row.el.classList.add("opens"); });
   if (fresh) book.rows.find(row => row.id === fresh)?.el.classList.add("fresh");
+  const shifted = book.shift && book.rows.find(row => row.id === book.shift.id)?.el;
   const begins = book.top && book.rows.findIndex(row => row.id === book.top.id && row.i === book.top.i);
   if (begins > 0) book.rows[book.rows[begins - 1].el.role === "heading" ? begins - 1 : begins].el.classList.add("top");
   flow.append(...book.rows.map(row => row.el));
+  // Empty lines before a loaded page bring the sentence the reader was at to the top of a screen. They are never drawn.
+  if (shifted) {
+    const gap = make("div", "", shifted.classList.contains("fresh") ? "gap fresh" : "gap");
+    gap.style.height = `${book.shift.lines * parseFloat(box.style.getPropertyValue("--row"))}px`;
+    shifted.classList.remove("fresh");
+    shifted.before(gap);
+  }
   box.replaceChildren(flow);
   const top = flow.getBoundingClientRect().top;
   book.columns = [];
   book.rows.forEach((row, n) => {
     let skip = 0;
     for (const part of row.el.getClientRects()) {
-      const column = book.columns[columnAt(part.left)] ??= { from: n, skip, high: 0 };
+      const column = book.columns[columnAt(part.left)] ??= { from: n, skip, high: 0, top: part.top - top };
       column.to = n;
       column.high = Math.max(column.high, part.bottom - top);
       skip += part.height;
@@ -82,7 +92,7 @@ function face(column, side) {
   const page = make("div", "", `face ${side}`), here = isHere(column);
   if (!here) return page;
   const view = make("div", "", "view"), clip = make("div"), flow = make("div", "", "flow");
-  clip.style.height = `${here.high}px`;
+  clip.style.height = `${here.high - here.top}px`;
   flow.lang = shown();
   flow.style.transform = `translateY(${-here.skip}px)`;
   for (let n = here.from; n <= here.to; n++) {
@@ -178,17 +188,26 @@ export async function build(to, blocks) {
   if (run !== book.turning || !reading()) return false;
   // A place at the start of a paragraph begins its own page, so that nothing before it is read by mistake.
   const top = to.i > 0 && !to.offset ? { id: to.id, i: to.i } : blocks.some(block => block.id === book.top?.id) ? book.top : null;
-  Object.assign(book, { leaf: null, blocks, fresh: 0, odd: 0, top });
+  Object.assign(book, { leaf: null, blocks, fresh: 0, odd: 0, top: to.offset ? null : top, shift: null });
   measure();
   lay();
+  if (to.offset) alignTo(to);
   show(to);
   if (blocks.some(block => block.trouble)) tell(blocks.find(block => block.trouble).trouble, [[t("retry"), () => { hush(); build(place()).catch(trouble); }]], 0);
   else if (blocks.some(block => block.late)) tell(t("slow_words"), [], 0);
   return true;
 }
+function alignTo(to) {
+  const row = rowOf(to);
+  if (row.id !== to.id || row.i !== to.i || row.plain) return;
+  const line = parseFloat(box.style.getPropertyValue("--row")), above = Math.round((spot(row.el, to.offset).getBoundingClientRect().top - book.flow.getBoundingClientRect().top) / line), lines = Math.round(book.high / line);
+  if (above % lines === 0) return;
+  book.shift = { id: book.blocks[0].id, lines: lines - above % lines };
+  lay();
+}
 function show(to) {
   const row = rowOf(to), column = columnOf(row, row.i === to.i ? to.offset ?? 0 : 0);
-  if (book.top?.id === row.id && book.top.i === row.i) book.odd = book.single ? 0 : column % 2;
+  if (to.offset || book.top?.id === row.id && book.top.i === row.i) book.odd = book.single ? 0 : column % 2;
   book.at = column - (book.single ? 0 : (column - book.odd) % 2);
   draw();
   seen();
@@ -201,6 +220,7 @@ export async function resized() {
   const before = sizes();
   measure();
   if (sizes() === before) return;
+  closeMeaning();
   book.keeps = true;
   return again(book.reads);
 }
@@ -318,6 +338,7 @@ export async function turn(way) {
   if (!book.rows.length) return;
   drop();
   closeMeaning();
+  if (!state.asking) hush();
   const next = book.at + way * step();
   if (way > 0 ? next >= book.columns.length : next < 0) {
     if (!await reach(way) && beyond(next)) return end(way);

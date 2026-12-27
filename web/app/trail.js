@@ -22,7 +22,11 @@ export const backTo = () => {
   const to = way.trail.at(-1);
   return !to ? "" : { home: t("home"), results: t("results"), shelf: t("shelf"), history: t("searches") }[to.place] ?? to.data.title;
 };
+// The back button of the browser or the phone goes back inside the app first.
+const guard = () => { if (way.trail.length && !history.state?.inside) history.pushState({ inside: true }, ""); };
+export const onBack = act => addEventListener("popstate", () => { act(); guard(); });
 export function drawBack() {
+  guard();
   const name = backTo();
   $("goback").hidden = !name;
   $("goback").lastElementChild.textContent = name;

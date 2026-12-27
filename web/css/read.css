@@ -50,9 +50,9 @@ body:not([data-view=read]) :is(#reader, #book) { display: none; }
 .flow { position: absolute; left: 0; top: 0; width: var(--text); font: 400 var(--letters, 20px)/var(--row) Page, Anek, serif; font-optical-sizing: auto; text-align: left; hyphens: auto; hyphenate-limit-chars: 7 3 3; overflow-wrap: anywhere; }
 #book > .flow { height: var(--lines); columns: var(--text); column-gap: 40px; column-fill: auto; orphans: 1; widows: 1; visibility: hidden; }
 .flow p { margin: 0; text-indent: 1.5em; }
-.flow p.head, .flow p.head + p { text-indent: 0; }
+.flow :is(p.head, p.opens) { text-indent: 0; }
 .flow p.head { font-weight: 560; }
-.flow p.fresh, .flow p.top { break-before: column; }
+.flow .fresh, .flow p.top { break-before: column; }
 .pages { position: relative; display: flex; height: 100%; transform-style: preserve-3d; --lift: 0; --over: 1; }
 .face { position: relative; flex: none; width: var(--page); height: var(--high); padding: 0 var(--side); background: var(--bg); overflow: hidden; }
 .view { position: relative; margin-top: 46px; width: var(--text); height: var(--lines); }

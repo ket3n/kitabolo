@@ -6,13 +6,13 @@ import { onReady } from "./adding.js";
 import { earState, hears, listenIfAllowed, mute, toggle, wake } from "./ear.js";
 import { languageName } from "./locale.js";
 import { aloud, hush, label, stay, tell, trouble } from "./mood.js";
-import { dressReader, goBack, goHome, listen, onRowBack, onWord, openExample, openFound, original, pause, setMode, take, wordsHere } from "./reader.js";
+import { drawMarks, dressReader, goBack, goHome, listen, onRowBack, onWord, openExample, openFound, original, pause, setMode, take, wordsHere } from "./reader.js";
 import { backToRow, drawSearches, forget, onOpen, showHistory } from "./results.js";
 import * as scroll from "./scroll.js";
 import { draw, refresh, showShelf } from "./shelf.js";
 import { close as closeTalk, draw as drawTalk, show as showTalk } from "./talk.js";
 import { home } from "./stage.js";
-import { drawBack, way } from "./trail.js";
+import { drawBack, onBack, way } from "./trail.js";
 import { changing } from "./wait.js";
 
 const TRY_AGAIN = 3000;
@@ -84,8 +84,12 @@ $("helps").onclick = () => { settings(false); showTalk("can", $("aa")); };
 $("talks").onclick = () => { settings(false); showTalk("said", $("aa")); };
 $("tostory").onclick = () => { $("book").focus({ preventScroll: true }); tapped("story", t("start_story"), { do: "story" }).catch(trouble); };
 $("play").onclick = byHand(() => aloud.on ? pause() : listen());
-$("next").onclick = inTurn(() => held() ? paper.turn(1) : scroll.skip(1));
-$("back").onclick = inTurn(() => held() ? paper.turn(-1) : scroll.skip(-1));
+const leaf = by => inTurn(() => held() ? paper.turn(by) : scroll.skip(by));
+for (const [id, by] of [["next", 1], ["back", -1]]) {
+  $(id).onclick = leaf(by);
+  // After a click the space bar belongs to the page again.
+  $(id).onpointerup = () => setTimeout(() => $(held() ? "book" : "reader").focus({ preventScroll: true }));
+}
 $("smaller").onclick = byHand(() => changeLetters(memory.letters - 1));
 $("bigger").onclick = byHand(() => changeLetters(memory.letters + 1));
 $("speed").oninput = () => changeSpeed(Number($("speed").value));
@@ -97,8 +101,9 @@ document.querySelectorAll("#papers button").forEach(el => { el.onclick = () => c
 $("language").onchange = byHand(() => changeLanguage($("language").value));
 
 const settings = open => { const byKeys = open ? $("aa").matches(":focus-visible") : $("options").contains(document.activeElement); $("options").hidden = !open; if (byKeys) $(open ? "own" : "aa").focus(); $("aa").setAttribute("aria-expanded", open); stay(); };
-$("aa").onclick = () => { hush(); settings($("options").hidden); };
-addEventListener("pointerdown", e => { if (!$("options").hidden && !e.target.closest("footer")) settings(false); });
+$("aa").onclick = () => { hush(); drawMarks(); settings($("options").hidden); };
+// A tap beside the settings only closes them.
+addEventListener("pointerdown", e => { if ($("options").hidden || e.target.closest("footer")) return; if (e.target.closest("#book, #reader")) e.stopPropagation(); settings(false); }, true);
 const hint = () => { const text = t(reading() ? "hint_page" : "hint"); $("words").placeholder = text; $("words").setAttribute("aria-label", text); };
 new MutationObserver(hint).observe(document.body, { attributeFilter: ["data-view"] });
 // The voice waits at its place while the reader types, and goes on if nothing was asked.
@@ -124,20 +129,28 @@ $("typing").onsubmit = e => {
   Promise.resolve(typed(words)).catch(trouble);
 };
 
+// Closes whatever lies over the screen, the topmost first.
+function closes() {
+  if (closeTalk()) return true;
+  if (!$("typing").hidden) typing(false);
+  else if (!$("options").hidden) settings(false);
+  else if (document.querySelector(".note, .meaning")) { scroll.closeNote(); paper.closeMeaning(); }
+  else if (reading() && $("caption").hasChildNodes()) { const no = state.asking?.no; hush(); no?.(); }
+  else return false;
+  return true;
+}
+onBack(() => { if ($("notice").open) $("notice").close(); else if (!closes()) byHand(goBack)(); });
+
 addEventListener("keydown", e => {
   if ($("notice").open) return;
   if (e.key === "Escape") {
-    if (closeTalk()) return;
-    if (!$("typing").hidden) return typing(false);
-    if (!$("options").hidden) return settings(false);
-    if (document.querySelector(".note, .meaning")) { scroll.closeNote(); return paper.closeMeaning(); }
-    return byHand(goBack)();
+    return closes() || byHand(goBack)();
   }
   if (e.target.matches("input, select") || e.ctrlKey || e.metaKey || e.altKey) return;
   const way = { ArrowRight: 1, PageDown: 1, " ": 1, ArrowLeft: -1, PageUp: -1 }[e.key];
   if (!way || !reading() || !held() || e.key === " " && e.target.matches("button, a")) return;
   e.preventDefault();
-  inTurn(paper.turn)(way);
+  leaf(e.shiftKey && e.key === " " ? -1 : way)();
 });
 
 async function begin() {

@@ -343,6 +343,7 @@ document.fonts.ready.then(fit);
 let waiting = 0;
 const watch = new MutationObserver(() => { if (!waiting) waiting = requestAnimationFrame(() => { waiting = 0; if (state.labels.short_help) hint(); }); });
 watch.observe(body, { attributes: true, attributeFilter: ["data-view", "data-mode", "data-mood", "data-ear", "data-kind"] });
+watch.observe($("within"), { attributes: true, attributeFilter: ["aria-label"] });
 const large = new MutationObserver(() => { if (live) drawLive(); });
 for (const id of ["main", "said"]) large.observe($(id), { childList: true, characterData: true, subtree: true });
 for (const id of ["number", "cards", "goback"]) watch.observe($(id), { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });

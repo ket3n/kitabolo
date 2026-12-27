@@ -46,9 +46,9 @@ use std::{
 use tokio::sync::OwnedSemaphorePermit;
 
 /// How the page marks a book that was found before but not read.
+const NEVER_OPENED: &str = ", never opened, found earlier for: ";
 /// Alice’s Adventures in Wonderland, by its number at Project Gutenberg.
 const EXAMPLE: u32 = 11;
-const NEVER_OPENED: &str = ", never opened, found earlier for: ";
 const MOST_CHAT: usize = 8;
 const MOST_INTRODUCED: usize = 5;
 /// Steps that the planner reads into mere talk, such as "I finished that book and did not like it".

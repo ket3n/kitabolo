@@ -51,7 +51,7 @@ export function choices(list) {
 export function askWay(item, from, spoken, chosen) {
   run++;
   hush();
-  const byKeys = $("cards").contains(document.activeElement) || $("standing").contains(document.activeElement);
+  const byKeys = Boolean(document.activeElement?.matches("button:focus-visible"));
   view("home");
   clear();
   enter("ask", item);

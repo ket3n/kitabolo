@@ -1,4 +1,4 @@
-import { $, between, fly, get, grow, held, isArticle, memory, nap, own, reading, remember, SPENT, state, still, t } from "./base.js";
+import { $, between, button, fly, get, grow, held, isArticle, make, memory, nap, own, reading, remember, SPENT, state, still, t } from "./base.js";
 import * as paper from "./book.js";
 import { aloud, hush, moment, moodNow, setMood, tell, trouble } from "./mood.js";
 import { bring, fetchArticle, passOthers, rowFor } from "./results.js";
@@ -53,6 +53,12 @@ function moved(place) {
   remember();
 }
 export function onWord(explain) { paper.follow(explain, moved); scroll.follow(explain, moved, drawModes); }
+// The bookmarks of the open book, each with the way to it.
+export function drawMarks() {
+  const { item } = open, here = held() ? memory.marks.filter(mark => mark.id >= item.first && mark.id < item.first + item.of).sort((one, other) => one.id - other.id || one.i - other.i) : [];
+  $("marks").hidden = !here.length;
+  $("marks").replaceChildren(make("span", t("bookmark")), ...here.map(({ id, i, offset }) => button(t("page_n", { page: numberOf(id) }), () => { $("aa").click(); toPlace({ id, i, offset }).catch(trouble); }, "act lined")));
+}
 export const placeNow = () => held() ? paper.place() : scroll.placeNow();
 onLeave(() => { paper.stop(); scroll.stop(); moved(placeNow()); draw(); });
 

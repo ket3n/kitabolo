@@ -16,7 +16,7 @@ const STORE = "kitabolo", MOST = { shelf: 120, searches: 60, lines: 2000, marks:
 // What this browser remembers. `key` is the reader's key to their own books.
 export const memory = {
   key: [...crypto.getRandomValues(new Uint8Array(16))].map(n => n.toString(16).padStart(2, "0")).join(""),
-  language: "", spoken: "", speed: 1, volume: 1, letters: 0, lights: true, paper: "white", day: "white", follow: "both", rustle: true, opens: "", ear: true, met: false,
+  language: "", spoken: "", speed: 1, volume: 1, letters: 0, lights: true, paper: "white", day: "white", follow: "both", rustle: true, opens: "", ear: true, met: false, free: false,
   taste: { likes: [], avoids: [] },
   shelf: [], searches: [], lines: [], marks: [], history: [],
 };

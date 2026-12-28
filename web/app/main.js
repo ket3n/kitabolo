@@ -3,14 +3,14 @@ import * as paper from "./book.js";
 import { cancel, changeLanguage, changeLetters, changePaper, changeSpeed, explain, heard, look, onDress, sleep, tapped, typed, typedNothing, waitForTyping } from "./ask.js";
 import { beginCredits, drawCredits } from "./credits.js";
 import { onReady } from "./adding.js";
-import { earState, hears, listenIfAllowed, mute, toggle, wake } from "./ear.js";
+import { earState, hears, letGo, listenIfAllowed, mute, press, setFree, toggle, wake } from "./ear.js";
 import { languageName } from "./locale.js";
 import { aloud, hush, label, stay, tell, trouble } from "./mood.js";
 import { drawMarks, dressReader, goBack, goHome, listen, onRowBack, onWord, openExample, openFound, original, pause, reopen, setMode, take, wordsHere } from "./reader.js";
 import { backToRow, drawSearches, forget, onOpen, showHistory } from "./results.js";
 import * as scroll from "./scroll.js";
 import { draw, refresh, showShelf } from "./shelf.js";
-import { close as closeTalk, draw as drawTalk, show as showTalk } from "./talk.js";
+import { close as closeTalk, draw as drawTalk, onEar, show as showTalk } from "./talk.js";
 import { home } from "./stage.js";
 import { drawBack, onBack, way } from "./trail.js";
 import { changing, during, switching } from "./wait.js";
@@ -80,9 +80,12 @@ const NO_EAR = { blocked: "blocked", missing: "no_mic", taken: "mic_busy" };
 function showEar(ear) {
   if (ear !== lastEar && [ear, lastEar].includes("dozing") && way.here.place === "home" && !$("said").textContent) home();
   lastEar = ear;
-  $("micoff").hidden = !["on", "dozing"].includes(ear);
-  $("rest").textContent = ear === "on" ? t("short_sleep") : ear === "dozing" ? t("short_wake") : "";
-  $("ear").setAttribute("aria-label", ear === "on" ? `${t("ear_on")}. ${t("sleep")}` : ear === "dozing" ? `${t("ear_dozing")}. ${t("wake")}` : t("short_speak"));
+  document.body.dataset.free = memory.free;
+  $("micoff").hidden = !memory.free || !["on", "dozing"].includes(ear);
+  $("free").hidden = memory.free || ear === "on";
+  $("always").checked = memory.free;
+  $("rest").textContent = ear === "on" ? t(memory.free ? "short_sleep" : "send") : ear === "dozing" ? t("short_wake") : "";
+  $("ear").setAttribute("aria-label", ear === "on" ? `${t("ear_on")}. ${t(memory.free ? "sleep" : "send")}` : ear === "dozing" ? `${t("ear_dozing")}. ${t("wake")}` : t(memory.free ? "short_speak" : "push_talk"));
   if (NO_EAR[ear]) tell(t(NO_EAR[ear]), [[t("type_instead"), () => { hush(); typing(true); }]], 0);
   else if (ear === "off" && $("caption").textContent === t("goodnight")) hush();
   else if (ear === "on" && noEarShown()) hush();
@@ -97,8 +100,40 @@ onRowBack(backToRow);
 
 // The first time, the reader learns what the microphone hears before it is turned on.
 const labelled = () => Boolean(t("privacy"));
-$("ear").onclick = () => !labelled() ? undefined : earState() === "on" ? sleep() : memory.met ? toggle() : $("notice").showModal();
-$("agree").onclick = () => { if (!labelled()) return; memory.met = memory.ear = true; remember(); $("notice").close(); wake(); };
+let wantsFree = false, pressed = -Infinity;
+function notice(free) {
+  if (!labelled()) return;
+  wantsFree = free;
+  $("hears").textContent = t(free ? "privacy" : "privacy_push");
+  $("instead").hidden = free;
+  if (!$("notice").open) $("notice").showModal();
+}
+$("ear").onpointerdown = e => {
+  if (memory.free || !memory.met || !labelled() || e.button) return;
+  pressed = performance.now();
+  $("ear").setPointerCapture(e.pointerId);
+  if (earState() === "on") toggle();
+  else press(true);
+};
+$("ear").onpointerup = $("ear").onpointercancel = () => { if (pressed === -Infinity) return; pressed = performance.now(); letGo(); };
+$("ear").oncontextmenu = e => e.preventDefault();
+$("ear").onclick = () => {
+  // The press itself has already done what this click would do.
+  if (!memory.free && performance.now() - pressed < 500) return;
+  if (!labelled()) return;
+  if (!memory.met) return notice(memory.free);
+  return memory.free && earState() === "on" ? sleep() : toggle();
+};
+$("free").onclick = $("instead").onclick = () => notice(true);
+onEar(() => memory.free ? setFree(false) : notice(true));
+$("always").onchange = () => { const on = $("always").checked; $("always").checked = memory.free; if (on) notice(true); else setFree(false); };
+$("agree").onclick = () => {
+  if (!labelled()) return;
+  Object.assign(memory, { met: true, ear: true });
+  remember();
+  $("notice").close();
+  return wantsFree ? setFree(true) : memory.free ? wake() : press();
+};
 $("rather").onclick = () => { $("notice").close(); typing(true); };
 $("micoff").onclick = mute;
 $("addown").onclick = byHand(() => tapped("add", t("upload"), { do: "add" }));

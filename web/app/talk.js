@@ -261,6 +261,10 @@ function drawLast() {
 }
 export function draw() { drawLast(); hint(); if (!panel.hidden && tab === "said") fill(); }
 
+let changeEar = () => {};
+// `change` is called to go from tapping to always listening, or back.
+export function onEar(change) { changeEar = change; }
+
 function example(key) {
   const li = make("li"), ok = works(key);
   if (!ok && fits(STEPS[key][1])) return null;
@@ -272,8 +276,8 @@ function listOf(keys) { const ul = make("ul"); ul.append(...keys.map(example).fi
 function fillExamples() {
   const place = spot();
   if (place === "asleep") return box.replaceChildren(make("p", t("dozing"), "lead"), button(t("short_wake"), () => tap("wake", short("wake")), "word"));
-  const now = [...HERE[place] ?? [], ...ALSO[place] ?? []].filter(works), any = ANYWHERE.filter(key => works(key) && !now.includes(key));
-  box.replaceChildren(make("p", t("talk_lead"), "lead"), make("h3", t("talk_here")), listOf(now), make("h3", t("talk_any")), listOf(any), ...Object.entries(GROUPS).map(([name, keys]) => {
+  const now = [...HERE[place] ?? [], ...ALSO[place] ?? []].filter(works), any = ANYWHERE.filter(key => (key !== "sleep" || memory.free) && works(key) && !now.includes(key));
+  box.replaceChildren(make("p", t("talk_lead"), "lead"), button(t(memory.free ? "push_talk" : "free_talk"), () => { close(); changeEar(); }, "word"), make("h3", t("talk_here")), listOf(now), make("h3", t("talk_any")), listOf(any), ...Object.entries(GROUPS).map(([name, keys]) => {
     const more = make("details"), list = listOf(keys.filter(key => !now.includes(key) && !any.includes(key)));
     more.append(make("summary", t(`talk_${name}`)), list);
     return more;

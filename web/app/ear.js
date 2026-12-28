@@ -1,11 +1,11 @@
 import { SPENT, call, memory, patience, reading, remember, state, t } from "./base.js";
 import { Light } from "./light.js";
-import { aloud, label, moodNow, setMood, trouble } from "./mood.js";
+import { aloud, label, moodNow, setMood, tell, trouble } from "./mood.js";
 import { working } from "./talk.js";
 import { chime, lower, playing, voice } from "./voice.js";
 
-const QUIET = 850, EARLY = 380, GUESSES = 2, LONGEST = 24000, SHORTEST = 200, FAINT = .3, RUMBLE = 110, JOIN = 2600, CALL = 6000, PATIENCE = 12, SAME = .5, PASSAGE = 6, WHOLE = .75, WRITING = 45_000, SOON = 3000;
-const ear = { floor: .004, before: [], sound: [], loud: 0, voiced: 0, quiet: 0, talking: false, ignored: 0, ended: 0, waiting: [], early: null, guesses: 0 };
+const QUIET = 850, EARLY = 380, GUESSES = 2, LONGEST = 24000, SHORTEST = 200, FAINT = .3, RUMBLE = 110, JOIN = 2600, CALL = 6000, PATIENCE = 12, SAME = .5, PASSAGE = 6, WHOLE = .75, WRITING = 45_000, SOON = 3000, HOLD = 400, NOTHING = 7000, WARM = 30_000, LONGEST_TAP = 15_000, MUCH = .6, LITTLE = .2, OVER_ROOM = 3.5;
+const ear = { floor: .004, before: [], sound: [], loud: 0, voiced: 0, quiet: 0, talking: false, ignored: 0, ended: 0, waiting: [], early: null, guesses: 0, open: null, level: 0, peak: 0, room: 0, levels: [] };
 let onheard = () => {}, onchange = () => {}, passage = () => "";
 
 const TAP = `registerProcessor("tap", class extends AudioWorkletProcessor {
@@ -21,6 +21,7 @@ export function hears(heard, change, text) { onheard = heard; onchange = change;
 
 // asleep: not started, blocked: refused by the reader or the browser, missing: no microphone here, taken: another app may be using it, off: muted, dozing: waits for its name, on
 export function earState() {
+  if (!memory.free) return ear.open?.since ? "on" : ear.refused || "asleep";
   if (ear.stream) return ear.context.state !== "running" ? "asleep" : ear.dozing ? "dozing" : "on";
   if (ear.refused) return ear.refused;
   return memory.ear && !resting() ? "asleep" : "off";
@@ -35,7 +36,7 @@ function show() {
 
 export async function listenIfAllowed() {
   const allowed = await navigator.permissions?.query({ name: "microphone" }).then(p => p.state, () => "prompt");
-  if (allowed === "granted" && memory.ear && memory.met) await wake();
+  if (allowed === "granted" && memory.free && memory.ear && memory.met) await wake();
   show();
 }
 
@@ -68,21 +69,64 @@ export async function wake() {
 }
 
 function close() {
+  clearTimeout(ear.idle);
   ear.stream?.getTracks().forEach(track => track.stop());
   ear.context?.close();
   forgo();
-  Object.assign(ear, { stream: null, context: null, before: [], sound: [], loud: 0 });
+  Object.assign(ear, { stream: null, context: null, before: [], sound: [], loud: 0, open: null });
   hush(false);
 }
 
-export function mute() { memory.ear = false; remember(); close(); show(); }
+export function mute() { setFree(false); }
+// Either listens all the time, or only for what is said after a tap or while the button is held.
+export function setFree(on) {
+  close();
+  Object.assign(memory, { free: on, ear: true });
+  remember();
+  show();
+  return on ? wake() : undefined;
+}
+
+// Opens the ear for one request.
+export async function press(down = false) {
+  ear.down = down ? performance.now() : 0;
+  if (ear.open) return;
+  const mine = ear.open = { since: 0 };
+  await wake();
+  if (ear.open !== mine) return;
+  if (!ear.stream) { ear.open = null; return show(); }
+  clearTimeout(ear.idle);
+  forgo();
+  Object.assign(ear, { sound: [], before: [], voiced: 0, quiet: 0, loud: 0, level: 0, peak: 0, room: 0, levels: [], guesses: 0, joined: false, ours: playing() });
+  mine.since = performance.now();
+  hush(true);
+  show();
+}
+// A short tap listens until the reader has finished. Letting go after a longer one sends what was said.
+export function letGo() {
+  const long = held();
+  ear.down = 0;
+  if (long && ear.open?.since) finish();
+}
+function shut() {
+  ear.open = null;
+  // The microphone stays ready for a moment, so that the next first word is not cut. What it hears then is thrown away.
+  clearTimeout(ear.idle);
+  ear.idle = setTimeout(() => { if (!memory.free && !ear.open) { close(); show(); } }, WARM);
+}
+function giveUp(told) { forgo(); shut(); hush(false); show(); if (told) tell(t("not_heard"), [], 5000); }
 // The credits start again with the next day in India, so the reader's own choice to listen is kept.
 const today = () => Math.floor((Date.now() + 19_800_000) / 86_400_000);
 const resting = () => ear.rests === today();
 function rest() { ear.rests = today(); close(); show(); }
 // Goes on hearing, but only its name wakes it. The server drops everything else it hears.
-export function doze() { ear.dozing = true; hush(false); show(); }
+export function doze() {
+  if (!memory.free) return ear.open && giveUp(false);
+  ear.dozing = true; hush(false);
+  show();
+}
 export function toggle() {
+  if (!memory.free) return !ear.open ? press() : ear.voiced >= SHORTEST ? finish() : giveUp(false);
   const now = earState();
   if (now === "on") return doze();
   if (now !== "dozing") { memory.ear = true; return wake(); }
@@ -91,12 +135,14 @@ export function toggle() {
 }
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) { if (ear.stream) { ear.slept = ear.dozing; close(); show(); } }
-  else if (memory.met && memory.ear && !resting()) wake().then(() => { if (ear.slept) doze(); });
+  else if (memory.free && memory.met && memory.ear && !resting()) wake().then(() => { if (ear.slept) doze(); });
 });
 
-export function ignored() { if (++ear.ignored >= PATIENCE) doze(); }
+export function ignored() { if (memory.free && ++ear.ignored >= PATIENCE) doze(); }
 export function understood() { ear.ignored = 0; }
 
+// Held down for so long that it is no tap.
+const held = () => Boolean(ear.down) && performance.now() - ear.down > HOLD;
 const release = () => ear.waiting.splice(0).forEach(go => go());
 function hush(talking, more = false) {
   ear.talking = talking;
@@ -111,6 +157,7 @@ function hush(talking, more = false) {
 export const silence = () => ear.talking || ear.writing ? new Promise(go => ear.waiting.push(go)) : Promise.resolve();
 
 function hearing(chunk, time) {
+  if (!memory.free && !ear.open?.since) return;
   let power = 0;
   for (const v of chunk) power += v * v;
   const loud = Math.sqrt(power / chunk.length), ours = playing();
@@ -127,30 +174,47 @@ function hearing(chunk, time) {
   }
   ear.sound.push(chunk);
   if (!ear.dozing) Light.level(Math.min(1, loud * 8));
-  if (loud > bar * .6) { ear.voiced += time; ear.quiet = 0; forgo(); } else ear.quiet += time;
+  if (loud > (ear.open ? Math.max(bar * .6, besideVoice(loud)) : bar * .6)) { ear.voiced += time; ear.quiet = 0; forgo(); } else ear.quiet += time;
   const rate = ear.context.sampleRate;
   // Words are written down while the reader may still go on, so that a finished request waits less. Each try costs, so a hesitant one gets few.
-  if (!ear.early && !ear.dozing && ear.guesses < GUESSES && ear.quiet >= EARLY && ear.voiced >= SHORTEST) {
+  if (!ear.early && !ear.dozing && !held() && ear.guesses < GUESSES && ear.quiet >= EARLY && ear.voiced >= SHORTEST) {
     const stop = new AbortController(), late = setTimeout(() => stop.abort(new DOMException("", "TimeoutError")), WRITING), heard = write([...ear.sound], rate, ear.quiet, stop.signal);
     heard.catch(() => {}).then(() => clearTimeout(late));
     Object.assign(ear, { early: { stop, heard }, guesses: ear.guesses + 1 });
   }
-  if (ear.quiet < QUIET && ear.sound.length * time < LONGEST) return;
+  if (ear.open && ear.voiced < SHORTEST && !held() && ear.sound.length * time > NOTHING) return giveUp(true);
+  const paused = ear.quiet >= QUIET && !(ear.open && (held() || ear.voiced < SHORTEST));
+  if (paused || ear.sound.length * time >= (ear.open && !held() ? LONGEST_TAP : LONGEST)) finish();
+}
+// After a tap the reader's voice is the closest, so other voices and noise that stay well below it count as a pause.
+function besideVoice(loud) {
+  ear.level += (loud - ear.level) * .3;
+  ear.peak = Math.max(ear.level, ear.peak * .992);
+  ear.levels.push(ear.level);
+  if (ear.levels.length % 8 === 0) ear.room = ear.levels.length < 40 ? 0 : [...ear.levels].sort((a, b) => a - b)[Math.floor(ear.levels.length / 5)];
+  return Math.max(ear.peak * LITTLE, Math.min(ear.peak * MUCH, ear.room * OVER_ROOM));
+}
+function finish() {
+  const rate = ear.context.sampleRate, pressed = Boolean(ear.open);
+  if (pressed && ear.voiced < SHORTEST) return giveUp(true);
   const { sound, voiced, joined, ours: over, early, quiet } = ear;
   Object.assign(ear, { sound: [], before: sound.slice(-8), early: null });
   if (voiced < SHORTEST) return hush(false);
   ear.ended = performance.now();
-  understand(written(early?.heard, sound, rate, quiet), joined, over);
+  if (pressed) shut();
+  understand(written(early?.heard, sound, rate, quiet), joined, over, pressed);
+  if (pressed) show();
 }
 function forgo() { ear.early?.stop.abort(); ear.early = null; }
 
-async function understand(writing, joined, ours) {
+async function understand(writing, joined, ours, pressed) {
   hush(false, joined);
   const waits = !ear.dozing && !reading() && !playing();
   if (waits) setMood("thinking");
   const told = await writing;
-  const over = !told.text || echo(told.text, ours);
+  const over = !told.text || !pressed && echo(told.text, ours);
   if (over && waits && moodNow() === "thinking" && !working()) setMood("ready");
+  if (pressed && told.text === "") tell(t("not_heard"), [], 5000);
   if (!over) await onheard(told.text, joined, told.language, told.call);
   ear.writing = false;
   if (!ear.talking) release();

@@ -520,6 +520,9 @@ struct Ask {
     taste: Taste,
     #[serde(default)]
     voice: bool,
+    /// The reader pressed a button to speak, so it is no talk in the room.
+    #[serde(default)]
+    meant: bool,
     #[serde(default)]
     agreed: Option<String>,
 }
@@ -697,14 +700,18 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
         }
         (intent.sure, intent.meant) = (1.0, 1.0);
     }
-    if !ask.voice && intent.kind == "none" {
+    if ask.meant {
+        intent.meant = 1.0;
+    }
+    let addressed = ask.meant || !ask.voice;
+    if addressed && intent.kind == "none" {
         intent.kind = "chat".to_owned();
     }
     // A wish that was barely understood gets a question about it, not a search for the wrong thing.
     if ask.voice && !reading && intent.searches() && intent.sure < FAIRLY_SURE {
         intent.kind = "unsure".to_owned();
     }
-    let mut act = if intent.kind == "chat" && !ask.voice {
+    let mut act = if intent.kind == "chat" && addressed {
         Act::Reply
     } else if ask.voice {
         intent.act(reading, screen.aloud, screen.talk.is_some())

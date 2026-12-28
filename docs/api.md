@@ -57,6 +57,7 @@ Only `text` and `language` are required, but the more of `screen` is filled in, 
 | `voice` | `true` for speech. Speech not meant for the app is then ignored. |
 | `chat` | the conversation of the last few minutes as `[what the reader said, what was answered]`, oldest first, at most 8. After a search without words about it, the answer is an empty string. |
 | `taste` | what the reader likes, as `{"likes": [], "avoids": []}`, at most 8 of each. It comes from `/api/taste`. |
+| `meant` | true when the reader pressed a button to speak, so the words are never taken for talk in the room |
 | `agreed` | the kind of request the reader said yes to, or `"find"` to carry out a `find` step |
 | `open` | the title, page and page count of the open book, or null |
 | `cards` | the results on the screen, in order, so "the second one" works. At most 12. |

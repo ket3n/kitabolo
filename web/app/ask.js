@@ -84,6 +84,7 @@ async function run(job) {
   // A language that was chosen stays until the reader begins to speak another one.
   job.tongue ??= job.language && job.language !== (memory.spoken || memory.language) ? job.language : memory.language;
   job.request = job.text;
+  job.meant ??= job.voice && !memory.free;
   // A question is about the page that was open when it was asked, even if its answer comes later.
   if (reading() && open.item && !job.about) Object.assign(job, seenNow());
   if (job.voice) flight = job; else settled = turn;
@@ -91,7 +92,7 @@ async function run(job) {
   if (!job.voice) note(job);
   else if (!reading()) hearing(job);
   busyWith = setTimeout(() => { if ((flight === job || !job.voice) && moodNow() !== "listening" && !playing()) setMood("thinking"); }, job.voice && reading() ? SHOW_SEARCH : 0);
-  job.reply = send("/api/ask", { text: job.request, language: job.tongue, chat: conversation(), taste: memory.taste, voice: job.voice, screen: screen(job.text), agreed: job.agreed ?? null });
+  job.reply = send("/api/ask", { text: job.request, language: job.tongue, chat: conversation(), taste: memory.taste, voice: job.voice, meant: job.meant, screen: screen(job.text), agreed: job.agreed ?? null });
   let decided;
   waitToOpen(new Promise(go => { decided = go; }));
   try {
@@ -401,6 +402,7 @@ export function look() {
   $("follow").value = memory.follow;
   $("opens").value = memory.opens;
   $("rustle").checked = memory.rustle;
+  $("always").checked = memory.free;
   player.playbackRate = memory.speed;
   Light.lit(memory.lights);
   loudness();
@@ -520,7 +522,7 @@ async function called(text, call) {
   if (onScreen().length) changed();
   const entry = begin(text, "voice", memory.spoken || memory.language);
   Object.assign(entry, { act: "do", kind: call, steps: call });
-  finish(entry, t(call === "sleep" ? "goodnight" : "awake"));
+  finish(entry, t(call !== "sleep" ? "awake" : memory.free ? "goodnight" : "talk_stopped"));
   close(true);
   if (call === "sleep") return sleep({ voice: true });
   if (aloud.on) return;
@@ -530,6 +532,7 @@ async function called(text, call) {
 // Says goodnight first, because a sleeping app does not lower its voice or answer.
 export async function sleep(job) {
   halt();
+  if (!memory.free) { doze(); return tell(t("talk_stopped"), [], 3000); }
   tell(t("goodnight"), [], 6000);
   if (job?.voice) await speak(t("goodnight"));
   doze();

@@ -6,7 +6,7 @@ import { during } from "./wait.js";
 
 const GAP = 40, STRIPS = 9, MOST_LOADED = 40, NARROWEST = 16, WIDEST = 600, EVEN = 22, TRIES = 5;
 const box = $("book");
-const book = { at: 0, odd: 0, single: false, wide: 0, high: 0, flow: null, blocks: [], rows: [], columns: [], leaf: null, angle: 0, turning: 0, sum: 0 };
+const book = { at: 0, odd: 0, single: false, wide: 0, high: 0, flow: null, blocks: [], rows: [], columns: [], leaf: null, fresh: new Set(), angle: 0, turning: 0, sum: 0 };
 let explain = () => {}, moved = () => {};
 // `asked` is called with a word the reader taps, and `went` whenever another page is seen.
 export function follow(asked, went) { explain = asked; moved = went; }
@@ -68,7 +68,7 @@ const columnAt = left => Math.max(0, Math.floor((left - book.flow.getBoundingCli
 const columnOf = (row, offset) => columnAt(spot(row.el, offset).getBoundingClientRect().left);
 
 // Lays the loaded pages out in columns that nobody sees, and notes which lines each paper page shows.
-function lay(fresh = 0) {
+function lay() {
   const flow = book.flow = make("div", "", "flow");
   flow.lang = shown();
   book.rows = book.blocks.flatMap(block => block.state === "ready"
@@ -82,7 +82,7 @@ function lay(fresh = 0) {
     // The space around a poem is always above a paragraph: a last line would take space below it along to the next page.
     else if (n && !is(n, "rest") && !is(n - 1, "rest") && (is(n, "verse") || is(n - 1, "verse"))) el.classList.add("starts");
   });
-  if (fresh) book.rows.find(row => row.id === fresh)?.el.classList.add("fresh");
+  for (const id of book.fresh) book.rows.find(row => row.id === id)?.el.classList.add("fresh");
   const shifted = book.shift && book.rows.find(row => row.id === book.shift.id)?.el;
   const begins = book.top && book.rows.findIndex(row => row.id === book.top.id && row.i === book.top.i);
   if (begins > 0) book.rows[book.rows[begins - 1].el.role === "heading" ? begins - 1 : begins].el.classList.add("top");
@@ -205,7 +205,7 @@ async function fill() {
     if (flow !== book.flow || book.leaf || !held() || !reading()) return;
     book.blocks.push(block);
     const at = book.at;
-    lay(book.fresh);
+    lay();
     book.at = at;
     draw();
     label();
@@ -220,7 +220,7 @@ export async function build(to, blocks) {
   if (run !== book.turning || !reading()) return false;
   // A place at the start of a paragraph begins its own page, so that nothing before it is read by mistake.
   const top = to.i > 0 && !to.offset ? { id: to.id, i: to.i } : blocks.some(block => block.id === book.top?.id) ? book.top : null;
-  Object.assign(book, { leaf: null, blocks, fresh: 0, odd: 0, top: to.offset ? null : top, shift: null });
+  Object.assign(book, { leaf: null, blocks, fresh: new Set(), odd: 0, top: to.offset ? null : top, shift: null });
   measure();
   lay();
   if (to.offset) alignTo(to);
@@ -352,19 +352,19 @@ async function reach(way) {
   const flow = book.flow, end = way > 0 ? book.blocks.at(-1).id : book.blocks[0].id;
   if (way > 0 ? end >= last() : end <= first()) return false;
   const block = await during(onItsWay(), () => load(end + way));
-  if (flow !== book.flow || !held() || !reading()) return false;
+  if (flow !== book.flow || !held() || !reading()) return book.blocks.includes(block);
   if (way > 0) {
-    if (book.blocks.length >= MOST_LOADED) return build({ id: end + 1, i: 0 }, [block]);
+    if (book.blocks.length >= MOST_LOADED) return await build({ id: end + 1, i: 0 }, [block]) && "turned";
     book.blocks.push(block);
-    lay(book.fresh);
+    lay();
     draw();
     return true;
   }
   const here = place();
   book.blocks.unshift(block);
   if (book.blocks.length > MOST_LOADED) book.blocks.pop();
-  book.fresh = end;
-  lay(end);
+  book.fresh.add(end);
+  lay();
   const column = columnOf(rowOf(here), here.offset);
   Object.assign(book, { at: column, odd: column % 2 });
   draw();
@@ -378,8 +378,12 @@ export async function turn(way) {
   if (!state.asking) hush();
   const next = book.at + way * step();
   if (way > 0 ? next >= book.columns.length : next < 0) {
-    if (!await reach(way) && beyond(next)) return end(way);
-    if (beyond(book.at + way * step())) return true;
+    // Words that arrive only now begin a page of their own. On the page being left they would never be read.
+    const blank = way > 0 && !isHere(next - 1);
+    if (way > 0) book.fresh.add(book.blocks.at(-1).id + 1);
+    const reached = await reach(way);
+    if (!reached && beyond(next)) return end(way);
+    if (reached === "turned" || blank || beyond(book.at + way * step())) return true;
   }
   if (still.matches) { book.at += way * step(); draw(); seen(); fill().catch(trouble); return true; }
   if (lift(way)) { rustle(); await settle(true); }

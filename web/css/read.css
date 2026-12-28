@@ -30,7 +30,7 @@ body:not([data-view=read]) :is(#reader, #book) { display: none; }
 [data-kind=book] :is(#text, .flow) p:is(.head, .rest, .verse) { white-space: pre-line; text-align: center; text-indent: 0; hyphens: none; }
 [data-kind=book] :is(#text, .flow) p.verse { text-align: left; }
 [data-kind=book] :is(#text, .flow) p.head { font-weight: 540; text-wrap: pretty; }
-[data-kind=book] :is(#text, .flow) p.parted::first-line { font: 560 .6em Anek, sans-serif; color: var(--tint); }
+[data-kind=book] :is(#text, .flow) p.parted::first-line { font: 560 .6em Anek, sans-serif; color: color-mix(in srgb, var(--cloth) 38%, var(--ink)); }
 [data-kind=book] :is(#text, .flow) p.head::after, [data-kind=book] :is(#text, .flow) p.rest::before { content: ""; display: block; background: var(--tint); mask: url(/line.svg) center / 88px auto no-repeat; }
 [data-kind=book] :is(#text, .flow) p.drawn::after { mask: var(--sketch) center / contain no-repeat; }
 [data-kind=book] #text p.drawn::after { height: 104px; }

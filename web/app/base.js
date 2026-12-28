@@ -79,7 +79,7 @@ export async function call(url, options = {}) {
   const told = await reply.json().catch(() => ({}));
   throw new Trouble(told.code || "trouble", told.error);
 }
-export const get = async url => (await call(url)).json();
+export const get = async (url, signal) => (await call(url, { signal })).json();
 // An upload may take as long as it needs, but an answer that never comes is given up.
 export const send = async (url, data) => (await call(url, { signal: patience(), method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data) })).json();
 

@@ -35,10 +35,10 @@ async function translate(block, code, ahead, signal) {
   } finally { paidNow(); }
 }
 // A chapter begins with a small drawing if one fits. The page does not wait long for it, and has none if it comes too late.
-async function drawings({ page, heads, drawings }) {
+async function drawings({ page, heads, drawings }, signal) {
   if (page.url || page.state !== "ready" || !heads.size) return;
   const begins = [...heads].filter(i => !heads.has(i + 1)).slice(0, MOST_DRAWN), found = new Map();
-  const all = begins.map(i => get(`/api/page/${page.id}/sketch?scene=${i}`).then(({ sketch }) => { if (sketch) found.set(i, sketch); }));
+  const all = begins.map(i => get(`/api/page/${page.id}/sketch?scene=${i}`, signal).then(({ sketch }) => { if (sketch) found.set(i, sketch); }));
   await Promise.race([Promise.allSettled(all), nap(DRAWING)]);
   found.forEach((sketch, i) => drawings.set(i, sketch));
 }
@@ -52,7 +52,7 @@ async function fetchPage(id, code, again, ahead, signal) {
   });
   // `raw` holds the paragraphs that are still in the language of the book.
   const block = { id, page, state: page.state, paras: page.parts.flat(), heads: new Set(page.heads ?? []), trouble: null, late: false, raw: new Set(), drawings: new Map() };
-  const drawn = drawings(block);
+  const drawn = drawings(block, signal);
   if (page.state !== "ready" || page.language === code) { await drawn; return block; }
   block.paras.forEach((_, i) => block.raw.add(i));
   const work = translate(block, code, ahead, signal);

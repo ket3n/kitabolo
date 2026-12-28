@@ -221,7 +221,8 @@ footer:has(#live[data-status=working]:not([hidden])) #caption { display: none; }
 
 /* The first screen says what Kitabolo is, and the talk button stands in the middle of it. */
 #about, #addown, #free { display: none!important; }
-#ear { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+#ear { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+body:is([data-held], :has(#ear:active)) { user-select: none; -webkit-user-select: none; }
 [data-view=home]:not(:has(#cards:not(:empty))) { --split: 33vh; --ring: clamp(104px, 23vh, 230px); }
 [data-view=home]:not(:has(#cards:not(:empty))) #stage { top: 84px; bottom: calc(100% - var(--split))!important; justify-content: safe end; gap: 10px; overflow: auto; }
 [data-view=home]:not(:has(#cards:not(:empty))) footer { top: calc(var(--split) + 14px); bottom: auto!important; gap: 8px; }

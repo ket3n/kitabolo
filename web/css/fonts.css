@@ -176,3 +176,13 @@
   src: url(/fonts/hello-odia.woff2) format('woff2');
   unicode-range: U+0951-0952, U+0964-0965, U+0B01-0B77, U+1CDA, U+1CF2, U+200C-200D, U+20B9, U+25CC;
 }
+
+/* The headings of each kind of book. Their lines stand where those of the page letters stand. */
+@font-face { font-family: 'Look sea'; font-display: swap; src: url(/fonts/look-sea.woff2) format('woff2'); size-adjust: 104%; ascent-override: 113.6%; descent-override: 29.7%; line-gap-override: 0%; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+2000-206F, U+2122; }
+@font-face { font-family: 'Look dark'; font-display: swap; src: url(/fonts/look-dark.woff2) format('woff2'); size-adjust: 113%; ascent-override: 103.7%; descent-override: 27.1%; line-gap-override: 0%; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+2000-206F, U+2122; }
+@font-face { font-family: 'Look tale'; font-display: swap; src: url(/fonts/look-tale.woff2) format('woff2'); size-adjust: 106%; ascent-override: 111%; descent-override: 29%; line-gap-override: 0%; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+2000-206F, U+2122; }
+@font-face { font-family: 'Look heart'; font-display: swap; src: url(/fonts/look-heart.woff2) format('woff2'); size-adjust: 112%; ascent-override: 105.1%; descent-override: 27.5%; line-gap-override: 0%; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+2000-206F, U+2122; }
+@font-face { font-family: 'Look clue'; font-display: swap; src: url(/fonts/look-clue.woff2) format('woff2'); size-adjust: 100%; ascent-override: 117.7%; descent-override: 30.8%; line-gap-override: 0%; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+2000-206F, U+2122; }
+@font-face { font-family: 'Look star'; font-display: swap; src: url(/fonts/look-star.woff2) format('woff2'); size-adjust: 96%; ascent-override: 122.4%; descent-override: 32%; line-gap-override: 0%; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+2000-206F, U+2122; }
+@font-face { font-family: 'Look india'; font-display: swap; src: url(/fonts/look-india.woff2) format('woff2'); size-adjust: 105%; ascent-override: 112%; descent-override: 29.3%; line-gap-override: 0%; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+2000-206F, U+2122; }
+@font-face { font-family: 'Look india'; font-display: swap; src: url(/fonts/look-india-devanagari.woff2) format('woff2'); size-adjust: 105%; ascent-override: 112%; descent-override: 29.3%; line-gap-override: 0%; unicode-range: U+0900-097F, U+1CD0-1CF9, U+200C-200D, U+20B9, U+25CC, U+A830-A839, U+A8E0-A8FF; }

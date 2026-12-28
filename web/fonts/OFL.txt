@@ -1,6 +1,14 @@
 Anek (latin, devanagari, bengali, gujarati, gurmukhi, kannada, malayalam, odia, tamil, telugu, and the hello files cut from them): Copyright 2021 The Anek Project Authors (https://github.com/EkType/Anek)
 Literata (read-latin): Copyright 2017 The Literata Project Authors (https://github.com/googlefonts/literata)
 Tiro Devanagari Hindi (read-devanagari): Copyright 2020 The Indigo Project Authors (https://github.com/TiroTypeworks/Indigo)
+The look files are renamed copies with fewer letters of the fonts named here.
+IM Fell English (look-sea): © 2007 Igino Marini (www.iginomarini.com) With Reserved Font Name IM FELL English Roman. Copyright (c) 2010, Igino Marini (mail@iginomarini.com)
+Grenze Gotisch (look-dark): Copyright 2020 The Grenze Gotisch Project Authors (https://github.com/Omnibus-Type/Grenze-Gotisch)
+Almendra (look-tale): Copyright (c) 2011-2012, Ana Sanfelippo (anasanfe@gmail.com), with Reserved Font Name 'Almendra'
+Cormorant Upright (look-heart): Copyright 2015 The Cormorant Project Authors (github.com/CatharsisFonts/Cormorant)
+Courier Prime (look-clue): Copyright 2015 The Courier Prime Project Authors (https://github.com/quoteunquoteapps/CourierPrime).
+Josefin Sans (look-star): Copyright 2010 The Josefin Sans Project Authors (https://github.com/ThomasJockin/JosefinSansFont-master), with Reserved Font Name "Josefin Sans".
+Yatra One (look-india, look-india-devanagari): Copyright 2014 The Yatra Project Authors.
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

@@ -1,4 +1,7 @@
-use crate::index::{self, letter};
+use crate::{
+    index::{self, letter},
+    looks::look_of,
+};
 use anyhow::Result;
 use serde::Serialize;
 use std::{
@@ -45,6 +48,8 @@ pub struct Entry {
     pub free: bool,
     #[serde(skip)]
     pub people: String,
+    #[serde(skip)]
+    pub look: Option<&'static str>,
 }
 
 #[derive(Default)]
@@ -308,6 +313,7 @@ impl Catalogue {
                     author: people.first().map(|p| spoken_name(p)).unwrap_or_default(),
                     free,
                     people: row[5].to_owned(),
+                    look: look_of(&row[6], row.get(8).unwrap_or_default()),
                 },
             ));
         }

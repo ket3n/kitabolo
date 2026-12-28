@@ -1042,6 +1042,7 @@ mod tests {
             author: "A".into(),
             free,
             people: "A, 1800-1870".into(),
+            look: None,
         };
         assert!(may_add(&entry(true), &story).is_ok());
         assert!(may_add(&entry(false), &story).is_err());

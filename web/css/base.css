@@ -21,6 +21,22 @@ svg { display: block; width: 22px; height: 22px; fill: none; stroke: currentColo
 :is([data-kind=book] #app[data-paper=warm] :is(#book, #reader), [data-view=read][data-kind=article] #app[data-paper=warm]) { --bg: #fcf4d9; --ink: #2b2519; --soft: #6f6550; --line: #4a3a1a26; --wash: #f0dfae; color: var(--ink); }
 :is([data-kind=book] #app[data-paper=old] :is(#book, #reader), [data-view=read][data-kind=article] #app[data-paper=old]) { --bg: #efe1c4; --ink: #33261a; --soft: #675640; --line: #4a3a1a30; --wash: #dcc59a; color: var(--ink); --worn: radial-gradient(ellipse at 50% 45%, #0000 58%, #8a5a2017 82%, #8a5a2030 100%); }
 :is([data-kind=book] #app[data-paper=green] :is(#book, #reader), [data-view=read][data-kind=article] #app[data-paper=green]) { --bg: #e6f0e0; --ink: #1c281e; --soft: #51614f; --line: #1c281e24; --wash: #c8dfc0; color: var(--ink); }
+/* Each kind of book has paper of its own, unless the reader chose a colour or it is night. */
+[data-kind=book] #app[data-paper=book][data-look=sea] :is(#book, #reader) { --bg: #f4e8cd; --ink: #2a2116; --soft: #66573c; --line: #4a3a1a2b; --wash: #dfc894; color: var(--ink); --worn: radial-gradient(ellipse at 50% 45%, #0000 60%, #8a5a2014 84%, #7a4a1830 100%); --grain: url(/paper/fibre.webp) 0 0 / 360px; }
+[data-kind=book] #app[data-paper=book][data-look=dark] :is(#book, #reader) { --bg: #e7e3e1; --ink: #1b171d; --soft: #585058; --line: #1b171d2b; --wash: #cbbfc6; color: var(--ink); --worn: radial-gradient(ellipse at 50% 42%, #0000 45%, #2a1a3014 74%, #1c10223d 100%); --grain: url(/paper/mottle.webp) 0 0 / 360px; }
+[data-kind=book] #app[data-paper=book][data-look=tale] :is(#book, #reader) { --bg: #fdf5e4; --ink: #2b2433; --soft: #675d70; --line: #3a2a4a22; --wash: #f3d9c4; color: var(--ink); --worn: radial-gradient(circle at 0 0, #f3b7b72e, #0000 46%), radial-gradient(circle at 100% 100%, #9cc7e636, #0000 50%), radial-gradient(circle at 100% 0, #f7d98a30, #0000 38%); --grain: url(/paper/fibre.webp) 0 0 / 360px; }
+[data-kind=book] #app[data-paper=book][data-look=heart] :is(#book, #reader) { --bg: #fcf1ee; --ink: #2f1f24; --soft: #74585f; --line: #5a2a3a22; --wash: #f1cfd0; color: var(--ink); --worn: radial-gradient(ellipse at 50% 50%, #0000 62%, #c8707a17 100%); --grain: url(/paper/laid.webp) 0 0 / 360px; }
+[data-kind=book] #app[data-paper=book][data-look=clue] :is(#book, #reader) { --bg: #efe9d8; --ink: #23211c; --soft: #605a4b; --line: #3a34222b; --wash: #dccf9f; color: var(--ink); --worn: linear-gradient(#0000 calc(33.3% - 5px), #4a3a1a12 33.3%, #ffffff50 calc(33.3% + 1px), #0000 calc(33.3% + 6px), #0000 calc(66.6% - 5px), #4a3a1a12 66.6%, #ffffff50 calc(66.6% + 1px), #0000 calc(66.6% + 6px)); --grain: url(/paper/mottle.webp) 0 0 / 360px; }
+[data-kind=book] #app[data-paper=book][data-look=star] :is(#book, #reader) { --bg: #eaf1f5; --ink: #14222e; --soft: #4c6070; --line: #1c3a522b; --wash: #c3dbe8; color: var(--ink); --grain: repeating-linear-gradient(#2a6a940d 0 1px, #0000 1px 24px), repeating-linear-gradient(90deg, #2a6a940d 0 1px, #0000 1px 24px); }
+[data-kind=book] #app[data-paper=book][data-look=india] :is(#book, #reader) { --bg: #fbeccb; --ink: #33200f; --soft: #735637; --line: #7a3a1026; --wash: #f2cd8b; color: var(--ink); --worn: radial-gradient(ellipse at 50% 50%, #0000 60%, #d2691e1f 100%); --grain: url(/paper/fibre.webp) 0 0 / 360px; }
+/* Its headings, large letters and ornaments stay with it on every paper. */
+[data-look=sea] { --mark: url(/marks/sea.svg); } [data-face=sea] { --face: "Look sea"; }
+[data-look=dark] { --mark: url(/marks/dark.svg); } [data-face=dark] { --face: "Look dark"; }
+[data-look=tale] { --mark: url(/marks/tale.svg); } [data-face=tale] { --face: "Look tale"; }
+[data-look=heart] { --mark: url(/marks/heart.svg); } [data-face=heart] { --face: "Look heart"; }
+[data-look=clue] { --mark: url(/marks/clue.svg); } [data-face=clue] { --face: "Look clue"; }
+[data-look=star] { --mark: url(/marks/star.svg); } [data-face=star] { --face: "Look star"; }
+[data-look=india] { --mark: url(/marks/india.svg); } [data-face=india] { --face: "Look india"; }
 #app[data-paper=night] { --bg: #14171d; --ink: #d3d6dc; --soft: #949ba8; --line: #ffffff1f; --you: #9dbbe0; --wash: #2d3a4c; }
 #light { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; }
 option { color: #161a26; }
@@ -110,6 +126,7 @@ body:not([data-view=home]) :is(#example, #recent), body:has(#cards:not(:empty)) 
 #smaller { font-size: 15px; }
 #bigger { font-size: 24px; }
 #papers i { display: block; width: 24px; height: 24px; margin: auto; border-radius: 50%; box-shadow: 0 0 0 1px #161a2640; background: #fff; }
+#papers [value=book] i { background: conic-gradient(#f4e8cd 0 25%, #d5e4ec 0 50%, #f6d3d0 0 75%, #cfc6cc 0); }
 #papers [value=warm] i { background: #fbecb8; }
 #papers [value=old] i { background: #dcc495; }
 #papers [value=green] i { background: #c9e0bf; }

@@ -2,7 +2,7 @@ import { languageName } from "./locale.js";
 import { button, call, get, isArticle, make, memory, nap, paidNow, reading, send, t } from "./base.js";
 
 // After this time the original is shown until the translation arrives.
-const MOST_KEPT = 80, NEAR = 3, PATIENT = 9000, DRAWING = 900, ASK_AGAIN = 20_000, MOST_DRAWN = 3, INKING = 2400;
+const MOST_KEPT = 80, NEAR = 3, PATIENT = 9000, DRAWING = 900, ASK_AGAIN = 20_000, MOST_DRAWN = 3, MOST_LOADING = 3, INKING = 2400;
 const pages = new Map(), chapters = new Map(), coming = new Map();
 let better = () => {};
 export const onBetter = act => { better = act; };
@@ -35,8 +35,15 @@ async function translate(block, code, ahead, signal) {
   } finally { paidNow(); }
 }
 const isPicture = name => /[./]/.test(name), addressOf = name => name.startsWith("/") ? name : `/sketch/${isPicture(name) ? name : `${name}.svg`}`, pictures = new Map();
+// A browser keeps few connections open, so pictures leave some of them for the next pages. The newest goes first.
+const waiting = [];
+let loading = 0;
 function ask(name, again = 5) {
+  if (loading >= MOST_LOADING) return waiting.push([name, again]);
+  loading++;
   const image = new Image(), done = here => {
+    loading--;
+    if (waiting.length) ask(...waiting.pop());
     if (pictures.get(name) === here) return;
     pictures.set(name, here);
     document.querySelectorAll("[data-sketch]").forEach(p => { if (p.dataset.picture === name) { draw(p, ...p.dataset.sketch.split("-"), name); trace(p); } });
@@ -120,9 +127,15 @@ export function stayed(id) {
 export const left = () => clearTimeout(staying);
 
 const CHAPTER = /^((?:[\p{L}\p{M}]+\s+)?(?:[IVXLC]+|\p{Nd}+)\s?[.:—–-]+|(?:[Cc]hapter|CHAPTER|[Ss]tave|STAVE)\s+(?:[IVXLC]+|\d+))\s(?=\S)/u, STARS = /^(?:[*•·⁂]\s*)+$/, NUMBERED = /^(?:chapter|stave)\s/i, BIG = /^[“"‘']?\p{Script=Latin}/u, BIG_ROOM = 150, LONGEST_NAME = 160;
+// Capitals of the old black letters cannot be read as whole words, so there only the first of each word is one.
+function lowered(words, block, i) {
+  if (document.querySelector("#app").dataset.face !== "dark" || !(block.heads.has(i) || i === block.page.title_at) || words !== words.toUpperCase()) return words;
+  const small = words.replace(/\p{Lu}[\p{Lu}’']+/gu, word => /^[IVXLC]+$/.test(word) ? word : word[0] + word.slice(1).toLowerCase());
+  return small.length === words.length ? small : words;
+}
 // How a paragraph is set: a chapter's name, the lines of a poem, a pause in the story or the first words of a chapter. The letters keep their places.
 export function setting(block, i) {
-  const words = block.paras[i], before = block.paras[i - 1] ?? "", named = (block.heads.has(i) || i === block.page.title_at) && words.length < LONGEST_NAME;
+  const words = lowered(block.paras[i], block, i), before = block.paras[i - 1] ?? "", named = (block.heads.has(i) || i === block.page.title_at) && words.length < LONGEST_NAME;
   if (isArticle()) return { words, look: named ? "head" : "" };
   if (named) {
     // The last word of a name is not left alone on a line.

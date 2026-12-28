@@ -301,7 +301,7 @@ fn step(line: &str) -> Option<Value> {
 }
 
 /// The colours the pages can have by day.
-const PAPERS: [&str; 4] = ["white", "warm", "old", "green"];
+const PAPERS: [&str; 5] = ["white", "warm", "old", "green", "book"];
 
 /// The model sometimes repeats how the screen already is, so such steps are dropped.
 fn changes(step: &Value, now: &Now) -> bool {
@@ -1137,7 +1137,8 @@ mod tests {
         screen.now.night = true;
         assert_eq!(wrote("paper white", &screen), "paper white");
         screen.now.paper = "green".to_owned();
-        assert_eq!(wrote("paper next", &screen), "paper white");
+        assert_eq!(wrote("paper next", &screen), "paper book");
+        assert_eq!(wrote("paper book", &screen), "paper book");
     }
 
     #[tokio::test]

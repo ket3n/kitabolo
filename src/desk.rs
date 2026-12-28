@@ -3,6 +3,7 @@ use crate::{
     finder::{Finder, Pick},
     library::{VERSE, front_matter, is_heading, is_sign},
     limits::{Kind, Limits, Visitor},
+    looks::LOOKS,
     meaning::Meaning,
     pictures,
     plates::Plates,
@@ -116,6 +117,7 @@ const DRAWN_FIRST: usize = 2;
 const PLATES_LIMIT: Duration = Duration::from_millis(1500);
 const PAGES_TO_FIRST: usize = 40;
 const SURELY_DRAWN: f64 = 0.45;
+const LOOKED_AT: u32 = 3;
 const LEAST_TOLD: usize = 200;
 const MOST_TOLD: usize = 1500;
 
@@ -623,6 +625,48 @@ impl Desk {
         let best = if sure && known { best } else { "none" };
         self.app.save(own_book, &file, best.as_bytes())?;
         Ok(Some(best.to_owned()).filter(|b| b != "none"))
+    }
+
+    /// The look that suits a book. The catalogue knows it for most, and others are asked about once.
+    pub async fn look(&self, page: &Page) -> Result<Option<String>> {
+        if page.url.is_some() {
+            return Ok(None);
+        }
+        let shelf = &self.app.shelf;
+        let listed = shelf
+            .gutenberg(page.id)
+            .and_then(|b| shelf.catalogue.get(b));
+        if let Some(entry) = listed {
+            return Ok(entry.look.map(str::to_owned));
+        }
+        // The first pages of a book are often only names and contents.
+        let pages =
+            (page.first..page.first + page.of.min(LOOKED_AT)).filter_map(|id| shelf.page(id));
+        let words = pages.map(|p| p.text).collect::<Vec<_>>().join("\n");
+        let told = one_line(&words[..words.floor_char_boundary(MOST_TOLD * 2)]);
+        let own_book = Shelf::own_book(page.id);
+        let name = format!("{}.txt", key(&["look-1", &page.title, &page.author, &told]));
+        let file = self.app.folder(own_book).join(name);
+        let named = |look: String| Some(look).filter(|l| l != "none");
+        if let Some(kept) = self.app.saved.read(&file) {
+            return Ok(named(String::from_utf8_lossy(&kept).into_owned()));
+        }
+        let mut options: serde_json::Map<String, Value> = LOOKS
+            .iter()
+            .map(|(name, about)| (name.to_string(), (*about).into()))
+            .collect();
+        options.insert("none".to_owned(), "anything else, such as a textbook, history, science, business, religion, letters, plays or a novel of another kind".into());
+        let ask = "What kind of book is this, going by its title, its writer and its first words?";
+        let questions =
+            json!({"look": {"type": "choice", "instructions": ask, "criteria": options}});
+        let state = json!({"title": page.title, "writer": page.author, "beginning": told});
+        let reply = self.sarvam.decide(&state, &questions).await?;
+        let best = reply["look"]["choice"].as_str().unwrap_or("none");
+        let sure = reply["look"]["probabilities"][best].as_f64() >= Some(SURELY_DRAWN);
+        let known = LOOKS.iter().any(|(name, _)| *name == best);
+        let best = if sure && known { best } else { "none" };
+        self.app.save(own_book, &file, best.as_bytes())?;
+        Ok(named(best.to_owned()))
     }
 
     /// The names of an article's parts, in the order of `contents`.

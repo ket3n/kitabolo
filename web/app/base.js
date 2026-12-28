@@ -16,12 +16,14 @@ const STORE = "kitabolo", MOST = { shelf: 120, searches: 60, lines: 2000, marks:
 // What this browser remembers. `key` is the reader's key to their own books.
 export const memory = {
   key: [...crypto.getRandomValues(new Uint8Array(16))].map(n => n.toString(16).padStart(2, "0")).join(""),
-  language: "", spoken: "", speed: 1, volume: 1, letters: 0, lights: true, paper: "white", day: "white", follow: "both", rustle: true, opens: "", ear: true, met: false, free: false,
+  language: "", spoken: "", speed: 1, volume: 1, letters: 0, lights: true, paper: "book", day: "book", suited: true, follow: "both", rustle: true, opens: "", ear: true, met: false, free: false,
   taste: { likes: [], avoids: [] },
   shelf: [], searches: [], lines: [], marks: [], history: [],
 };
 const kept = load(STORE, {});
 for (const name of Object.keys(memory)) if (name in kept) memory[name] = kept[name];
+// White was the first paper before books had looks of their own, so it was hardly ever a choice.
+if (!kept.suited) for (const name of ["paper", "day"]) if (memory[name] === "white") memory[name] = "book";
 export function remember() {
   for (const name of ["shelf", "searches"]) memory[name].splice(MOST[name]);
   for (const name of ["lines", "marks", "history"]) memory[name].splice(0, memory[name].length - MOST[name]);
@@ -43,7 +45,7 @@ addEventListener("storage", e => {
 });
 
 const body = document.body;
-export const state = { labels: {}, languages: [], hello: null, greeting: null, asking: null };
+export const state = { labels: {}, languages: [], hello: null, greeting: null, asking: null, dressed: null };
 export const reading = () => body.dataset.view === "read";
 export const isArticle = () => body.dataset.kind === "article";
 export const own = () => body.dataset.mode === "own";
@@ -53,7 +55,7 @@ export const held = () => own() && !isArticle();
 export const letterSize = () => (innerWidth <= 760 ? 17 : innerWidth >= 1500 && innerHeight >= 950 ? 21 : 19) + memory.letters * (memory.letters < 0 ? 1.5 : 2);
 export const t = (name, values = {}) => (state.labels[name] ?? "").replace(/\{(\w+)\}/g, (_, key) => values[key] ?? "");
 // Text is measured only with its own letters, or the place in it would move once they arrive.
-export const lettersFor = block => Promise.race([document.fonts.load("19px Page, Anek", block.paras.join(" ").slice(0, 2000)).catch(() => {}), nap(LETTERS_TIME)]);
+export const lettersFor = block => Promise.race([Promise.all([document.fonts.load("19px Page, Anek", block.paras.join(" ").slice(0, 2000)).catch(() => {}), state.dressed]), nap(LETTERS_TIME)]);
 export const minutes = n => unit(Math.max(1, Math.round(n)), "minute");
 
 export class Trouble extends Error {
@@ -65,7 +67,7 @@ export const paidNow = () => paid();
 export const SPENT = ["used", "network", "session"];
 const PATIENCE = 90_000, LETTERS_TIME = 3000;
 export const patience = (time = PATIENCE) => AbortSignal.timeout?.(time);
-const COSTS = /^\/api\/(ask|hear|introduce|speak|more|bring|article|answer|taste|library|page\/\d+\/(translate|part|read|contents|sketch))/;
+const COSTS = /^\/api\/(ask|hear|introduce|speak|more|bring|article|answer|taste|library|page\/\d+\/(translate|part|read|contents|sketch|look))/;
 export async function call(url, options = {}) {
   let reply;
   try { reply = await fetch(url, { ...options, headers: { ...options.headers, "x-reader": memory.key } }); }

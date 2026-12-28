@@ -38,7 +38,7 @@ function sectionOf(block, near) {
     return section;
   }
   block.paras.forEach((_, i) => {
-    const { words: set, look, drawing } = setting(block, i), words = [...set.matchAll(/(\S+)(\s*)/g)];
+    const { words: set, look, drawing } = setting(block, i), words = [...set.matchAll(/(\S+)(\s*)/g)], own = block.paras[i].match(/\S+/g) ?? [];
     if (!words.length) return;
     const p = make("p", "", look), gap = near === undefined ? -1 : i - near + 1;
     Object.assign(p.dataset, { id: block.id, i });
@@ -47,7 +47,7 @@ function sectionOf(block, near) {
     p.lang = languageOf(block, i);
     if (block.heads.has(i)) Object.assign(p, { role: "heading", ariaLevel: 3 });
     if (gap >= 0 && gap < 3) { p.classList.add("lit"); p.style.setProperty("--i", gap); p.onanimationend = e => { if (e.target === p) p.classList.remove("lit"); }; }
-    p.append(...words.flatMap(([, word, space]) => [make("span", word), /[\n\u00a0]/.exec(space)?.[0] ?? " "]));
+    p.append(...words.flatMap(([, word, space], n) => [wordSpan(word, own[n]), /[\n\u00a0]/.exec(space)?.[0] ?? " "]));
     section.append(p);
   });
   if (block.trouble) tell(block.trouble, [[t("retry"), () => { hush(); retry(block); }]], 0);
@@ -254,7 +254,13 @@ function sentences(p) {
   push();
   return out;
 }
-const said = line => line.map(word => word.textContent).join(" ");
+// A heading may be shown in other letters than the book has, and only the book's own words are read aloud.
+function wordSpan(word, own) {
+  const span = make("span", word);
+  if (own && own !== word) span.dataset.said = own;
+  return span;
+}
+const said = line => line.map(word => word.dataset.said ?? word.textContent).join(" ");
 
 function point(word, line) {
   page.at = word;

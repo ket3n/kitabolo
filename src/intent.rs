@@ -121,7 +121,7 @@ const READING: &[(&str, &str)] = &[
     ("lights", "turn the side lights on or off"),
     (
         "night",
-        "change the colour of the pages: dark or black, white and light again, yellow, green, or like old paper",
+        "change the colour of the pages: dark or black, white and light again, yellow, green, like old paper, or to the look or theme that suits the book",
     ),
 ];
 const ALOUD: &[(&str, &str)] = &[

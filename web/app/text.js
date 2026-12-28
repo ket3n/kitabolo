@@ -35,15 +35,15 @@ async function translate(block, code, ahead, signal) {
   } finally { paidNow(); }
 }
 // A numbered chapter always has room for a drawing and shows that it is on its way, so no words wait or move. Other headings have one only if it is quick.
-async function drawings({ page, begins, drawings }, signal) {
-  const words = page.parts.flat();
+async function drawings({ page, heads, begins, drawings }, signal) {
+  const words = page.parts.flat(), isNumbered = i => NUMBERED.test(words[i]) || CHAPTER.test(`${words[i]} .`) || heads.has(i - 1) && isNumbered(i - 1);
   const quick = begins.map(async i => {
-    const numbered = CHAPTER.test(words[i]);
+    const numbered = isNumbered(i);
     if (numbered) drawings.set(i, "");
     const { sketch } = await get(`/api/page/${page.id}/sketch?scene=${i}`, signal).catch(() => ({}));
     if (sketch || numbered) drawings.set(i, sketch ?? "book");
     if (numbered) document.querySelectorAll(`[data-sketch="${page.id}-${i}"]`).forEach(p => { draw(p, page.id, i, drawings.get(i)); trace(p); });
-  }).filter((_, n) => !CHAPTER.test(words[begins[n]]));
+  }).filter((_, n) => !isNumbered(begins[n]));
   if (quick.length) await Promise.race([Promise.allSettled(quick), nap(DRAWING)]);
 }
 async function fetchPage(id, code, again, ahead, signal) {
@@ -100,7 +100,7 @@ export function stayed(id) {
 }
 export const left = () => clearTimeout(staying);
 
-const CHAPTER = /^((?:[\p{L}\p{M}]+\s+)?(?:[IVXLC]+|\p{Nd}+)\s?[.:—–-]+|(?:[Cc]hapter|CHAPTER|[Ss]tave|STAVE)\s+(?:[IVXLC]+|\d+))\s(?=\S)/u, STARS = /^(?:[*•·⁂]\s*)+$/, BIG = /^[“"‘']?\p{Script=Latin}/u, BIG_ROOM = 150, LONGEST_NAME = 160;
+const CHAPTER = /^((?:[\p{L}\p{M}]+\s+)?(?:[IVXLC]+|\p{Nd}+)\s?[.:—–-]+|(?:[Cc]hapter|CHAPTER|[Ss]tave|STAVE)\s+(?:[IVXLC]+|\d+))\s(?=\S)/u, STARS = /^(?:[*•·⁂]\s*)+$/, NUMBERED = /^(?:chapter|stave)\s/i, BIG = /^[“"‘']?\p{Script=Latin}/u, BIG_ROOM = 150, LONGEST_NAME = 160;
 // How a paragraph is set: a chapter's name, the lines of a poem, a pause in the story or the first words of a chapter. The letters keep their places.
 export function setting(block, i) {
   const words = block.paras[i], before = block.paras[i - 1] ?? "", named = block.heads.has(i) && words.length < LONGEST_NAME;

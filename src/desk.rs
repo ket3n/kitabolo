@@ -910,7 +910,8 @@ mod tests {
 
     #[test]
     fn every_drawing_that_can_be_chosen_exists() {
-        for (name, _) in SKETCHES.iter().filter(|s| s.0 != "none") {
+        let names = SKETCHES.iter().map(|s| s.0).filter(|&name| name != "none");
+        for name in names.chain(["book"]) {
             let file = format!("{}/web/sketch/{name}.svg", env!("CARGO_MANIFEST_DIR"));
             assert!(Path::new(&file).exists(), "{file}");
         }

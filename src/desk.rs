@@ -54,6 +54,9 @@ const MOST_TEXTS: usize = 2000;
 const MOST_REPLIES: usize = 20_000;
 const MOST_OWN_REPLIES: usize = 200;
 const LONGEST_TITLE: usize = 80;
+const SHORTEST_NAME: usize = 2;
+const WORDS_BEFORE: usize = 3;
+const WORDS_AFTER: usize = 12;
 const WORDS_A_MINUTE: u64 = 200;
 
 /// A page of a scan without words, and its state.
@@ -542,7 +545,7 @@ impl Desk {
 
     /// The drawing that suits the chapter named in paragraph `at`, chosen once and then kept.
     pub async fn sketch(&self, page: &Page, at: usize) -> Result<Option<String>> {
-        if !heads(page).contains(&at) || page.url.is_some() {
+        if !(heads(page).contains(&at) || title_at(page) == Some(at)) || page.url.is_some() {
             return Ok(None);
         }
         let name = page.text.lines().nth(at).unwrap_or_default();
@@ -550,6 +553,10 @@ impl Desk {
             return Ok(None);
         }
         let mut told: String = page.text.lines().skip(at).collect::<Vec<_>>().join("\n");
+        if title_at(page) == Some(at) {
+            // The first page is mostly names and contents, so the story itself is read from the next.
+            told = format!("{} by {}", page.title, page.author);
+        }
         if told.len() < MOST_TOLD && page.id + 1 < page.first + page.of {
             let next = self.app.shelf.page(page.id + 1);
             told.extend(["\n", &next.map(|p| p.text).unwrap_or_default()]);
@@ -622,7 +629,8 @@ impl Desk {
                 let Some(page) = desk.app.shelf.page(id) else {
                     return;
                 };
-                let heads = heads(&page);
+                let mut heads = heads(&page);
+                heads.extend(title_at(&page));
                 for &at in heads.iter().filter(|&at| !heads.contains(&(at + 1))) {
                     if let Err(error) = desk.sketch(&page, at).await {
                         return eprintln!("A drawing was not chosen: {error:#}");
@@ -773,6 +781,34 @@ fn heads(page: &Page) -> Vec<usize> {
         .collect()
 }
 
+/// Where the first page of a book names the book, if it has no chapter of its own.
+fn title_at(page: &Page) -> Option<usize> {
+    if page.id != page.first || page.url.is_some() || page.scan || !heads(page).is_empty() {
+        return None;
+    }
+    let title = page.title.split([':', ';', ',']).next()?;
+    page.text.lines().position(|line| names_book(line, title))
+}
+
+/// Whether a line is a book's title, perhaps with a few words around it, and not a sentence that mentions it.
+fn names_book(line: &str, title: &str) -> bool {
+    let words = |text: &str| -> Vec<String> {
+        let parts = text.split(|c: char| !c.is_alphanumeric() && !"’'".contains(c));
+        let plain = parts.map(|word| word.to_lowercase().replace(['’', '\''], ""));
+        plain.filter(|word| !word.is_empty()).collect()
+    };
+    let (line, title) = (words(line), words(title));
+    if title.is_empty() || line.first().is_some_and(|word| word == "transcribed") {
+        return false;
+    }
+    let short = line.len() >= SHORTEST_NAME && title.starts_with(&line);
+    let place = line.windows(title.len()).position(|part| part == title);
+    let whole = place.is_some_and(|before| {
+        before <= WORDS_BEFORE && line.len() - before - title.len() <= WORDS_AFTER
+    });
+    short || whole
+}
+
 pub fn minutes(words: u64) -> u64 {
     words.div_ceil(WORDS_A_MINUTE).max(1)
 }
@@ -785,7 +821,7 @@ pub fn page_json(page: &Page) -> Value {
     });
     let pictures: serde_json::Map<String, Value> = named.collect();
     json!({
-        "heads": heads, "pictures": pictures,
+        "heads": heads, "pictures": pictures, "title_at": title_at(page),
         "id": page.id, "title": page.title, "author": page.author,
         "number": page.id - page.first + 1, "of": page.of, "parts": groups(&page.text), "language": page.language, "url": page.url, "state": page.state, "scan": page.scan,
     })
@@ -917,6 +953,37 @@ mod tests {
     fn saved_names_never_change() {
         assert_eq!(key(&["a", "b"]), "cf6ab613e3942391f88ed698557e1680");
         assert_ne!(key(&["ab", ""]), key(&["a", "b"]));
+    }
+
+    #[test]
+    fn a_title_page_is_not_a_sentence_about_the_book() {
+        for (line, title) in [
+            ("TREASURE ISLAND", "Treasure Island"),
+            (
+                "THE DAWN OF\u{b}A TO-MORROW\u{b}By\u{b}FRANCES HODGSON",
+                "The Dawn of a To-morrow",
+            ),
+            (
+                "A Little Princess",
+                "A Little Princess Being the whole story of Sara Crewe",
+            ),
+            ("THE TRAGEDY OF ROMEO AND JULIET", "Romeo and Juliet"),
+            ("Alice’s Adventures", "Alice's Adventures"),
+        ] {
+            assert!(names_book(line, title), "{line}");
+        }
+        for (line, title) in [
+            ("Section 1 Of the Nature of Flatland", "Flatland"),
+            (
+                "picture of English life and character as he had seen it in the Holy War",
+                "The Holy War",
+            ),
+            ("Published in London", "She"),
+            ("Transcribed from the 1913 edition of Lavengro", "Lavengro"),
+            ("A", "A Little Princess"),
+        ] {
+            assert!(!names_book(line, title), "{line}");
+        }
     }
 
     #[test]

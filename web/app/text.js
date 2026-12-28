@@ -36,7 +36,7 @@ async function translate(block, code, ahead, signal) {
 }
 // A numbered chapter always has room for a drawing and shows that it is on its way, so no words wait or move. Other headings have one only if it is quick.
 async function drawings({ page, heads, begins, drawings }, signal) {
-  const words = page.parts.flat(), isNumbered = i => NUMBERED.test(words[i]) || CHAPTER.test(`${words[i]} .`) || heads.has(i - 1) && isNumbered(i - 1);
+  const words = page.parts.flat(), isNumbered = i => i === page.title_at || NUMBERED.test(words[i]) || CHAPTER.test(`${words[i]} .`) || heads.has(i - 1) && isNumbered(i - 1);
   let late = false;
   begins.filter(i => page.pictures?.[i]).forEach(i => drawings.set(i, page.pictures[i]));
   const asked = begins.filter(i => !drawings.has(i));
@@ -60,7 +60,7 @@ async function fetchPage(id, code, again, ahead, signal) {
   });
   // `raw` holds the paragraphs that are still in the language of the book.
   const block = { id, page, state: page.state, paras: page.parts.flat(), heads: new Set(page.heads ?? []), trouble: null, late: false, raw: new Set(), drawings: new Map() };
-  block.begins = page.url || page.state !== "ready" ? [] : [...block.heads].filter(i => !block.heads.has(i + 1)).slice(0, MOST_DRAWN);
+  block.begins = page.url || page.state !== "ready" ? [] : page.title_at != null ? [page.title_at] : [...block.heads].filter(i => !block.heads.has(i + 1)).slice(0, MOST_DRAWN);
   const drawn = drawings(block, signal);
   if (page.state !== "ready" || page.language === code) { await drawn; return block; }
   block.paras.forEach((_, i) => block.raw.add(i));
@@ -107,11 +107,11 @@ export const left = () => clearTimeout(staying);
 const CHAPTER = /^((?:[\p{L}\p{M}]+\s+)?(?:[IVXLC]+|\p{Nd}+)\s?[.:—–-]+|(?:[Cc]hapter|CHAPTER|[Ss]tave|STAVE)\s+(?:[IVXLC]+|\d+))\s(?=\S)/u, STARS = /^(?:[*•·⁂]\s*)+$/, NUMBERED = /^(?:chapter|stave)\s/i, BIG = /^[“"‘']?\p{Script=Latin}/u, BIG_ROOM = 150, LONGEST_NAME = 160;
 // How a paragraph is set: a chapter's name, the lines of a poem, a pause in the story or the first words of a chapter. The letters keep their places.
 export function setting(block, i) {
-  const words = block.paras[i], before = block.paras[i - 1] ?? "", named = block.heads.has(i) && words.length < LONGEST_NAME;
+  const words = block.paras[i], before = block.paras[i - 1] ?? "", named = (block.heads.has(i) || i === block.page.title_at) && words.length < LONGEST_NAME;
   if (isArticle()) return { words, look: named ? "head" : "" };
   if (named) {
     // The last word of a name is not left alone on a line.
-    const name = words.split(" ").length > 3 ? words.replace(/ (?=\S+$)/, "\u00a0") : words;
+    const lines = words.replaceAll("\v", "\n"), name = words.split(" ").length > 3 ? lines.replace(/ (?=\S+$)/, "\u00a0") : lines;
     const drawing = block.drawings?.get(i), look = drawing === undefined ? "head" : /\./.test(drawing) ? "head drawn pictured" : "head drawn";
     return CHAPTER.test(words) ? { words: name.replace(CHAPTER, "$1\n"), look: `${look} parted`, drawing } : { words: name, look, drawing };
   }

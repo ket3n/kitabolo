@@ -133,20 +133,43 @@ function lowered(words, block, i) {
   const small = words.replace(/\p{Lu}[\p{Lu}’']+/gu, word => /^[IVXLC]+$/.test(word) ? word : word[0] + word.slice(1).toLowerCase());
   return small.length === words.length ? small : words;
 }
+// Every letter keeps its place, because underlines and bookmarks count them. The sign beside a dash is not drawn, and keeps it off the start of a line.
+const DASHES = { 2: "\u2060—", 3: "\u2060\u2060—", 4: "\u2060\u2060——" }, ELIDED = /^(?:tis|twas|twere|twill|twould|em|cause|bout|til|till|round|neath|gainst|\d)(?![\p{L}\p{M}])/iu;
+function printed(words) {
+  if (!/["']|--/.test(words)) return words;
+  return words.replace(/(?<!-)-{2,4}(?!-)/g, dash => DASHES[dash.length]).replace(/["']/g, (mark, at) => {
+    const before = words[at - 1] ?? " ", rest = words.slice(at + 1), opens = /[\s([{“‘"'\-—]/.test(before) && /^["'“‘]?[\p{L}\p{N}([¿¡]/u.test(rest);
+    if (mark === '"') return opens ? "“" : "”";
+    return opens && !ELIDED.test(rest) && (/["“]/.test(before) || /[\p{L}.,!?;:-]'(?!\p{L})/u.test(rest)) ? "‘" : "’";
+  });
+}
+const MONTH = "(?:January|February|March|April|May|June|July|August|September|October|November|December)", DAY = "(?:(?:Sun|Mon|Tues|Wednes|Thurs|Fri|Satur)day)", NTH = "\\d{1,2}(?:st|nd|rd|th)?";
+const DATED = new RegExp(`^(?:${DAY},? )?(?:${NTH} ${MONTH}|${MONTH} ${NTH})(?:,? \\d{4})?(?:[.,:]? ?(?:--|—)|[.:]? ?$|\\. [A-Z])`);
+const GREETING = /^[“"]?(?:My (?:own |very )?dear|My dearest|My precious|Dear|Dearest)[^\n\v.!?]{0,40}[,:](?:--|—)?$/, FAREWELL = /^[“"]?(?:Yours|Ever yours|Your (?:\p{L}+ ){0,3}(?:friend|servant|son|daughter|sister|brother|lover|wife|husband|mother|father))(?:[ ,][^\n.!?”"]{0,50})?[,.]?(?:\v[^\v]{1,40})?$/u, SIGNED = /^[“"]?\p{Lu}[\p{L}\p{M}.,’' -]{0,40}[.”"]*$/u;
+function written(words, below, before = "") {
+  if (DATED.test(words)) return "dated";
+  if (GREETING.test(words)) return "greeting";
+  if (FAREWELL.test(words) || SIGNED.test(words) && FAREWELL.test(before) && words.split(" ").length < 6) return "farewell";
+  return below && words.length < 70 && /\p{Lu}{3}/u.test(words) && !/\p{Ll}/u.test(words.replace(/(?:--|—) ?continued$|_/, "")) ? "label" : "";
+}
+const together = words => words.length > 60 ? words.replace(/ (?=\S{1,8}$)/, "\u00a0") : words;
 // How a paragraph is set: a chapter's name, the lines of a poem, a pause in the story or the first words of a chapter. The letters keep their places.
 export function setting(block, i) {
-  const words = lowered(block.paras[i], block, i), before = block.paras[i - 1] ?? "", named = (block.heads.has(i) || i === block.page.title_at) && words.length < LONGEST_NAME;
+  const own = lowered(block.paras[i], block, i), words = isArticle() ? own : printed(own), before = block.paras[i - 1] ?? "", named = (block.heads.has(i) || i === block.page.title_at) && words.length < LONGEST_NAME;
   if (isArticle()) return { words, look: named ? "head" : "" };
   if (named) {
-    // The last word of a name is not left alone on a line.
     const lines = words.replaceAll("\v", "\n"), name = words.split(" ").length > 3 ? lines.replace(/ (?=\S+$)/, "\u00a0") : lines;
     const drawing = block.drawings?.get(i), look = drawing === undefined ? "head" : drawing.startsWith("/") ? "head drawn pictured plate" : /\./.test(drawing) ? "head drawn pictured" : "head drawn";
     return CHAPTER.test(words) ? { words: name.replace(CHAPTER, "$1\n"), look: `${look} parted`, drawing } : { words: name, look, drawing };
   }
   if (STARS.test(words)) return { words: STARS.test(before) ? "" : words, look: "rest" };
   const drawing = block.drawings?.get(i), scene = !drawing ? "" : drawing.startsWith("/") ? " scene plate" : " scene";
+  const letter = written(block.paras[i], block.heads.has(i - 1), before);
+  if (letter) return { words: together(words.replaceAll("\v", "\n")), look: `${letter}${scene}`, drawing };
   if (words.includes("\v")) return { words: words.replaceAll("\v", "\n"), look: `verse${scene}`, drawing };
-  return { words, look: block.heads.has(i - 1) && words.length > BIG_ROOM && BIG.test(words) ? "grand" : scene.trim(), drawing };
+  // Printers leave out the quotation mark before a large first letter. A space at the start is not drawn.
+  const grand = words.length > BIG_ROOM && BIG.test(words) && (block.heads.has(i - 1) || block.heads.has(i - 2) && written(block.paras[i - 1], true) === "label");
+  return grand ? { words: together(words.replace(/^[“‘]/, " ")), look: "grand", drawing, quote: /^[“‘]/.exec(words)?.[0] } : { words: together(words), look: scene.trim(), drawing };
 }
 
 // An empty name is a drawing that is still on its way.
@@ -193,10 +216,9 @@ export async function chapterAt(id, i) {
   }
   return chapters.get(key);
 }
-// Turns "CHAPTER III. THE STORM" into "Chapter III".
 export function shortName(title) {
-  const name = title.split(/[.:—]/)[0].trim().slice(0, 28);
-  return name !== name.toUpperCase() ? name : name.split(" ").map(word => /^[IVXLC]+$/.test(word) ? word : word[0] + word.slice(1).toLowerCase()).join(" ");
+  const name = (title.split(/[.:—]/).find(part => part.trim()) ?? "").trim().slice(0, 28);
+  return name !== name.toUpperCase() ? name : name.split(/\s+/).map(word => /^[IVXLC]+$/.test(word) ? word : word.slice(0, 1) + word.slice(1).toLowerCase()).join(" ");
 }
 
 // The reader's own underlines and bookmarks, each with its page, its paragraph and the language it was made in.
@@ -207,7 +229,8 @@ export function underline(line) {
   at < 0 ? memory.lines.push({ ...line, language: shown() }) : memory.lines.splice(at, 1);
 }
 const STOPS = [". ", "? ", "! ", "। ", "; ", ".” ", "?” ", "!” "];
-export function sentenceAt(words, from, to) {
+export function sentenceAt(text, from, to) {
+  const words = text.replaceAll("\u00a0", " ");
   const start = Math.max(0, ...STOPS.map(stop => { const at = words.lastIndexOf(stop, from - 1); return at < 0 || at + stop.length > from ? 0 : at + stop.length; }));
   const ends = STOPS.map(stop => words.indexOf(stop, to - 1)).filter(at => at >= 0).map(at => at + 1);
   return { from: start, to: ends.length ? Math.min(...ends) + (/[”"’]/.test(words[Math.min(...ends)]) ? 1 : 0) : words.length };

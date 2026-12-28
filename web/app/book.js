@@ -4,7 +4,7 @@ import { hush, setMood, stay, tell, trouble } from "./mood.js";
 import { chapterAt, draw as sketch, first, languageOf, last, LETTER, load, mine, numberOf, onItsWay, open, prepare, same, sentenceAt, setting, shortName, shown, stayed, trace, underline, wordless } from "./text.js";
 import { during } from "./wait.js";
 
-const GAP = 40, STRIPS = 9, MOST_LOADED = 40, NARROWEST = 16, WIDEST = 600, EVEN = 22, TRIES = 5, LOW_ROWS = 15, SCENE_ROWS = 9, LEAST_SCENE = 6, DRAWN_ROWS = 12, WORDS_BELOW = 4;
+const GAP = 40, STRIPS = 9, MOST_LOADED = 40, NARROWEST = 16, WIDEST = 600, EVEN = 22, TRIES = 5, LOW_ROWS = 15, SCENE_ROWS = 9, LEAST_SCENE = 6, DRAWN_ROWS = 12, WORDS_BELOW = 4, GRAND_ROWS = 3, LOOSE = ["verse", "dated", "greeting"];
 const box = $("book");
 const book = { at: 0, odd: 0, single: false, wide: 0, high: 0, flow: null, blocks: [], rows: [], columns: [], leaf: null, fresh: new Set(), angle: 0, turning: 0, sum: 0 };
 let explain = () => {}, moved = () => {};
@@ -60,7 +60,7 @@ export function lying() {
 }
 
 function spot(el, offset) {
-  const node = el.firstChild, range = document.createRange(), at = Math.min(offset, node.length - 1);
+  const node = el.firstChild, range = document.createRange(), at = Math.min(Math.max(offset, node.data.search(/\S/)), node.length - 1);
   range.setStart(node, at);
   range.setEnd(node, at + 1);
   return range;
@@ -68,24 +68,30 @@ function spot(el, offset) {
 const columnAt = left => Math.max(0, Math.floor((left - book.flow.getBoundingClientRect().left + 2) / (book.wide + GAP)));
 const columnOf = (row, offset) => columnAt(spot(row.el, offset).getBoundingClientRect().left);
 
+// Begins a chapter with letters of the usual size, and with the quotation mark that a large one leaves out.
+function small({ el, quote }) {
+  if (!el.classList.contains("grand")) return;
+  el.classList.remove("grand");
+  if (quote) el.firstChild.data = quote + el.firstChild.data.slice(1);
+}
 // Lays the loaded pages out in columns that nobody sees, and notes which lines each paper page shows.
 function lay() {
   const line = parseFloat(box.style.getPropertyValue("--row"));
   const flow = book.flow = make("div", "", "flow");
   flow.lang = shown();
   book.rows = book.blocks.flatMap(block => block.state === "ready"
-    ? block.paras.map((_, i) => setting(block, i)).map(({ words, look, drawing }, i) => ({ id: block.id, i, drawing, el: Object.assign(make("p", words, look), { lang: languageOf(block, i) }, block.heads.has(i) && { role: "heading", ariaLevel: 3 }) })).filter(row => row.el.firstChild)
+    ? block.paras.map((_, i) => setting(block, i)).map(({ words, look, drawing, quote }, i) => ({ id: block.id, i, drawing, quote, el: Object.assign(make("p", words, look), { lang: languageOf(block, i) }, block.heads.has(i) && { role: "heading", ariaLevel: 3 }) })).filter(row => row.el.firstChild)
     : [{ id: block.id, i: 0, el: wordless(block, retry), plain: true }]);
   // Kept on the paragraph itself, because a page is drawn without the heading before it.
   book.rows.forEach(({ el, id, i, drawing }, n) => {
     // The large first letter needs three lines beside it on the same page.
-    if (book.high < DRAWN_ROWS * line) el.classList.remove("drawn", "pictured", "grand", "scene", "plate");
+    if (book.high < DRAWN_ROWS * line) { el.classList.remove("drawn", "pictured", "scene", "plate"); small(book.rows[n]); }
     else sketch(el, id, i, drawing);
     const is = (at, look) => Boolean(book.rows[at]?.el.classList.contains(look)), after = is(n - 1, "head");
     if (is(n, "head")) el.classList.add(...after ? [] : ["begins"], ...is(n + 1, "head") ? [] : ["ends"]);
     else if (after) el.classList.add("opens");
     // The space around a poem is always above a paragraph: a last line would take space below it along to the next page.
-    else if (n && !is(n, "rest") && !is(n - 1, "rest") && (is(n, "verse") || is(n - 1, "verse"))) el.classList.add("starts");
+    else if (n && !is(n, "rest") && !is(n - 1, "rest") && (LOOSE.some(look => is(n, look)) || is(n - 1, "verse") || is(n - 1, "farewell") && !is(n, "farewell"))) el.classList.add("starts");
   });
   for (const id of book.fresh) book.rows.find(row => row.id === id)?.el.classList.add("fresh");
   const shifted = book.shift && book.rows.find(row => row.id === book.shift.id)?.el;
@@ -122,6 +128,9 @@ function lay() {
   for (const [el, high, below] of heads) el.style.paddingBottom = `${below + Math.ceil(high / line - .02) * line - high}px`;
   // Columns that were already laid out can keep the old height, so they are made again.
   box.replaceChildren(flow);
+  // A large first letter is never cut in two by the end of a page.
+  const cut = book.rows.filter(({ el }) => el.matches(".grand") && el.getClientRects().length > 1 && el.getClientRects()[0].height < GRAND_ROWS * line - 1);
+  if (cut.length) { cut.forEach(small); box.replaceChildren(flow); }
   const top = flow.getBoundingClientRect().top;
   book.columns = [];
   book.rows.forEach((row, n) => {
@@ -140,6 +149,18 @@ function lay() {
 const isHere = column => column >= 0 && column < book.columns.length && book.columns[column];
 const rowOf = place => book.rows.find(row => row.id === place.id && row.i >= (place.i ?? 0)) ?? book.rows.find(row => row.id === place.id) ?? book.rows[0];
 
+// The title over the left page and the chapter over the right one, as in a printed book. A page on which a chapter begins has neither.
+function margins(here, column, side) {
+  const { id, i } = book.rows[here.from], over = make("small", "", "over"), under = make("small", "", "under"), left = side === "left";
+  over.ariaHidden = under.ariaHidden = true;
+  if (left) over.textContent = open.item.title;
+  const opens = book.rows.slice(here.from, here.to + 1).some((row, n) => row.el.role === "heading" && (n || !here.skip)), translated = shown() !== open.item.language;
+  if (!left) chapterAt(id, i).then(chapter => { const name = chapter?.title && !translated ? shortName(chapter.title) : ""; over.textContent = name.length > 3 && !/^[IVXLC\d]+$/.test(name) ? name : book.single ? open.item.title : ""; }, () => {});
+  // One page of the printed book can fill both sides, and then it is numbered once.
+  const beside = !left && isHere(column - 1);
+  if (!book.single && !(beside && book.rows[beside.from].id === id)) under.textContent = numberOf(id);
+  return [...opens ? [] : [over], under];
+}
 function face(column, side) {
   const page = make("div", "", `face ${side}`), here = isHere(column);
   if (!here) return page;
@@ -156,7 +177,7 @@ function face(column, side) {
   }
   clip.append(flow);
   view.append(clip);
-  page.append(view);
+  page.append(view, ...margins(here, column, side));
   return page;
 }
 

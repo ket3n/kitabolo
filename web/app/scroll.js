@@ -16,13 +16,15 @@ const paraAt = to => {
   const all = paras();
   return all.find(p => Number(p.dataset.id) === to.id && Number(p.dataset.i) >= (to.i ?? 0)) ?? all.find(p => Number(p.dataset.id) === to.id) ?? all[0];
 };
+// A space at the start is not drawn, but it counts as a letter.
+const before = p => Number(p.dataset.before ?? 0);
 function wordAt(p, offset) {
-  let at = 0;
+  let at = before(p);
   for (const word of wordsOf(p)) { at += word.textContent.length + 1; if (at > offset) return word; }
   return wordsOf(p).at(-1);
 }
 function offsetOf(word) {
-  let at = 0;
+  let at = before(word.parentNode);
   for (let el = word.previousElementSibling; el; el = el.previousElementSibling) if (el.matches("span")) at += el.textContent.length + 1;
   return at;
 }
@@ -41,7 +43,7 @@ function sectionOf(block, near) {
     const { words: set, look, drawing } = setting(block, i), words = [...set.matchAll(/(\S+)(\s*)/g)], own = block.paras[i].match(/\S+/g) ?? [];
     if (!words.length) return;
     const p = make("p", "", look), gap = near === undefined ? -1 : i - near + 1;
-    Object.assign(p.dataset, { id: block.id, i });
+    Object.assign(p.dataset, { id: block.id, i, before: set.search(/\S/) });
     draw(p, block.id, i, drawing);
     trace(p);
     p.lang = languageOf(block, i);
@@ -391,7 +393,7 @@ export function closeNote() {
 }
 function note(word, asked) {
   closeNote();
-  const el = make("aside", "", "note"), body = make("div"), p = word.parentNode, offset = offsetOf(word), words = wordsOf(p).map(w => w.textContent).join(" ");
+  const el = make("aside", "", "note"), body = make("div"), p = word.parentNode, offset = offsetOf(word), words = " ".repeat(before(p)) + wordsOf(p).map(w => w.textContent).join(" ");
   const line = { id: Number(p.dataset.id), i: Number(p.dataset.i), ...sentenceAt(words, offset, offset + word.textContent.length) };
   word.classList.add("asked");
   word.tabIndex = -1;

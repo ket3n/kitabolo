@@ -9,6 +9,39 @@ const CHOOSE: &str = "Name the one or two that fit the wish best, each with its 
 const ONLY: &str = "Give its place in the list and its title, say in a few words why it fits, then ask whether to open it.";
 const OPENS: &str =
     "Say that you are opening it now, with its title but without its number. Ask nothing.";
+/// Told of a time that nobody named, the model speaks of one all the same.
+const TIME: &str = " When a result takes much longer than the time they named, say that its beginning can be read in that time.";
+const TIMES: [&str; 29] = [
+    "minute",
+    "minit",
+    "minat",
+    "hour",
+    "ghant",
+    "मिनट",
+    "मिनिट",
+    "घंट",
+    "घण्ट",
+    "तास",
+    "মিনিট",
+    "ঘণ্ট",
+    "ঘন্ট",
+    "நிமிட",
+    "நிமிஷ",
+    "மணி நேர",
+    "నిమిష",
+    "గంట",
+    "ನಿಮಿಷ",
+    "ಗಂಟೆ",
+    "મિનિટ",
+    "મિનટ",
+    "કલાક",
+    "ਮਿੰਟ",
+    "ਘੰਟ",
+    "മിനി",
+    "മണിക്കൂ",
+    "ମିନିଟ",
+    "ଘଣ୍ଟ",
+];
 const NEAR: &str =
     "You could not find exactly what they described, and these only come close. Say that first.";
 const BRIEFLY: &str = "one sentence of at most 12 words";
@@ -161,11 +194,14 @@ fn introduction(
     sold: Option<&str>,
     language: &str,
 ) -> Option<(String, Value)> {
+    // In Gujarati "artist" begins with the word for an hour.
+    let low = wish.to_lowercase().replace("કલાકાર", "");
+    let timed = TIMES.iter().any(|word| low.contains(word));
     let listed: Vec<Value> = results
         .iter()
         .enumerate()
         .filter(|(_, r)| matches!(r.way, Way::Here | Way::Bring))
-        .map(|(n, r)| json!({"number": n + 1, "title": r.title, "by": r.by, "note": r.why, "minutes_to_read": r.minutes}))
+        .map(|(n, r)| json!({"number": n + 1, "title": r.title, "by": r.by, "note": r.why, "minutes_to_read": r.minutes.filter(|_| timed)}))
         .collect();
     let task = match listed.len() {
         0 => return None,
@@ -182,6 +218,7 @@ fn introduction(
         .replace("{task}", task)
         .replace("{length}", if task == OPENS { BRIEFLY } else { FULLY })
         .replace("{near}", first)
+        .replace("{time}", if timed && task != OPENS { TIME } else { "" })
         .replace("{language}", language);
     let data = json!({"wish": wish, "sold": sold, "results": listed});
     Some((system, data))
@@ -222,6 +259,24 @@ mod tests {
             result["way"] = way.into();
         }
         serde_json::from_value(result).unwrap()
+    }
+
+    #[test]
+    fn speaks_of_reading_time_only_when_the_wish_names_one() {
+        let mut book = shown("Kim", "");
+        book.minutes = Some(300);
+        let books = [book];
+        for (wish, timed) in [
+            ("I have ten minutes", true),
+            ("मेरे पास दस मिनट हैं", true),
+            ("ஒரு மணி நேரம் இருக்கிறது", true),
+            ("the part where Jim hides", false),
+            ("એક કલાકારની વાર્તા", false),
+        ] {
+            let (system, data) = introduction(wish, &books, false, false, None, "English").unwrap();
+            assert_eq!(system.contains(TIME), timed, "{wish}");
+            assert_eq!(data["results"][0]["minutes_to_read"].is_null(), !timed);
+        }
     }
 
     #[test]

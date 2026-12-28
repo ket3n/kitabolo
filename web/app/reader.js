@@ -312,9 +312,10 @@ export async function relay() { if (reading() && held()) await paper.resized(); 
 
 // Opens the book offered to new readers, at the first words of its story.
 export async function openExample({ first, title, author, pages }) {
+  const { view: from } = document.body.dataset;
   try {
     const story = await get(`/api/page/${first}/go/story`);
-    if (document.body.dataset.view !== "home") return;
+    if (document.body.dataset.view !== from) return;
     await begin({ kind: "book", first, title, by: author, of: pages, id: story?.id ?? first, i: story?.heading ?? story?.scene ?? 0 });
   } catch (error) { trouble(error, [[t("retry"), () => { hush(); openExample({ first, title, author, pages }); }]], 0); }
 }

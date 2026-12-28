@@ -45,7 +45,7 @@ addEventListener("storage", e => {
 });
 
 const body = document.body;
-export const state = { labels: {}, languages: [], hello: null, greeting: null, asking: null, dressed: null };
+export const state = { labels: {}, languages: [], hello: null, greeting: null, asking: null, dressed: null, examples: [] };
 export const reading = () => body.dataset.view === "read";
 export const isArticle = () => body.dataset.kind === "article";
 export const own = () => body.dataset.mode === "own";

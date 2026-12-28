@@ -47,8 +47,8 @@ use tokio::sync::OwnedSemaphorePermit;
 
 /// How the page marks a book that was found before but not read.
 const NEVER_OPENED: &str = ", never opened, found earlier for: ";
-/// Alice’s Adventures in Wonderland, by its number at Project Gutenberg.
-const EXAMPLE: u32 = 11;
+/// Well-known books to start with, one for each look, by their numbers at Project Gutenberg.
+const EXAMPLES: [u32; 7] = [120, 345, 11, 1342, 1661, 236, 35];
 const MOST_CHAT: usize = 8;
 const MOST_INTRODUCED: usize = 5;
 /// Steps that the planner reads into mere talk, such as "I finished that book and did not like it".
@@ -277,16 +277,16 @@ async fn info(desk: Desk) -> Json<Value> {
         .collect();
     let library = &desk.app.shelf.library;
     Json(
-        json!({"books": library.books.len(), "pages": library.page_count(), "languages": languages, "hello": hello, "example": example(library)}),
+        json!({"books": library.books.len(), "pages": library.page_count(), "languages": languages, "hello": hello, "examples": examples(library)}),
     )
 }
 
-/// A well-known book that a new reader can open with one tap.
-fn example(library: &Library) -> Option<Value> {
-    let book = library.books.iter().find(|b| b.id == EXAMPLE)?;
-    Some(
-        json!({"first": book.first, "title": book.title, "author": book.author, "pages": book.pages}),
-    )
+fn examples(library: &Library) -> Vec<Value> {
+    EXAMPLES
+        .iter()
+        .filter_map(|id| library.books.iter().find(|b| b.id == *id))
+        .map(|b| json!({"first": b.first, "title": b.title, "author": b.author, "pages": b.pages}))
+        .collect()
 }
 
 /// The credits this reader has used today, and the most they may use, or null.

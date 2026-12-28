@@ -1,4 +1,4 @@
-import { $, button, call, fly, get, make, memory, remember, still, t } from "./base.js";
+import { $, button, call, fly, get, make, memory, remember, state, still, t } from "./base.js";
 import { cover, line, small, where } from "./covers.js";
 import { confirm, moment, setMood, tell, trouble } from "./mood.js";
 import { enter, showsAs, forgetPlace } from "./trail.js";
@@ -6,8 +6,9 @@ import { clear, view } from "./view.js";
 
 const RECENT = 3, UNDO_TIME = 7000;
 const recent = $("recent"), standing = $("standing"), GLIDE = "cubic-bezier(.45,.05,.2,1)";
-let own = [], take = () => {};
+let own = [], take = () => {}, tryOut = () => {};
 export function onTake(open) { take = open; }
+export function onTry(open) { tryOut = open; }
 
 export const known = first => memory.shelf.find(item => item.first === first);
 export function touch(item) {
@@ -32,7 +33,21 @@ export function added(book) {
   return known(item.first) ?? touch(item);
 }
 
+// The books anyone may start with, without those that are already on the shelf.
+function toTry() {
+  return state.examples.filter(book => !known(book.first)).map(book => {
+    const li = make("li"), open = button("", () => tryOut(book), "try");
+    open.setAttribute("aria-label", `${book.title}, ${book.author}`);
+    open.lang = "en-IN";
+    open.append(cover({ title: book.title, by: book.author }));
+    li.append(open);
+    return li;
+  });
+}
 export function draw() {
+  const some = toTry();
+  $("example").hidden = !some.length;
+  $("example").lastElementChild.replaceChildren(...some);
   const last = memory.shelf.filter(item => (item.at > 1 || item.part > 0 || item.i > 0 || item.offset > 0) && !item.done).slice(0, RECENT);
   recent.hidden = !last.length;
   recent.querySelector("ol").replaceChildren(...last.map((item, n) => {
@@ -71,6 +86,10 @@ function drawAll() {
     return [make("h3", name), ul];
   };
   standing.replaceChildren(...items.length ? [...group("book", t("books"), "books"), ...group("article", t("articles"), "articles")] : [make("p", t("empty_shelf"))]);
+  const some = toTry(), list = make("ul", "", "books tries");
+  if (!some.length) return;
+  list.append(...some);
+  standing.append(make("h3", t("try_books")), list);
 }
 
 const leaving = new Map(), deleting = new Set();

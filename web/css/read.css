@@ -35,7 +35,6 @@ body:not([data-view=read]) :is(#reader, #book) { display: none; }
 [data-kind=book] :is(#text, .flow) p.scene::before { content: ""; display: block; }
 [data-kind=book] :is(#text, .flow) p.drawn::after, [data-kind=book] :is(#text, .flow) p.scene::before { mask: var(--sketch) center / contain no-repeat luminance; }
 [data-kind=book] :is(#text, .flow) p.inked::after, [data-kind=book] :is(#text, .flow) p.inked::before { animation: ink 1.7s .5s cubic-bezier(.4, 0, .3, 1) both; animation-delay: calc(.5s + var(--gone, 0s)); }
-[data-kind=book] :is(#text, .flow) p.drawing::after { content: attr(data-wait); content: attr(data-wait) / ""; display: grid; place-content: center; mask: none; font: 460 15px/1.4 Anek, sans-serif; color: var(--soft); background: linear-gradient(var(--tint), var(--tint)) 50% 72% / 120px 1.5px no-repeat; animation: pen 1.6s ease-in-out infinite; }
 @keyframes ink { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
 @keyframes pen { from { background-size: 0 1.5px; background-position: calc(50% - 60px) 72%; } 50% { background-size: 120px 1.5px; background-position: 50% 72%; } to { background-size: 0 1.5px; background-position: calc(50% + 60px) 72%; } }
 [data-kind=book] #text p.drawn::after { height: 104px; margin-top: 9px; }
@@ -46,6 +45,8 @@ body:not([data-view=read]) :is(#reader, #book) { display: none; }
 /* Pictures with greys or colours of their own. White paper in them takes the colour of the page. */
 [data-kind=book] :is(#text, .flow) p.plate.head::after, [data-kind=book] :is(#text, .flow) p.plate.scene::before { mask: none; background: var(--sketch) center / contain no-repeat var(--bg); background-blend-mode: multiply; }
 [data-paper=night] :is(#text, .flow) p.plate.head::after, [data-paper=night] :is(#text, .flow) p.plate.scene::before { background-color: #0000; background-blend-mode: normal; filter: brightness(.72); }
+[data-paper=night] :is(#text, .flow) p.lost.lost.head::after, [data-paper=night] :is(#text, .flow) p.lost.lost.scene::before { mask: var(--sketch) center / contain no-repeat luminance; background: var(--ink); filter: none; }
+[data-kind=book] :is(#text, .flow) p.drawing.drawing.head::after, [data-kind=book] :is(#text, .flow) p.drawing.drawing.scene::before { content: attr(data-wait); content: attr(data-wait) / ""; display: grid; place-content: center; mask: none; font: 460 15px/1.4 Anek, sans-serif; color: var(--soft); background: linear-gradient(var(--tint), var(--tint)) 50% 72% / 120px 1.5px no-repeat; animation: pen 1.6s ease-in-out infinite; filter: none; }
 [data-kind=book] :is(#text, .flow) p.rest { font-size: 0; line-height: 0; }
 [data-kind=book] :is(#text, .flow) p.grand { text-indent: 0; }
 [data-kind=book] :is(#text, .flow) p.grand::first-letter { float: left; height: calc(var(--row) * 3); margin-top: calc(var(--row) * -.31); padding-right: .06em; font-size: calc(var(--row) * 3.6); font-weight: 460; line-height: calc(var(--row) * 3); color: color-mix(in srgb, var(--cloth) 50%, var(--ink)); }
@@ -167,7 +168,7 @@ body:not([data-view=read]) :is(#reader, #book) { display: none; }
   [data-kind=article] #named { min-width: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-  [data-kind=book] :is(#text, .flow) p:is(.inked, .drawing)::after, [data-kind=book] :is(#text, .flow) p.inked::before { animation: none; }
+  [data-kind=book] :is(#text, .flow) p.inked::after, [data-kind=book] :is(#text, .flow) p.inked::before, [data-kind=book] :is(#text, .flow) p.drawing.drawing.head::after, [data-kind=book] :is(#text, .flow) p.drawing.drawing.scene::before { animation: none; }
   #marker, #text { transition: none; }
 }
 

@@ -398,7 +398,7 @@ async fn file(State(app): State<Arc<App>>, uri: Uri, asked: HeaderMap) -> Respon
         return StatusCode::NOT_FOUND.into_response();
     };
     let tag = format!("\"{}\"", &desk::digest(&bytes)[..16]);
-    let keep = if path.starts_with("fonts/") {
+    let keep = if path.starts_with("fonts/") || path.starts_with("sketch/") {
         "max-age=2592000"
     } else {
         "no-cache"

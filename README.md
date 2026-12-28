@@ -47,7 +47,7 @@ The browser sends the reader’s words together with the current screen and rece
 
 | Reading task | Sarvam integration |
 | --- | --- |
-| Hear the reader | **Saaras** (`saaras:v4`) transcribes speech. **Prism** (`sarvam-prism`) helps identify the request and distinguish it from nearby conversation. It also checks that suggested books suit the request. For a chapter opening, it picks a small drawing from a fixed set, or none. |
+| Hear the reader | **Saaras** (`saaras:v4`) transcribes speech. **Prism** (`sarvam-prism`) helps identify the request and distinguish it from nearby conversation. It also checks that suggested books suit the request. For a chapter opening, it picks a small drawing from a fixed set. |
 | Hold a conversation | **Sarvam-105B** (`sarvam-105b`) plans actions, suggests books, introduces results, answers questions and translates text. `gemma4` is a fallback for selected requests. |
 | Find a scene across languages | **EmbeddingGemma 2** (`embeddinggemma-2`) retrieves passages by meaning alongside a local full-text index. **Prism** then compares the likely pages and helps pick the one where the scene takes place. |
 | Read a scan | **Document AI** (`sarvam-vision-v1`) extracts text from page images and scanned PDFs. |

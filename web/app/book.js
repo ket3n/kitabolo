@@ -1,10 +1,10 @@
 import { $, button, held, letterSize, lettersFor, make, memory, nap, reading, remember, state, still, t } from "./base.js";
 import { cover } from "./covers.js";
 import { hush, setMood, stay, tell, trouble } from "./mood.js";
-import { chapterAt, draw as sketch, first, languageOf, last, LETTER, load, mine, numberOf, onItsWay, open, prepare, same, sentenceAt, setting, shortName, shown, stayed, underline, wordless } from "./text.js";
+import { chapterAt, draw as sketch, first, languageOf, last, LETTER, load, mine, numberOf, onItsWay, open, prepare, same, sentenceAt, setting, shortName, shown, stayed, trace, underline, wordless } from "./text.js";
 import { during } from "./wait.js";
 
-const GAP = 40, STRIPS = 9, MOST_LOADED = 40, NARROWEST = 16, WIDEST = 600, EVEN = 22, TRIES = 5, DRAWN_ROWS = 15;
+const GAP = 40, STRIPS = 9, MOST_LOADED = 40, NARROWEST = 16, WIDEST = 600, EVEN = 22, TRIES = 5, LOW_ROWS = 15, DRAWN_ROWS = 12;
 const box = $("book");
 const book = { at: 0, odd: 0, single: false, wide: 0, high: 0, flow: null, blocks: [], rows: [], columns: [], leaf: null, fresh: new Set(), angle: 0, turning: 0, sum: 0 };
 let explain = () => {}, moved = () => {};
@@ -48,6 +48,7 @@ function measure(code = shown()) {
   book.from = top + (room - high) / 2;
   for (const [name, value] of Object.entries({ letters: size, from: book.from, page, high, side, above: above + (high - above - below - book.high) / 2, text: book.wide, lines: book.high, row: line })) box.style.setProperty(`--${name}`, `${value}px`);
   box.classList.toggle("single", book.single);
+  box.classList.toggle("low", book.high < LOW_ROWS * line);
   // Even edges tear holes into the lines when they are short or when long words cannot be split.
   box.classList.toggle("even", book.wide >= size * EVEN && splits(code));
 }
@@ -76,9 +77,9 @@ function lay() {
     ? block.paras.map((_, i) => setting(block, i)).map(({ words, look, drawing }, i) => ({ id: block.id, i, drawing, el: Object.assign(make("p", words, look), { lang: languageOf(block, i) }, block.heads.has(i) && { role: "heading", ariaLevel: 3 }) })).filter(row => row.el.firstChild)
     : [{ id: block.id, i: 0, el: wordless(block, retry), plain: true }]);
   // Kept on the paragraph itself, because a page is drawn without the heading before it.
-  book.rows.forEach(({ el, drawing }, n) => {
+  book.rows.forEach(({ el, id, i, drawing }, n) => {
     if (book.high < DRAWN_ROWS * line) el.classList.remove("drawn");
-    else sketch(el, drawing);
+    else sketch(el, id, i, drawing);
     const is = (at, look) => Boolean(book.rows[at]?.el.classList.contains(look)), after = is(n - 1, "head");
     if (is(n, "head")) el.classList.add(...after ? [] : ["begins"], ...is(n + 1, "head") ? [] : ["ends"]);
     else if (after) el.classList.add("opens");
@@ -133,6 +134,7 @@ function face(column, side) {
     const p = book.rows[n].el.cloneNode(true);
     p.classList.remove("fresh");
     p.dataset.row = n;
+    trace(p);
     flow.append(p);
   }
   clip.append(flow);

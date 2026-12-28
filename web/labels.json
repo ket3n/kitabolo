@@ -313,7 +313,8 @@
     "cancel": "Cancel",
     "page_colour": "Page colour",
     "paper_old": "Old paper",
-    "paper_green": "Soft green paper"
+    "paper_green": "Soft green paper",
+    "drawing_wait": "Drawing for you…"
   },
   "hi-IN": {
     "add_own": "अपनी किताब जोड़ें",
@@ -629,7 +630,8 @@
     "cancel": "रद्द करें",
     "page_colour": "पन्ने का रंग",
     "paper_old": "पुराना काग़ज़",
-    "paper_green": "हल्का हरा काग़ज़"
+    "paper_green": "हल्का हरा काग़ज़",
+    "drawing_wait": "आपके लिए चित्र बन रहा है…"
   },
   "mr-IN": {
     "add_own": "स्वतःचं पुस्तक जोडा",
@@ -945,7 +947,8 @@
     "cancel": "रद्द करा",
     "page_colour": "पानाचा रंग",
     "paper_old": "जुना कागद",
-    "paper_green": "फिकट हिरवा कागद"
+    "paper_green": "फिकट हिरवा कागद",
+    "drawing_wait": "तुमच्यासाठी चित्र काढत आहे…"
   },
   "ta-IN": {
     "add_own": "உங்கள் புத்தகத்தைச் சேருங்கள்",
@@ -1261,7 +1264,8 @@
     "cancel": "ரத்து செய்",
     "page_colour": "பக்கத்தின் நிறம்",
     "paper_old": "பழைய தாள்",
-    "paper_green": "வெளிர் பச்சைத் தாள்"
+    "paper_green": "வெளிர் பச்சைத் தாள்",
+    "drawing_wait": "உங்களுக்காக வரைகிறேன்…"
   },
   "bn-IN": {
     "add_own": "নিজের একটা বই যোগ করুন",
@@ -1577,7 +1581,8 @@
     "cancel": "বাতিল করুন",
     "page_colour": "পাতার রং",
     "paper_old": "পুরোনো কাগজ",
-    "paper_green": "হালকা সবুজ কাগজ"
+    "paper_green": "হালকা সবুজ কাগজ",
+    "drawing_wait": "আপনার জন্য ছবি আঁকছি…"
   },
   "te-IN": {
     "add_own": "మీ పుస్తకం జోడించండి",
@@ -1893,7 +1898,8 @@
     "cancel": "రద్దు చేయి",
     "page_colour": "పేజీ రంగు",
     "paper_old": "పాత కాగితం",
-    "paper_green": "లేత ఆకుపచ్చ కాగితం"
+    "paper_green": "లేత ఆకుపచ్చ కాగితం",
+    "drawing_wait": "మీ కోసం బొమ్మ గీస్తున్నాను…"
   },
   "kn-IN": {
     "add_own": "ನಿಮ್ಮ ಪುಸ್ತಕ ಸೇರಿಸಿ",
@@ -2209,7 +2215,8 @@
     "cancel": "ರದ್ದುಮಾಡಿ",
     "page_colour": "ಪುಟದ ಬಣ್ಣ",
     "paper_old": "ಹಳೆಯ ಕಾಗದ",
-    "paper_green": "ತಿಳಿ ಹಸಿರು ಕಾಗದ"
+    "paper_green": "ತಿಳಿ ಹಸಿರು ಕಾಗದ",
+    "drawing_wait": "ನಿಮಗಾಗಿ ಚಿತ್ರ ಬಿಡಿಸುತ್ತಿದ್ದೇನೆ…"
   },
   "gu-IN": {
     "add_own": "તમારું પુસ્તક ઉમેરો",
@@ -2525,7 +2532,8 @@
     "cancel": "રદ કરો",
     "page_colour": "પાનાનો રંગ",
     "paper_old": "જૂનો કાગળ",
-    "paper_green": "આછો લીલો કાગળ"
+    "paper_green": "આછો લીલો કાગળ",
+    "drawing_wait": "તમારા માટે ચિત્ર દોરું છું…"
   },
   "pa-IN": {
     "add_own": "ਆਪਣੀ ਕਿਤਾਬ ਜੋੜੋ",
@@ -2841,7 +2849,8 @@
     "cancel": "ਰੱਦ ਕਰੋ",
     "page_colour": "ਪੰਨੇ ਦਾ ਰੰਗ",
     "paper_old": "ਪੁਰਾਣਾ ਕਾਗ਼ਜ਼",
-    "paper_green": "ਹਲਕਾ ਹਰਾ ਕਾਗ਼ਜ਼"
+    "paper_green": "ਹਲਕਾ ਹਰਾ ਕਾਗ਼ਜ਼",
+    "drawing_wait": "ਤੁਹਾਡੇ ਲਈ ਤਸਵੀਰ ਬਣ ਰਹੀ ਹੈ…"
   },
   "ml-IN": {
     "add_own": "നിങ്ങളുടെ സ്വന്തം പുസ്തകം ചേർക്കുക",
@@ -3157,7 +3166,8 @@
     "cancel": "റദ്ദാക്കുക",
     "page_colour": "പേജിന്റെ നിറം",
     "paper_old": "പഴയ പേപ്പർ",
-    "paper_green": "ഇളം പച്ച പേപ്പർ"
+    "paper_green": "ഇളം പച്ച പേപ്പർ",
+    "drawing_wait": "നിങ്ങൾക്കായി ചിത്രം വരയ്ക്കുന്നു…"
   },
   "or-IN": {
     "add_own": "ନିଜ ବହି ଯୋଡ଼ନ୍ତୁ",
@@ -3473,6 +3483,7 @@
     "cancel": "ବାତିଲ କରନ୍ତୁ",
     "page_colour": "ପୃଷ୍ଠାର ରଙ୍ଗ",
     "paper_old": "ପୁରୁଣା କାଗଜ",
-    "paper_green": "ହାଲୁକା ସବୁଜ କାଗଜ"
+    "paper_green": "ହାଲୁକା ସବୁଜ କାଗଜ",
+    "drawing_wait": "ଆପଣଙ୍କ ପାଇଁ ଚିତ୍ର ଆଙ୍କୁଛି…"
   }
 }

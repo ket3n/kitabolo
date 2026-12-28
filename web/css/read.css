@@ -32,6 +32,8 @@ body:not([data-view=read]) :is(#reader, #book) { display: none; }
 [data-kind=book] :is(#text, .flow) p.head { font-weight: 540; text-wrap: pretty; }
 [data-kind=book] :is(#text, .flow) p.parted::first-line { font: 560 .6em Anek, sans-serif; color: var(--tint); }
 [data-kind=book] :is(#text, .flow) p.head::after, [data-kind=book] :is(#text, .flow) p.rest::before { content: ""; display: block; background: var(--tint); mask: url(/line.svg) center / 88px auto no-repeat; }
+[data-kind=book] :is(#text, .flow) p.drawn::after { mask: var(--sketch) center / contain no-repeat; }
+[data-kind=book] #text p.drawn::after { height: 104px; }
 [data-kind=book] :is(#text, .flow) p.rest { font-size: 0; line-height: 0; }
 [data-kind=book] :is(#text, .flow) p.grand { text-indent: 0; }
 [data-kind=book] :is(#text, .flow) p.grand::first-letter { float: left; height: calc(var(--row) * 3); margin-top: calc(var(--row) * -.31); padding-right: .06em; font-size: calc(var(--row) * 3.6); font-weight: 460; line-height: calc(var(--row) * 3); color: var(--tint); }
@@ -81,6 +83,7 @@ body:not([data-view=read]) :is(#reader, #book) { display: none; }
 .flow p.head { font-size: 1.45em; line-height: calc(var(--row) * 1.25); break-inside: avoid; break-after: avoid; }
 .flow p.head::after { height: var(--row); margin-top: calc(var(--row) * .25); }
 .flow p.head:not(.ends)::after { content: none; }
+.flow p.drawn::after { height: calc(var(--row) * 4); }
 .flow p.rest { padding: calc(var(--row) * .5) 0; break-inside: avoid; }
 .flow p.rest::before { height: var(--row); }
 .flow p.verse { padding-left: 1.6em; }

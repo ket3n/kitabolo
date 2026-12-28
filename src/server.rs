@@ -337,6 +337,17 @@ async fn chapter(
     Ok(Json(json!({"title": title, "next": next})))
 }
 
+async fn sketch(
+    desk: Desk,
+    Param(id): Param<u32>,
+    Query(place): Query<Place>,
+) -> Result<Json<Value>, Fail> {
+    desk.pace(Kind::Read)?;
+    let page = desk.page(id)?;
+    let sketch = desk.sketch(&page, place.scene.unwrap_or(0)).await?;
+    Ok(Json(json!({"sketch": sketch})))
+}
+
 /// Serves the page that is built in, or the folder named in `KITABOLO_PAGES`.
 async fn file(State(app): State<Arc<App>>, uri: Uri, asked: HeaderMap) -> Response {
     let path = uri.path().trim_start_matches('/');
@@ -1714,6 +1725,7 @@ async fn serve(dir: &Path) -> Result<()> {
         .route("/api/page/{id}/part/{part}", get(part))
         .route("/api/page/{id}/translate", get(translate))
         .route("/api/page/{id}/contents", get(contents))
+        .route("/api/page/{id}/sketch", get(sketch))
         .route("/api/speak", post(speak))
         .route_layer(from_fn_with_state(app.clone(), timed))
         .layer(from_fn_with_state(hosts, only_ours))

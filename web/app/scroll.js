@@ -1,6 +1,6 @@
 import { $, button, get, isArticle, lettersFor, make, memory, minutes, own, reading, remember, send, still, t } from "./base.js";
 import { aloud, confirm, hush, moodNow, setMood, tell, trouble } from "./mood.js";
-import { first, languageOf, last, load, mine, numberOf, open, prepare, same, sentenceAt, setting, shown, stayed, underline, wordless } from "./text.js";
+import { draw, first, languageOf, last, load, mine, numberOf, open, prepare, same, sentenceAt, setting, shown, stayed, underline, wordless } from "./text.js";
 import { halt, sing, speak, voice } from "./voice.js";
 
 const SCENE_LETTERS = 700, SHORT_SCENE = 450, MOST_WORDLESS = 3, ABOVE = 60;
@@ -38,10 +38,11 @@ function sectionOf(block, near) {
     return section;
   }
   block.paras.forEach((_, i) => {
-    const { words: set, look } = setting(block, i), words = [...set.matchAll(/(\S+)(\s*)/g)];
+    const { words: set, look, drawing } = setting(block, i), words = [...set.matchAll(/(\S+)(\s*)/g)];
     if (!words.length) return;
     const p = make("p", "", look), gap = near === undefined ? -1 : i - near + 1;
     Object.assign(p.dataset, { id: block.id, i });
+    draw(p, drawing);
     p.lang = languageOf(block, i);
     if (block.heads.has(i)) Object.assign(p, { role: "heading", ariaLevel: 3 });
     if (gap >= 0 && gap < 3) { p.classList.add("lit"); p.style.setProperty("--i", gap); p.onanimationend = e => { if (e.target === p) p.classList.remove("lit"); }; }

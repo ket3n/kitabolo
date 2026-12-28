@@ -2,7 +2,7 @@ import { languageName } from "./locale.js";
 import { button, call, get, isArticle, make, memory, nap, paidNow, reading, send, t } from "./base.js";
 
 // After this time the original is shown until the translation arrives.
-const MOST_KEPT = 80, NEAR = 3, PATIENT = 9000;
+const MOST_KEPT = 80, NEAR = 3, PATIENT = 9000, DRAWING = 900, MOST_DRAWN = 3;
 const pages = new Map(), chapters = new Map(), coming = new Map();
 let better = () => {};
 export const onBetter = act => { better = act; };
@@ -34,6 +34,14 @@ async function translate(block, code, ahead, signal) {
     }
   } finally { paidNow(); }
 }
+// A chapter begins with a small drawing if one fits. The page does not wait long for it, and has none if it comes too late.
+async function drawings({ page, heads, drawings }) {
+  if (page.url || page.state !== "ready" || !heads.size) return;
+  const begins = [...heads].filter(i => !heads.has(i + 1)).slice(0, MOST_DRAWN), found = new Map();
+  const all = begins.map(i => get(`/api/page/${page.id}/sketch?scene=${i}`).then(({ sketch }) => { if (sketch) found.set(i, sketch); }));
+  await Promise.race([Promise.allSettled(all), nap(DRAWING)]);
+  found.forEach((sketch, i) => drawings.set(i, sketch));
+}
 async function fetchPage(id, code, again, ahead, signal) {
   let page = await get(`/api/page/${id}`);
   // Only this request may read a scanned page, which costs money, so it is never sent for a page that was not reached.
@@ -43,11 +51,12 @@ async function fetchPage(id, code, again, ahead, signal) {
     return { ...page, state };
   });
   // `raw` holds the paragraphs that are still in the language of the book.
-  const block = { id, page, state: page.state, paras: page.parts.flat(), heads: new Set(page.heads ?? []), trouble: null, late: false, raw: new Set() };
-  if (page.state !== "ready" || page.language === code) return block;
+  const block = { id, page, state: page.state, paras: page.parts.flat(), heads: new Set(page.heads ?? []), trouble: null, late: false, raw: new Set(), drawings: new Map() };
+  const drawn = drawings(block);
+  if (page.state !== "ready" || page.language === code) { await drawn; return block; }
   block.paras.forEach((_, i) => block.raw.add(i));
   const work = translate(block, code, ahead, signal);
-  if (ahead || await Promise.race([work.then(() => true), nap(PATIENT)])) { await work; return block; }
+  if (ahead || await Promise.race([work.then(() => true), nap(PATIENT)])) { await work; await drawn; return block; }
   block.late = true;
   work.catch(error => { if (error.name !== "AbortError") block.trouble = error.message; }).then(() => { block.late = false; if (!signal.aborted) better(block); });
   return block;
@@ -94,12 +103,15 @@ export function setting(block, i) {
   if (named) {
     // The last word of a name is not left alone on a line.
     const name = words.split(" ").length > 3 ? words.replace(/ (?=\S+$)/, "\u00a0") : words;
-    return CHAPTER.test(words) ? { words: name.replace(CHAPTER, "$1\n"), look: "head parted" } : { words: name, look: "head" };
+    const drawing = block.drawings?.get(i), look = drawing ? "head drawn" : "head";
+    return CHAPTER.test(words) ? { words: name.replace(CHAPTER, "$1\n"), look: `${look} parted`, drawing } : { words: name, look, drawing };
   }
   if (STARS.test(words)) return { words: STARS.test(before) ? "" : words, look: "rest" };
   if (words.includes("\v")) return { words: words.replaceAll("\v", "\n"), look: "verse" };
   return { words, look: block.heads.has(i - 1) && words.length > BIG_ROOM && BIG.test(words) ? "grand" : "" };
 }
+
+export const draw = (p, name) => { if (name) p.style.setProperty("--sketch", `url("/sketch/${name}.svg")`); };
 
 // How a page that is on its way is announced.
 export const onItsWay = () => shown() === open.item.language ? "" : t("translating", { language: languageName(shown()) });

@@ -71,6 +71,45 @@ impl std::fmt::Display for Unread {
 
 impl std::error::Error for Unread {}
 
+/// The drawings in `web/sketch` that a chapter can begin with.
+pub const SKETCHES: [(&str, &str); 14] = [
+    (
+        "sea",
+        "the sea, a ship, a boat, a river, sailing or an island",
+    ),
+    ("forest", "a forest, a wood, a jungle or many trees"),
+    ("night", "night, the moon, stars, sleep or a dream"),
+    (
+        "house",
+        "a house in the country, coming home or a family at home",
+    ),
+    ("town", "a town, a city, streets, shops or a school"),
+    (
+        "road",
+        "a journey, travelling, walking a road, a ride or setting out",
+    ),
+    ("storm", "a storm, rain, wind or bad weather"),
+    ("garden", "a garden, flowers, a field or spring"),
+    (
+        "lamp",
+        "reading, studying, a room in the evening, a talk indoors or a mystery to be solved",
+    ),
+    ("table", "a meal, tea, cooking, guests or a party"),
+    (
+        "letter",
+        "a letter, a message, writing or news that arrives",
+    ),
+    ("mountain", "mountains, hills, snow or climbing"),
+    (
+        "castle",
+        "a castle, a palace, a king, a queen, knights or a fairy tale",
+    ),
+    ("none", "none of these clearly fits"),
+];
+const SURELY_DRAWN: f64 = 0.45;
+const LEAST_TOLD: usize = 200;
+const MOST_TOLD: usize = 1500;
+
 /// Stands between the lines of a poem while it is translated.
 const SLASH: &str = " / ";
 
@@ -498,6 +537,43 @@ impl Desk {
         told
     }
 
+    /// The drawing that suits the chapter named in paragraph `at`, chosen once and then kept.
+    pub async fn sketch(&self, page: &Page, at: usize) -> Result<Option<String>> {
+        if !heads(page).contains(&at) || page.url.is_some() {
+            return Ok(None);
+        }
+        let mut told: String = page.text.lines().skip(at).collect::<Vec<_>>().join("\n");
+        if told.len() < MOST_TOLD && page.id + 1 < page.first + page.of {
+            let next = self.app.shelf.page(page.id + 1);
+            told.extend(["\n", &next.map(|p| p.text).unwrap_or_default()]);
+        }
+        let told = one_line(&told[..told.floor_char_boundary(MOST_TOLD)]);
+        if told.len() < LEAST_TOLD {
+            return Ok(None);
+        }
+        let own_book = Shelf::own_book(page.id);
+        let name = format!("{}.txt", key(&["sketch-1", &told]));
+        let file = self.app.folder(own_book).join(name);
+        if let Some(kept) = self.app.saved.read(&file) {
+            let kept = String::from_utf8_lossy(&kept).into_owned();
+            return Ok(Some(kept).filter(|k| k != "none"));
+        }
+        let options: serde_json::Map<String, Value> = SKETCHES
+            .iter()
+            .map(|(name, about)| (name.to_string(), (*about).into()))
+            .collect();
+        let ask = "Which small drawing suits the beginning of this chapter best, going by where it takes place and what happens in it?";
+        let questions =
+            json!({"sketch": {"type": "choice", "instructions": ask, "criteria": options}});
+        let state = json!({"chapter": told});
+        let reply = self.sarvam.decide(&state, &questions).await?;
+        let best = reply["sketch"]["choice"].as_str().unwrap_or("none");
+        let sure = reply["sketch"]["probabilities"][best].as_f64() >= Some(SURELY_DRAWN);
+        let best = if sure { best } else { "none" };
+        self.app.save(own_book, &file, best.as_bytes())?;
+        Ok(Some(best.to_owned()).filter(|b| b != "none"))
+    }
+
     /// The names of an article's parts, in the order of `contents`.
     pub async fn parts_named(&self, page: &Page, code: &str) -> Result<Vec<String>> {
         let told = self.opened(page);
@@ -804,5 +880,13 @@ mod tests {
     fn saved_names_never_change() {
         assert_eq!(key(&["a", "b"]), "cf6ab613e3942391f88ed698557e1680");
         assert_ne!(key(&["ab", ""]), key(&["a", "b"]));
+    }
+
+    #[test]
+    fn every_drawing_that_can_be_chosen_exists() {
+        for (name, _) in SKETCHES.iter().filter(|s| s.0 != "none") {
+            let file = format!("{}/web/sketch/{name}.svg", env!("CARGO_MANIFEST_DIR"));
+            assert!(Path::new(&file).exists(), "{file}");
+        }
     }
 }

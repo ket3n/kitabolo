@@ -65,7 +65,7 @@ export const paidNow = () => paid();
 export const SPENT = ["used", "network", "session"];
 const PATIENCE = 90_000, LETTERS_TIME = 3000;
 export const patience = (time = PATIENCE) => AbortSignal.timeout?.(time);
-const COSTS = /^\/api\/(ask|hear|introduce|speak|more|bring|article|answer|taste|library|page\/\d+\/(translate|part|read|contents))/;
+const COSTS = /^\/api\/(ask|hear|introduce|speak|more|bring|article|answer|taste|library|page\/\d+\/(translate|part|read|contents|sketch))/;
 export async function call(url, options = {}) {
   let reply;
   try { reply = await fetch(url, { ...options, headers: { ...options.headers, "x-reader": memory.key } }); }

@@ -1,10 +1,10 @@
 import { $, button, held, letterSize, lettersFor, make, memory, nap, reading, remember, state, still, t } from "./base.js";
 import { cover } from "./covers.js";
 import { hush, setMood, stay, tell, trouble } from "./mood.js";
-import { LETTER, chapterAt, first, languageOf, last, load, mine, numberOf, onItsWay, open, prepare, same, sentenceAt, setting, shortName, shown, stayed, underline, wordless } from "./text.js";
+import { chapterAt, draw as sketch, first, languageOf, last, LETTER, load, mine, numberOf, onItsWay, open, prepare, same, sentenceAt, setting, shortName, shown, stayed, underline, wordless } from "./text.js";
 import { during } from "./wait.js";
 
-const GAP = 40, STRIPS = 9, MOST_LOADED = 40, NARROWEST = 16, WIDEST = 600, EVEN = 22, TRIES = 5;
+const GAP = 40, STRIPS = 9, MOST_LOADED = 40, NARROWEST = 16, WIDEST = 600, EVEN = 22, TRIES = 5, DRAWN_ROWS = 15;
 const box = $("book");
 const book = { at: 0, odd: 0, single: false, wide: 0, high: 0, flow: null, blocks: [], rows: [], columns: [], leaf: null, fresh: new Set(), angle: 0, turning: 0, sum: 0 };
 let explain = () => {}, moved = () => {};
@@ -69,13 +69,16 @@ const columnOf = (row, offset) => columnAt(spot(row.el, offset).getBoundingClien
 
 // Lays the loaded pages out in columns that nobody sees, and notes which lines each paper page shows.
 function lay() {
+  const line = parseFloat(box.style.getPropertyValue("--row"));
   const flow = book.flow = make("div", "", "flow");
   flow.lang = shown();
   book.rows = book.blocks.flatMap(block => block.state === "ready"
-    ? block.paras.map((_, i) => setting(block, i)).map(({ words, look }, i) => ({ id: block.id, i, el: Object.assign(make("p", words, look), { lang: languageOf(block, i) }, block.heads.has(i) && { role: "heading", ariaLevel: 3 }) })).filter(row => row.el.firstChild)
+    ? block.paras.map((_, i) => setting(block, i)).map(({ words, look, drawing }, i) => ({ id: block.id, i, drawing, el: Object.assign(make("p", words, look), { lang: languageOf(block, i) }, block.heads.has(i) && { role: "heading", ariaLevel: 3 }) })).filter(row => row.el.firstChild)
     : [{ id: block.id, i: 0, el: wordless(block, retry), plain: true }]);
   // Kept on the paragraph itself, because a page is drawn without the heading before it.
-  book.rows.forEach(({ el }, n) => {
+  book.rows.forEach(({ el, drawing }, n) => {
+    if (book.high < DRAWN_ROWS * line) el.classList.remove("drawn");
+    else sketch(el, drawing);
     const is = (at, look) => Boolean(book.rows[at]?.el.classList.contains(look)), after = is(n - 1, "head");
     if (is(n, "head")) el.classList.add(...after ? [] : ["begins"], ...is(n + 1, "head") ? [] : ["ends"]);
     else if (after) el.classList.add("opens");
@@ -96,7 +99,7 @@ function lay() {
   }
   box.replaceChildren(flow);
   // Headings take whole rows, so the lines of facing pages stay level.
-  const line = parseFloat(box.style.getPropertyValue("--row")), tall = el => [...el.getClientRects()].reduce((sum, part) => sum + part.height, 0);
+  const tall = el => [...el.getClientRects()].reduce((sum, part) => sum + part.height, 0);
   const heads = book.rows.filter(row => row.el.matches(".head, .rest")).map(({ el }) => [el, tall(el), parseFloat(getComputedStyle(el).paddingBottom)]);
   for (const [el, high, below] of heads) el.style.paddingBottom = `${below + Math.ceil(high / line - .02) * line - high}px`;
   // Columns that were already laid out can keep the old height, so they are made again.

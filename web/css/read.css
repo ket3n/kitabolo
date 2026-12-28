@@ -108,7 +108,7 @@ body:not([data-view=read]) :is(#reader, #book) { display: none; }
 .flow p.drawn::after { height: calc(var(--row) * 4); }
 .flow p.pictured::after { height: calc(var(--row) * max(2, 9 - var(--less, 0))); }
 /* On paper with a texture of its own, a picture lies on it like ink. Read to me fades its paragraphs, where this cannot work. */
-[data-kind=book] #app:not([data-paper=night]) .flow p.plate:not(.lost, .drawing).head::after, [data-kind=book] #app:not([data-paper=night]) .flow p.plate:not(.lost, .drawing).scene::before { background-color: #fff; background-blend-mode: normal; mix-blend-mode: multiply; }
+[data-kind=book] #app:not([data-paper=night]) .flow p.plate:not(.lost, .drawing).head::after, [data-kind=book] #app:not([data-paper=night]) .flow p.plate:not(.lost, .drawing).scene::before { background-color: #0000; background-blend-mode: normal; mix-blend-mode: multiply; }
 .flow p.scene::before { height: calc(var(--row) * (9 - var(--less, 0))); transform: scale(.92); break-inside: avoid; break-after: avoid; }
 .low .flow p.drawn::after { height: calc(var(--row) * 3); }
 .low .flow p.pictured::after { height: calc(var(--row) * max(2, 5 - var(--less, 0))); }

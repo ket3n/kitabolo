@@ -1513,8 +1513,29 @@ async fn remove(desk: Desk, Param(id): Param<u32>) -> Result<Json<Value>, Fail> 
 
 async fn page(desk: Desk, Param(id): Param<u32>) -> Response {
     match desk.page(id) {
-        Ok(page) => Json(desk.opened(&page)).into_response(),
+        Ok(page) => {
+            let mut told = desk.opened(&page);
+            desk.illustrate(&page, &mut told).await;
+            Json(told).into_response()
+        }
         Err(_) => Fail(No::Missing.into()).into_response(),
+    }
+}
+
+/// An illustration of an open book, which the browser asks for without naming the reader.
+async fn picture(
+    State(app): State<Arc<App>>,
+    Param((book, mark)): Param<(u32, String)>,
+) -> Response {
+    match app.plates.picture(book, &mark).await {
+        Ok((bytes, kind)) => {
+            let headers = [
+                (header::CONTENT_TYPE, kind),
+                (header::CACHE_CONTROL, "max-age=2592000"),
+            ];
+            (headers, bytes).into_response()
+        }
+        Err(_) => StatusCode::NOT_FOUND.into_response(),
     }
 }
 
@@ -1737,6 +1758,7 @@ async fn serve(dir: &Path) -> Result<()> {
         .route("/api/answer", post(answer))
         .route("/api/introduce", post(introduce))
         .route("/api/page/{id}", get(page))
+        .route("/picture/{book}/{mark}", get(picture))
         .route("/api/page/{id}/read", post(read))
         .route(
             "/api/library/{id}/scan",

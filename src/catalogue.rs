@@ -206,6 +206,17 @@ fn out_of_copyright(people: &str) -> bool {
     writers.peek().is_some() && writers.all(|p| died(p).is_some_and(|year| year <= LAST_FREE_YEAR))
 }
 
+/// Whether every illustrator is named and died long enough ago. Nobody named means that nobody knows.
+pub fn free_pictures(people: &str) -> bool {
+    let drew = |p: &&str| {
+        ["[Illustrator]", "[Engraver]", "[Artist]"]
+            .iter()
+            .any(|r| p.contains(r))
+    };
+    let mut artists = people.split(';').map(str::trim).filter(drew).peekable();
+    artists.peek().is_some() && artists.all(|p| died(p).is_some_and(|year| year <= LAST_FREE_YEAR))
+}
+
 fn plain_authors(people: &str) -> impl Iterator<Item = &str> {
     people
         .split(';')
@@ -627,6 +638,13 @@ mod tests {
 
     #[test]
     fn reads_years_and_names() {
+        assert!(free_pictures(
+            "Twain, Mark, 1835-1910; Kemble, E. W., 1861-1933 [Illustrator]"
+        ));
+        assert!(!free_pictures(
+            "Collodi, Carlo, 1826-1890; Carsey, Alice [Illustrator]"
+        ));
+        assert!(!free_pictures("Kipling, Rudyard, 1865-1936"));
         assert_eq!(died("Tagore, Rabindranath, 1861-1941"), Some(1941));
         assert_eq!(died("Phelan, T."), None);
         assert_eq!(died("Aesop, 621? BCE-565? BCE"), Some(0));

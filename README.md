@@ -99,8 +99,9 @@ Open [localhost:4100](http://localhost:4100). To check that the library loaded, 
 | Where | What is kept or sent |
 | --- | --- |
 | Browser | The shelf, reading positions, bookmarks, underlines, preferences, recent searches and up to 100 requests. Clearing site data removes the browser key used to access your uploads. |
-| Kitabolo server | Uploaded books, scanned PDFs and cached articles, translations and generated speech. Spoken replies can be cached too. |
+| Kitabolo server | Uploaded books, scanned PDFs and cached articles, book pictures, translations and generated speech. Spoken replies can be cached too. |
 | Sarvam | Requests can include recent turns, book titles, preferences, page text and images needed for transcription, indexing, translation, explanations, narration or choosing a chapter drawing. This includes text from books you add. See [Document AI data retention](https://docs.sarvam.ai/doc-ai/resources/data-retention). |
+| Project Gutenberg | The server fetches books and their pictures from a mirror, so your browser does not contact it. |
 | Search providers | Search terms can go to Wikimedia sites, StoryWeaver and configured web search providers. |
 
 ## Tests
@@ -156,4 +157,4 @@ cargo run --release -- build data data/books.jsonl more.jsonl
 
 The [catalogue filter](src/catalogue.rs) checks author and translator dates for Project Gutenberg editions and excludes uncertain translations, with a small set of manually reviewed exceptions. Wikimedia articles show their licence and link to their sources. Books and articles retain their respective licences.
 
-Kitabolo’s code is available under the [MIT licence](LICENSE). The illustrations in *Alice’s Adventures in Wonderland* are by Sir John Tenniel, are in the public domain and come from [Project Gutenberg](https://www.gutenberg.org/ebooks/114). Anek, Literata and Tiro Devanagari Hindi use the [SIL Open Font License](web/fonts/OFL.txt).
+Kitabolo’s code is available under the [MIT licence](LICENSE). The illustrations in *Alice’s Adventures in Wonderland* are by Sir John Tenniel, are in the public domain and come from [Project Gutenberg](https://www.gutenberg.org/ebooks/114). Other books show the pictures of their illustrated Project Gutenberg edition when its catalogue names an illustrator, and every illustrator it names died in 1965 or earlier. Anek, Literata and Tiro Devanagari Hindi use the [SIL Open Font License](web/fonts/OFL.txt).

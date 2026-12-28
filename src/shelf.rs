@@ -609,6 +609,16 @@ impl Shelf {
         id >= MINE
     }
 
+    /// The number of a page's book at Project Gutenberg.
+    pub fn gutenberg(&self, page: u32) -> Option<u32> {
+        let book = match page {
+            ..ADDED => self.library.page(page)?.1.id,
+            ADDED..MINE => (page - ADDED) / ROOM,
+            _ => return None,
+        };
+        (book > 0 && book < ARTICLES).then_some(book)
+    }
+
     pub fn first_added(book: u32) -> u32 {
         ADDED + book * ROOM
     }

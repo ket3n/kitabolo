@@ -2,7 +2,7 @@ import { languageName } from "./locale.js";
 import { button, call, get, isArticle, make, memory, nap, paidNow, reading, send, t } from "./base.js";
 
 // After this time the original is shown until the translation arrives.
-const MOST_KEPT = 80, NEAR = 3, PATIENT = 9000, DRAWING = 900, MOST_DRAWN = 3, INKING = 2400;
+const MOST_KEPT = 80, NEAR = 3, PATIENT = 9000, DRAWING = 900, PICTURED = 1500, MOST_DRAWN = 3, INKING = 2400;
 const pages = new Map(), chapters = new Map(), coming = new Map();
 let better = () => {};
 export const onBetter = act => { better = act; };
@@ -34,11 +34,13 @@ async function translate(block, code, ahead, signal) {
     }
   } finally { paidNow(); }
 }
+const isLocal = name => !name.startsWith("/"), arrives = name => { const image = new Image(); image.src = name; return image.decode().then(() => true, () => false); };
 // A numbered chapter always has room for a drawing and shows that it is on its way, so no words wait or move. Other headings have one only if it is quick.
-async function drawings({ page, heads, begins, drawings }, signal) {
+async function drawings({ page, heads, begins, drawings }, ahead, signal) {
   const words = page.parts.flat(), isNumbered = i => i === page.title_at || NUMBERED.test(words[i]) || CHAPTER.test(`${words[i]} .`) || heads.has(i - 1) && isNumbered(i - 1);
   let late = false;
-  Object.entries(page.pictures ?? {}).forEach(([i, name]) => drawings.set(Number(i), name));
+  // A picture that is fetched only now is shown if it comes in time, because it may not move the words later.
+  await Promise.all(Object.entries(page.pictures ?? {}).map(async ([i, name]) => { if (isLocal(name) || await Promise.race([arrives(name), nap(ahead ? PATIENT : PICTURED)])) drawings.set(Number(i), name); }));
   const asked = begins.filter(i => !drawings.has(i));
   const quick = asked.map(async i => {
     const numbered = isNumbered(i);
@@ -61,7 +63,7 @@ async function fetchPage(id, code, again, ahead, signal) {
   // `raw` holds the paragraphs that are still in the language of the book.
   const block = { id, page, state: page.state, paras: page.parts.flat(), heads: new Set(page.heads ?? []), trouble: null, late: false, raw: new Set(), drawings: new Map() };
   block.begins = page.url || page.state !== "ready" ? [] : page.title_at != null ? [page.title_at] : [...block.heads].filter(i => !block.heads.has(i + 1)).slice(0, MOST_DRAWN);
-  const drawn = drawings(block, signal);
+  const drawn = drawings(block, ahead, signal);
   if (page.state !== "ready" || page.language === code) { await drawn; return block; }
   block.paras.forEach((_, i) => block.raw.add(i));
   const work = translate(block, code, ahead, signal);
@@ -112,12 +114,11 @@ export function setting(block, i) {
   if (named) {
     // The last word of a name is not left alone on a line.
     const lines = words.replaceAll("\v", "\n"), name = words.split(" ").length > 3 ? lines.replace(/ (?=\S+$)/, "\u00a0") : lines;
-    const drawing = block.drawings?.get(i), look = drawing === undefined ? "head" : /\./.test(drawing) ? "head drawn pictured" : "head drawn";
+    const drawing = block.drawings?.get(i), look = drawing === undefined ? "head" : drawing.startsWith("/") ? "head drawn pictured plate" : /\./.test(drawing) ? "head drawn pictured" : "head drawn";
     return CHAPTER.test(words) ? { words: name.replace(CHAPTER, "$1\n"), look: `${look} parted`, drawing } : { words: name, look, drawing };
   }
   if (STARS.test(words)) return { words: STARS.test(before) ? "" : words, look: "rest" };
-  // The picture of a scene stands before its first paragraph.
-  const drawing = block.drawings?.get(i), scene = drawing ? " scene" : "";
+  const drawing = block.drawings?.get(i), scene = !drawing ? "" : drawing.startsWith("/") ? " scene plate" : " scene";
   if (words.includes("\v")) return { words: words.replaceAll("\v", "\n"), look: `verse${scene}`, drawing };
   return { words, look: block.heads.has(i - 1) && words.length > BIG_ROOM && BIG.test(words) ? "grand" : scene.trim(), drawing };
 }
@@ -128,7 +129,7 @@ export function draw(p, id, i, name) {
   p.dataset.sketch = `${id}-${i}`;
   p.dataset.wait = t("drawing_wait");
   p.classList.toggle("drawing", !name);
-  if (name) p.style.setProperty("--sketch", `url("/sketch/${/\./.test(name) ? name : `${name}.svg`}")`);
+  if (name) p.style.setProperty("--sketch", `url("${!isLocal(name) ? name : `/sketch/${/\./.test(name) ? name : `${name}.svg`}`}")`);
 }
 const inked = new Map();
 // The first time a drawing is seen, it is drawn from left to right. Copies of the same page go on where the last one was.
@@ -142,7 +143,6 @@ export function trace(p) {
   p.classList.toggle("inked", gone < INKING);
 }
 
-// How a page that is on its way is announced.
 export const onItsWay = () => shown() === open.item.language ? "" : t("translating", { language: languageName(shown()) });
 
 // What stands in place of a page without words. `retry` is called when the reader asks to try again.

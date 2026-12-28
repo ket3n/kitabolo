@@ -79,7 +79,7 @@ function lay() {
   // Kept on the paragraph itself, because a page is drawn without the heading before it.
   book.rows.forEach(({ el, id, i, drawing }, n) => {
     // The large first letter needs three lines beside it on the same page.
-    if (book.high < DRAWN_ROWS * line) el.classList.remove("drawn", "pictured", "grand", "scene");
+    if (book.high < DRAWN_ROWS * line) el.classList.remove("drawn", "pictured", "grand", "scene", "plate");
     else sketch(el, id, i, drawing);
     const is = (at, look) => Boolean(book.rows[at]?.el.classList.contains(look)), after = is(n - 1, "head");
     if (is(n, "head")) el.classList.add(...after ? [] : ["begins"], ...is(n + 1, "head") ? [] : ["ends"]);

@@ -1,9 +1,11 @@
 use crate::{
+    catalogue::free_pictures,
     finder::{Finder, Pick},
     library::{VERSE, front_matter, is_heading, is_sign},
     limits::{Kind, Limits, Visitor},
     meaning::Meaning,
     pictures,
+    plates::Plates,
     sarvam::{Need, Sarvam},
     scan::Scans,
     shelf::{No, Page, Shelf},
@@ -111,6 +113,7 @@ pub const SKETCHES: [(&str, &str); 14] = [
     ("none", "none of these clearly fits"),
 ];
 const DRAWN_FIRST: usize = 2;
+const PLATES_LIMIT: Duration = Duration::from_millis(1500);
 const PAGES_TO_FIRST: usize = 40;
 const SURELY_DRAWN: f64 = 0.45;
 const LEAST_TOLD: usize = 200;
@@ -134,6 +137,7 @@ pub struct App {
     sarvam: Sarvam,
     limits: Arc<Limits>,
     saved: Arc<Store>,
+    pub plates: Arc<Plates>,
     texts: Shared<Vec<String>>,
     replies: Mutex<Replies>,
 }
@@ -257,6 +261,7 @@ impl App {
             sarvam: Sarvam::new()?,
             limits: Arc::new(limits),
             saved: Arc::new(Store::open(dir.join("saved"), MOST_SAVED)?),
+            plates: Arc::new(Plates::open(dir.join("plates"))?),
             texts: Shared::default(),
             replies: Mutex::default(),
         })
@@ -543,12 +548,44 @@ impl Desk {
         told
     }
 
+    /// Adds the book's own illustrations to a page, if they are free to use and known in time.
+    pub async fn illustrate(&self, page: &Page, told: &mut Value) {
+        let shelf = &self.app.shelf;
+        let Some(book) = shelf.gutenberg(page.id) else {
+            return;
+        };
+        let free = shelf
+            .catalogue
+            .get(book)
+            .is_some_and(|b| free_pictures(&b.people));
+        if !free
+            || !told["pictures"].as_object().is_some_and(|p| p.is_empty())
+            || pictures::has(page)
+        {
+            return;
+        }
+        let (app, pages) = (self.app.clone(), page.first..page.first + page.of);
+        let work = tokio::spawn(async move { app.plates.places(&app.shelf, book, pages).await });
+        let Ok(Ok(Ok(places))) = tokio::time::timeout(PLATES_LIMIT, work).await else {
+            return;
+        };
+        let at = page.id - page.first;
+        self.app.plates.ahead(book, &places, at);
+        for (line, address) in places.on_page(book, at) {
+            told["pictures"][line.to_string()] = address.into();
+        }
+    }
+
     /// The drawing that suits the chapter named in paragraph `at`, chosen once and then kept.
     pub async fn sketch(&self, page: &Page, at: usize) -> Result<Option<String>> {
         if !(heads(page).contains(&at) || title_at(page) == Some(at)) || page.url.is_some() {
             return Ok(None);
         }
-        if pictures::on_page(page).iter().any(|(i, _)| *i == at) {
+        let own = self.app.shelf.gutenberg(page.id).is_some_and(|book| {
+            let here = page.id - page.first;
+            self.app.plates.stands_at(book, here, at)
+        });
+        if own || pictures::on_page(page).iter().any(|(i, _)| *i == at) {
             return Ok(None);
         }
         let mut told: String = page.text.lines().skip(at).collect::<Vec<_>>().join("\n");
@@ -766,7 +803,7 @@ pub fn word_times(text: &str, sound: &Sound) -> Vec<f32> {
 }
 
 /// Which paragraphs are headings. In an article that is any short line that does not end like a sentence.
-fn heads(page: &Page) -> Vec<usize> {
+pub fn heads(page: &Page) -> Vec<usize> {
     let article = |line: &str| {
         line.chars().count() < LONGEST_TITLE
             && line.ends_with(|c: char| c.is_alphanumeric() || ")”’'\"".contains(c) || is_sign(c))

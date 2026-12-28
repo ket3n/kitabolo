@@ -43,6 +43,9 @@ body:not([data-view=read]) :is(#reader, #book) { display: none; }
 [data-kind=book] #text p.scene::before { margin: 14px 0 18px; }
 [data-kind=book] :is(#text, .flow) p.pictured::after, [data-kind=book] :is(#text, .flow) p.scene::before { background: color-mix(in srgb, var(--cloth) 22%, var(--ink)); }
 [data-paper=night] :is(#text, .flow) p.pictured::after, [data-paper=night] :is(#text, .flow) p.scene::before { mask: none; background: var(--sketch) center / contain no-repeat; filter: invert(1) sepia(.25) brightness(.72); }
+/* Pictures with greys or colours of their own. White paper in them takes the colour of the page. */
+[data-kind=book] :is(#text, .flow) p.plate.head::after, [data-kind=book] :is(#text, .flow) p.plate.scene::before { mask: none; background: var(--sketch) center / contain no-repeat var(--bg); background-blend-mode: multiply; }
+[data-paper=night] :is(#text, .flow) p.plate.head::after, [data-paper=night] :is(#text, .flow) p.plate.scene::before { background-color: #0000; background-blend-mode: normal; filter: brightness(.72); }
 [data-kind=book] :is(#text, .flow) p.rest { font-size: 0; line-height: 0; }
 [data-kind=book] :is(#text, .flow) p.grand { text-indent: 0; }
 [data-kind=book] :is(#text, .flow) p.grand::first-letter { float: left; height: calc(var(--row) * 3); margin-top: calc(var(--row) * -.31); padding-right: .06em; font-size: calc(var(--row) * 3.6); font-weight: 460; line-height: calc(var(--row) * 3); color: color-mix(in srgb, var(--cloth) 50%, var(--ink)); }

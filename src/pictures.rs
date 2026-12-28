@@ -103,11 +103,15 @@ const ALICE: [(&str, &str); 42] = [
     ),
 ];
 
+/// Whether the illustrations of this book are built in.
+pub fn has(page: &Page) -> bool {
+    let title = page.title.to_lowercase().replace('\'', "’");
+    title.starts_with("alice’s adventures in wonderland") && page.author.contains("Carroll")
+}
+
 /// The illustrations on this page, each with the paragraph that it belongs to.
 pub fn on_page(page: &Page) -> Vec<(usize, &'static str)> {
-    let title = page.title.to_lowercase().replace('\'', "’");
-    if !title.starts_with("alice’s adventures in wonderland") || !page.author.contains("Carroll")
-    {
+    if !has(page) {
         return Vec::new();
     }
     let lines = page.text.lines().enumerate();

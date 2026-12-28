@@ -548,8 +548,7 @@ impl Desk {
         if !(heads(page).contains(&at) || title_at(page) == Some(at)) || page.url.is_some() {
             return Ok(None);
         }
-        let name = page.text.lines().nth(at).unwrap_or_default();
-        if pictures::of_chapter(page, name).is_some() {
+        if pictures::on_page(page).iter().any(|(i, _)| *i == at) {
             return Ok(None);
         }
         let mut told: String = page.text.lines().skip(at).collect::<Vec<_>>().join("\n");
@@ -815,11 +814,10 @@ pub fn minutes(words: u64) -> u64 {
 
 pub fn page_json(page: &Page) -> Value {
     let heads = heads(page);
-    let named = heads.iter().filter_map(|&at| {
-        let name = page.text.lines().nth(at)?;
-        Some((at.to_string(), pictures::of_chapter(page, name)?.into()))
-    });
-    let pictures: serde_json::Map<String, Value> = named.collect();
+    let found = pictures::on_page(page).into_iter();
+    let pictures: serde_json::Map<String, Value> = found
+        .map(|(at, file)| (at.to_string(), file.into()))
+        .collect();
     json!({
         "heads": heads, "pictures": pictures, "title_at": title_at(page),
         "id": page.id, "title": page.title, "author": page.author,

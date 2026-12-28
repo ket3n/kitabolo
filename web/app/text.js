@@ -38,7 +38,7 @@ async function translate(block, code, ahead, signal) {
 async function drawings({ page, heads, begins, drawings }, signal) {
   const words = page.parts.flat(), isNumbered = i => i === page.title_at || NUMBERED.test(words[i]) || CHAPTER.test(`${words[i]} .`) || heads.has(i - 1) && isNumbered(i - 1);
   let late = false;
-  begins.filter(i => page.pictures?.[i]).forEach(i => drawings.set(i, page.pictures[i]));
+  Object.entries(page.pictures ?? {}).forEach(([i, name]) => drawings.set(Number(i), name));
   const asked = begins.filter(i => !drawings.has(i));
   const quick = asked.map(async i => {
     const numbered = isNumbered(i);
@@ -116,8 +116,10 @@ export function setting(block, i) {
     return CHAPTER.test(words) ? { words: name.replace(CHAPTER, "$1\n"), look: `${look} parted`, drawing } : { words: name, look, drawing };
   }
   if (STARS.test(words)) return { words: STARS.test(before) ? "" : words, look: "rest" };
-  if (words.includes("\v")) return { words: words.replaceAll("\v", "\n"), look: "verse" };
-  return { words, look: block.heads.has(i - 1) && words.length > BIG_ROOM && BIG.test(words) ? "grand" : "" };
+  // The picture of a scene stands before its first paragraph.
+  const drawing = block.drawings?.get(i), scene = drawing ? " scene" : "";
+  if (words.includes("\v")) return { words: words.replaceAll("\v", "\n"), look: `verse${scene}`, drawing };
+  return { words, look: block.heads.has(i - 1) && words.length > BIG_ROOM && BIG.test(words) ? "grand" : scene.trim(), drawing };
 }
 
 // An empty name is a drawing that is still on its way.

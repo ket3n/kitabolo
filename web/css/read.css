@@ -32,15 +32,17 @@ body:not([data-view=read]) :is(#reader, #book) { display: none; }
 [data-kind=book] :is(#text, .flow) p.head { font-weight: 540; text-wrap: pretty; }
 [data-kind=book] :is(#text, .flow) p.parted::first-line { font: 560 .6em Anek, sans-serif; color: color-mix(in srgb, var(--cloth) 38%, var(--ink)); }
 [data-kind=book] :is(#text, .flow) p.head::after, [data-kind=book] :is(#text, .flow) p.rest::before { content: ""; display: block; background: var(--tint); mask: url(/line.svg) center / 88px auto no-repeat; }
-[data-kind=book] :is(#text, .flow) p.drawn::after { mask: var(--sketch) center / contain no-repeat luminance; }
-[data-kind=book] :is(#text, .flow) p.inked::after { animation: ink 1.7s .5s cubic-bezier(.4, 0, .3, 1) both; animation-delay: calc(.5s + var(--gone, 0s)); }
+[data-kind=book] :is(#text, .flow) p.scene::before { content: ""; display: block; }
+[data-kind=book] :is(#text, .flow) p.drawn::after, [data-kind=book] :is(#text, .flow) p.scene::before { mask: var(--sketch) center / contain no-repeat luminance; }
+[data-kind=book] :is(#text, .flow) p.inked::after, [data-kind=book] :is(#text, .flow) p.inked::before { animation: ink 1.7s .5s cubic-bezier(.4, 0, .3, 1) both; animation-delay: calc(.5s + var(--gone, 0s)); }
 [data-kind=book] :is(#text, .flow) p.drawing::after { content: attr(data-wait); content: attr(data-wait) / ""; display: grid; place-content: center; mask: none; font: 460 15px/1.4 Anek, sans-serif; color: var(--soft); background: linear-gradient(var(--tint), var(--tint)) 50% 72% / 120px 1.5px no-repeat; animation: pen 1.6s ease-in-out infinite; }
 @keyframes ink { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
 @keyframes pen { from { background-size: 0 1.5px; background-position: calc(50% - 60px) 72%; } 50% { background-size: 120px 1.5px; background-position: 50% 72%; } to { background-size: 0 1.5px; background-position: calc(50% + 60px) 72%; } }
 [data-kind=book] #text p.drawn::after { height: 104px; margin-top: 9px; }
-[data-kind=book] #text p.pictured::after { height: 270px; }
-[data-kind=book] :is(#text, .flow) p.pictured::after { background: color-mix(in srgb, var(--cloth) 22%, var(--ink)); }
-[data-paper=night] :is(#text, .flow) p.pictured::after { mask: none; background: var(--sketch) center / contain no-repeat; filter: invert(1) sepia(.25) brightness(.72); }
+[data-kind=book] #text p.pictured::after, [data-kind=book] #text p.scene::before { height: 270px; }
+[data-kind=book] #text p.scene::before { margin: 14px 0 18px; }
+[data-kind=book] :is(#text, .flow) p.pictured::after, [data-kind=book] :is(#text, .flow) p.scene::before { background: color-mix(in srgb, var(--cloth) 22%, var(--ink)); }
+[data-paper=night] :is(#text, .flow) p.pictured::after, [data-paper=night] :is(#text, .flow) p.scene::before { mask: none; background: var(--sketch) center / contain no-repeat; filter: invert(1) sepia(.25) brightness(.72); }
 [data-kind=book] :is(#text, .flow) p.rest { font-size: 0; line-height: 0; }
 [data-kind=book] :is(#text, .flow) p.grand { text-indent: 0; }
 [data-kind=book] :is(#text, .flow) p.grand::first-letter { float: left; height: calc(var(--row) * 3); margin-top: calc(var(--row) * -.31); padding-right: .06em; font-size: calc(var(--row) * 3.6); font-weight: 460; line-height: calc(var(--row) * 3); color: color-mix(in srgb, var(--cloth) 50%, var(--ink)); }
@@ -92,6 +94,7 @@ body:not([data-view=read]) :is(#reader, #book) { display: none; }
 .flow p.head:not(.ends)::after { content: none; }
 .flow p.drawn::after { height: calc(var(--row) * 4); }
 .flow p.pictured::after { height: calc(var(--row) * max(2, 9 - var(--less, 0))); }
+.flow p.scene::before { height: calc(var(--row) * (9 - var(--less, 0))); transform: scale(.92); break-inside: avoid; break-after: avoid; }
 .low .flow p.drawn::after { height: calc(var(--row) * 3); }
 .low .flow p.pictured::after { height: calc(var(--row) * max(2, 5 - var(--less, 0))); }
 .flow p.rest { padding: calc(var(--row) * .5) 0; break-inside: avoid; }
@@ -161,7 +164,7 @@ body:not([data-view=read]) :is(#reader, #book) { display: none; }
   [data-kind=article] #named { min-width: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-  [data-kind=book] :is(#text, .flow) p:is(.inked, .drawing)::after { animation: none; }
+  [data-kind=book] :is(#text, .flow) p:is(.inked, .drawing)::after, [data-kind=book] :is(#text, .flow) p.inked::before { animation: none; }
   #marker, #text { transition: none; }
 }
 

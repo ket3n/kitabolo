@@ -4,7 +4,7 @@ import { hush, setMood, stay, tell, trouble } from "./mood.js";
 import { chapterAt, draw as sketch, first, languageOf, last, LETTER, load, mine, numberOf, onItsWay, open, prepare, same, sentenceAt, setting, shortName, shown, stayed, trace, underline, wordless } from "./text.js";
 import { during } from "./wait.js";
 
-const GAP = 40, STRIPS = 9, MOST_LOADED = 40, NARROWEST = 16, WIDEST = 600, EVEN = 22, TRIES = 5, LOW_ROWS = 15, DRAWN_ROWS = 12, WORDS_BELOW = 4;
+const GAP = 40, STRIPS = 9, MOST_LOADED = 40, NARROWEST = 16, WIDEST = 600, EVEN = 22, TRIES = 5, LOW_ROWS = 15, SCENE_ROWS = 9, LEAST_SCENE = 6, DRAWN_ROWS = 12, WORDS_BELOW = 4;
 const box = $("book");
 const book = { at: 0, odd: 0, single: false, wide: 0, high: 0, flow: null, blocks: [], rows: [], columns: [], leaf: null, fresh: new Set(), angle: 0, turning: 0, sum: 0 };
 let explain = () => {}, moved = () => {};
@@ -79,7 +79,7 @@ function lay() {
   // Kept on the paragraph itself, because a page is drawn without the heading before it.
   book.rows.forEach(({ el, id, i, drawing }, n) => {
     // The large first letter needs three lines beside it on the same page.
-    if (book.high < DRAWN_ROWS * line) el.classList.remove("drawn", "pictured", "grand");
+    if (book.high < DRAWN_ROWS * line) el.classList.remove("drawn", "pictured", "grand", "scene");
     else sketch(el, id, i, drawing);
     const is = (at, look) => Boolean(book.rows[at]?.el.classList.contains(look)), after = is(n - 1, "head");
     if (is(n, "head")) el.classList.add(...after ? [] : ["begins"], ...is(n + 1, "head") ? [] : ["ends"]);
@@ -105,6 +105,13 @@ function lay() {
   for (const { el } of book.rows.filter(row => row.el.matches(".pictured"))) {
     const less = Math.ceil((tall(el) + WORDS_BELOW * line - book.high) / line);
     if (less > 0) el.style.setProperty("--less", less);
+  }
+  // A picture that would leave most of a page empty is made smaller, so that it stays with the words before it.
+  for (const { el } of book.rows.filter(row => row.el.matches(".scene"))) {
+    const before = [...el.previousElementSibling?.getClientRects() ?? []].at(-1), here = el.getClientRects()[0];
+    if (!before || here.left < before.left + 2) continue;
+    const left = Math.floor((flow.getBoundingClientRect().top + book.high - before.bottom) / line + .02) - 2;
+    if (left >= LEAST_SCENE && left < SCENE_ROWS) el.style.setProperty("--less", SCENE_ROWS - left);
   }
   const heads = book.rows.filter(row => row.el.matches(".head, .rest")).map(({ el }) => [el, tall(el), parseFloat(getComputedStyle(el).paddingBottom)]);
   for (const [el, high, below] of heads) el.style.paddingBottom = `${below + Math.ceil(high / line - .02) * line - high}px`;

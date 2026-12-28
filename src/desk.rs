@@ -1,7 +1,7 @@
 use crate::{
     catalogue::free_pictures,
     finder::{Finder, Pick},
-    library::{VERSE, front_matter, is_heading, is_sign},
+    library::{VERSE, is_sign},
     limits::{Kind, Limits, Visitor},
     looks::LOOKS,
     meaning::Meaning,
@@ -852,12 +852,12 @@ pub fn heads(page: &Page) -> Vec<usize> {
         line.chars().count() < LONGEST_TITLE
             && line.ends_with(|c: char| c.is_alphanumeric() || ")”’'\"".contains(c) || is_sign(c))
     };
+    if page.url.is_none() {
+        return page.headings();
+    }
     let lines: Vec<&str> = page.text.lines().collect();
-    (0..lines.len())
-        .filter(|&n| match page.url {
-            Some(_) => n + 1 < lines.len() && article(lines[n]),
-            None => is_heading(lines[n]) && !front_matter(&page.text),
-        })
+    (0..lines.len().saturating_sub(1))
+        .filter(|&n| article(lines[n]))
         .collect()
 }
 
@@ -946,6 +946,7 @@ mod tests {
             url: url.map(str::to_owned),
             state: "ready",
             scan: false,
+            named: None,
         };
         let article = "A dream is a story of the night.\nWhy we dream\nNobody knows.\nसपनों का अर्थ\nलोग सोचते हैं।\nSee also";
         assert_eq!(heads(&page(article, Some("https://x"))), [1, 3]);

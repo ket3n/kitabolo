@@ -10,6 +10,8 @@ use serde::{Deserialize, Serialize};
 use std::{collections::HashSet, fs::File, io::Write, ops::Range, path::Path};
 
 const LONGEST_PARAGRAPH: usize = 1400;
+/// Stands before each heading that a file marks as one, until its pages are cut.
+pub const HEADING: char = '\u{E000}';
 const DOTS: &str = ". . .";
 /// Parts the lines of a poem inside one paragraph. It takes one byte, as a space does.
 pub const VERSE: char = '\u{b}';
@@ -148,7 +150,7 @@ fn paragraphs(text: &str) -> Vec<String> {
         let fresh = if unbroken {
             gap > 0 || (ended && (last.chars().count() < 50 || line.starts_with(['“', '"', '‘'])))
         } else {
-            gap > doubled as usize
+            gap > doubled as usize || [line, last].iter().any(|l| l.starts_with(HEADING))
         };
         if fresh {
             out.push(String::new());
@@ -180,16 +182,22 @@ fn without_marks(text: &str) -> String {
 }
 
 pub fn split_pages(text: &str, words: usize) -> Vec<String> {
+    split_all(text, words, |block| block.contains("PROJECT GUTENBERG"))
+}
+
+/// Pages of a reader's own file, in which every word is theirs.
+pub fn split_own(text: &str, words: usize) -> Vec<String> {
+    split_all(text, words, |_| false)
+}
+
+fn split_all(text: &str, words: usize, skip: impl Fn(&str) -> bool) -> Vec<String> {
     let text = text.replace('\r', "");
     let width = width(&text);
     let mut out = Vec::new();
     let (mut page, mut count) = (String::new(), 0);
     for block in paragraphs(&text) {
         let block = block.trim();
-        if block.is_empty()
-            || block.starts_with("[Illustration")
-            || block.contains("PROJECT GUTENBERG")
-        {
+        if block.is_empty() || block.starts_with("[Illustration") || skip(block) {
             continue;
         }
         for mut piece in pieces(block, width) {
@@ -334,7 +342,7 @@ pub struct Story {
 }
 
 /// A story is told only where so many letters follow without another heading, unlike a contents list.
-const TOLD: usize = 400;
+pub const TOLD: usize = 400;
 pub const OPENING_PAGES: usize = 40;
 const BEFORE_THE_STORY: [&str; 20] = [
     "preface",
@@ -358,7 +366,7 @@ const BEFORE_THE_STORY: [&str; 20] = [
     "ମୁଖବନ୍ଧ",
     "ଭୂମିକା",
 ];
-fn starts_front_part(line: &str) -> bool {
+pub fn starts_front_part(line: &str) -> bool {
     let low = line.to_lowercase();
     line.chars().count() < LONGEST_HEADING && BEFORE_THE_STORY.iter().any(|w| low.contains(w))
 }

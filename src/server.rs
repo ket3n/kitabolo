@@ -319,11 +319,16 @@ async fn go(
         let found = desk.app.shelf.story(&page);
         // The headings right above the story belong to its opening.
         let top = |id, line| {
-            let text = desk.app.shelf.page(id).map_or(String::new(), |p| p.text);
-            let above: Vec<_> = text.lines().take(line).collect();
-            above
-                .iter()
-                .rposition(|l| !is_heading(l))
+            let Some(page) = desk.app.shelf.page(id) else {
+                return 0;
+            };
+            let above: Vec<_> = page.text.lines().take(line).collect();
+            let is_name = |n: usize| match &page.named {
+                Some(named) => named.contains(&n),
+                None => is_heading(above[n]),
+            };
+            (0..above.len())
+                .rfind(|&n| !is_name(n))
                 .map_or(0, |n| n + 1)
         };
         return Ok(Json(json!(found.map(|(id, s)| {
@@ -1466,10 +1471,17 @@ async fn add(desk: &Desk, name: &str, bytes: Bytes, slot: OwnedSemaphorePermit) 
         .turns
         .take(format!("add {} {file}", desk.reader))
         .await;
-    if let Some(id) = shelf.known(&desk.reader, &file) {
+    let known = shelf.known(&desk.reader, &file);
+    if let Some((id, current)) = known
+        && (current || !import::reads_better_now(name))
+    {
         return Ok(id);
     }
-    shelf.admit(&desk.reader, 0)?;
+    let known = known.map(|(id, _)| id);
+    // Without room for another copy, the book stays as it was read before.
+    if let Err(full) = shelf.admit(&desk.reader, 0) {
+        return known.ok_or(full);
+    }
     let opened = match import::photo(name) {
         Some(mime) => {
             drop(slot);
@@ -1489,7 +1501,11 @@ async fn add(desk: &Desk, name: &str, bytes: Bytes, slot: OwnedSemaphorePermit) 
             let id = blocking(desk, move |desk| {
                 desk.app.shelf.keep(&desk.reader, &file, book)
             })
-            .await?;
+            .await;
+            let id = match (id, known) {
+                (Err(full), Some(old)) if full.is::<No>() => return Ok(old),
+                (id, _) => id?,
+            };
             let own = shelf.own_books(&desk.reader).into_iter();
             let own: Vec<_> = own.filter(|b| b.0 == id).map(|b| b.1.range).collect();
             own.iter().for_each(|book| desk.draw_first(book.clone()));

@@ -1,5 +1,5 @@
 use crate::{
-    library::split_pages,
+    library::{HEADING, front_matter, is_heading, split_own},
     shelf::{No, ROOM},
     told::{self, Refused},
 };
@@ -103,14 +103,25 @@ const PRIVATE: [&[u8]; 5] = [
 ];
 const TOO_LARGE: &str = "This book is too large";
 const MOST_SHEETS: usize = 1000;
+const LONGEST_NOTICE_LINE: usize = 600;
+const LONGEST_NOTICE: usize = 8_000;
+const HEADER_SIGNS: [&str; 1] = ["for the use of anyone anywhere"];
+const LICENCE_SIGNS: [&str; 2] = ["project gutenberg license", "project gutenberg™ license"];
+const LONGEST_HEADING_RUN: usize = 12;
+const LONGEST_LICENCE: usize = 60_000;
 const UNREADABLE: &str = "This file could not be read. Try an EPUB or text file of the same book.";
 
-#[derive(Debug, Serialize, Deserialize)]
+const LONGEST_HEADING: usize = 120;
+
+#[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Imported {
     pub title: String,
     pub author: String,
     pub language: String,
     pub pages: Vec<String>,
+    /// The page and the line of each heading, if the file says which lines are headings.
+    #[serde(default)]
+    pub headings: Vec<(u32, u32)>,
 }
 
 #[derive(Debug)]
@@ -142,10 +153,25 @@ fn plain_text(bytes: &[u8]) -> Result<String> {
 }
 
 pub fn html_text(html: &str) -> String {
+    text_of_html(html, false)
+}
+
+/// The text of a page. With `marks`, `HEADING` stands before each line of a heading.
+fn text_of_html(html: &str, marks: bool) -> String {
+    let words = |raw: &str| {
+        let plain = raw.replace(['\n', '\r'], " ");
+        let plain = html_escape::decode_html_entities(&plain);
+        if marks {
+            plain.replace(HEADING, "")
+        } else {
+            plain.into_owned()
+        }
+    };
     let mut out = String::new();
     let mut rest = html;
+    let mut in_heading = false;
     while let Some(at) = rest.find('<') {
-        out.push_str(&rest[..at].replace(['\n', '\r'], " "));
+        out.push_str(&words(&rest[..at]));
         rest = &rest[at..];
         if let Some(comment) = rest.strip_prefix("<!--") {
             rest = comment.split_once("-->").map_or("", |c| c.1);
@@ -172,6 +198,12 @@ pub fn html_text(html: &str) -> String {
                 .position(|w| w.eq_ignore_ascii_case(close.as_bytes()))
                 .unwrap_or(rest.len());
             rest = &rest[from..];
+        } else if ["h1", "h2", "h3", "h4"].contains(&name) || in_heading && name == "br" {
+            in_heading = !tag.starts_with('/');
+            out.push_str("\n\n");
+            if in_heading && marks {
+                out.push(HEADING);
+            }
         } else if [
             "p",
             "div",
@@ -189,11 +221,12 @@ pub fn html_text(html: &str) -> String {
         ]
         .contains(&name)
         {
+            in_heading = false;
             out.push_str("\n\n");
         }
     }
-    out.push_str(&rest.replace(['\n', '\r'], " "));
-    html_escape::decode_html_entities(&out).into_owned()
+    out.push_str(&words(rest));
+    out
 }
 
 fn epub(bytes: &[u8]) -> Result<Raw> {
@@ -244,13 +277,13 @@ fn epub(bytes: &[u8]) -> Result<Raw> {
             continue;
         };
         let file = format!("{folder}{file}").replace("%20", " ");
-        text.push_str(&html_text(&open(&file)?));
+        text.push_str(&text_of_html(&open(&file)?, true));
         text.push_str("\n\n");
     }
     Ok(Raw {
         title: named("title"),
         author: named("creator"),
-        text,
+        text: without_notice(&text).to_owned(),
     })
 }
 
@@ -270,7 +303,7 @@ pub fn read(name: &str, bytes: &[u8]) -> Result<Opened> {
                 return Ok(Opened::Book(bound(Raw {
                     title: named_after(stem),
                     author: String::new(),
-                    text,
+                    text: text.replace(HEADING, ""),
                 })?));
             }
             Leaves::Mixed(leaves) => return Ok(Opened::Scan(named_after(stem), leaves)),
@@ -278,7 +311,7 @@ pub fn read(name: &str, bytes: &[u8]) -> Result<Opened> {
         "txt" => Raw {
             title: String::new(),
             author: String::new(),
-            text: plain_text(bytes).context(UNREADABLE)?,
+            text: without_notice(&plain_text(bytes).context(UNREADABLE)?).replace(HEADING, ""),
         },
         _ => bail!("Use an EPUB, PDF or text file, or a photo of a page"),
     };
@@ -704,22 +737,122 @@ fn with_short_words(text: &str) -> String {
     out
 }
 
+/// The book itself, without the notice and the licence that Project Gutenberg puts around it. Only what
+/// is clearly theirs is cut: a book may quote these lines.
+fn without_notice(text: &str) -> &str {
+    let mark = |at: usize| {
+        let line = &text[at..at + text[at..].floor_char_boundary(LONGEST_NOTICE_LINE)];
+        let end = 3 + line.get(3..)?.find("***")? + 3;
+        line[..end]
+            .contains("PROJECT GUTENBERG")
+            .then_some(at + end)
+    };
+    // Words that stand in their own header and licence, so that a book which only speaks of them stays whole.
+    let theirs = |around: &str, most: usize, signs: &[&str]| {
+        let around = &around[..around.floor_char_boundary(most + 1)];
+        let low = around.to_lowercase();
+        around.len() <= most && signs.iter().any(|sign| low.contains(sign))
+    };
+    let from = text
+        .find("*** START OF")
+        .filter(|&at| theirs(&text[..at], LONGEST_NOTICE, &HEADER_SIGNS))
+        .and_then(mark)
+        .unwrap_or(0);
+    let to = text
+        .rfind("*** END OF")
+        .filter(|&at| {
+            at > from
+                && mark(at).is_some_and(|end| theirs(&text[end..], LONGEST_LICENCE, &LICENCE_SIGNS))
+        })
+        .unwrap_or(text.len());
+    if signs(&text[from..to]) > 0 {
+        &text[from..to]
+    } else {
+        text
+    }
+}
+
+/// Takes the marks off the pages and says where the headings stand.
+fn headings_of(pages: &mut Vec<String>) -> Vec<(u32, u32)> {
+    let mut sheets: Vec<Vec<(String, bool)>> = Vec::new();
+    let mut waiting = Vec::new();
+    for page in pages.iter() {
+        let mut lines = std::mem::take(&mut waiting);
+        for line in page.lines() {
+            let words = line.replace(HEADING, "").trim().to_owned();
+            let is_name = words.chars().count() < LONGEST_HEADING && signs(&words) > 0;
+            if !words.is_empty() {
+                lines.push((words, line.starts_with(HEADING) && is_name));
+            }
+        }
+        // A heading at the foot of a page goes over to the words that follow it.
+        let foot = lines.iter().rposition(|l| !l.1).map_or(0, |n| n + 1);
+        let foot = foot.max(lines.len().saturating_sub(LONGEST_HEADING_RUN));
+        waiting = lines.split_off(foot);
+        if lines.iter().any(|l| signs(&l.0) > 0) {
+            sheets.push(lines);
+        }
+    }
+    match sheets.last_mut() {
+        Some(last) => last.append(&mut waiting),
+        None if !waiting.is_empty() => sheets.push(waiting),
+        None => {}
+    }
+    let text = |lines: &[(String, bool)]| {
+        let lines: Vec<&str> = lines.iter().map(|l| l.0.as_str()).collect();
+        lines.join("\n")
+    };
+    *pages = sheets.iter().map(|lines| text(lines)).collect();
+    let letters = |named: bool| {
+        let lines = sheets.iter().flatten().filter(|l| l.1 == named);
+        lines.map(|l| l.0.len()).sum::<usize>()
+    };
+    let numbered = sheets.iter().zip(&*pages).filter(|(_, p)| !front_matter(p));
+    let numbered = numbered.flat_map(|(lines, _)| lines);
+    let unmarked = numbered.filter(|l| !l.1 && is_heading(&l.0)).count();
+    let found: Vec<(u32, u32)> = sheets
+        .iter()
+        .enumerate()
+        .flat_map(|(n, lines)| {
+            let named = lines.iter().enumerate().filter(|(_, l)| l.1);
+            named.map(move |(at, _)| (n as u32, at as u32))
+        })
+        .collect();
+    // Some files mark everything as a heading, and some only the title but not the chapters.
+    if letters(true) > letters(false) || unmarked >= found.len() {
+        return Vec::new();
+    }
+    found
+}
+
 fn bound(book: Raw) -> Result<Imported> {
-    let mut pages = split_pages(&with_short_words(&book.text), 450);
+    let mut pages = split_own(&with_short_words(&book.text), 450);
     ensure!(pages.len() <= ROOM as usize, TOO_LARGE);
-    pages.retain(|p| signs(p) > 0);
+    let headings = if book.text.contains(HEADING) {
+        headings_of(&mut pages)
+    } else {
+        pages.retain(|p| signs(p) > 0);
+        Vec::new()
+    };
     Ok(Imported {
         title: book.title,
         author: book.author,
         language: language_of(&book.text).to_owned(),
         pages,
+        headings,
     })
 }
 
 /// The words of one sheet as one page, or none when there are none.
 pub fn one_page(text: &str) -> Option<String> {
-    let page = split_pages(text, usize::MAX).pop()?;
+    let page = split_own(text, usize::MAX).pop()?;
     (signs(&page) > 0).then_some(page)
+}
+
+/// Whether a file that was added long ago is worth reading again.
+pub fn reads_better_now(name: &str) -> bool {
+    let kind = name.rsplit_once('.').map(|n| n.1.to_lowercase());
+    kind.is_some_and(|k| ["epub", "txt"].contains(&k.as_str()))
 }
 
 /// What kind of picture this is, if it is one that Sarvam can read.
@@ -736,7 +869,7 @@ pub fn from_picture(name: &str, text: String) -> Result<Imported> {
     bound(Raw {
         title: named_after(name.rsplit_once('.').map_or(name, |n| n.0)),
         author: String::new(),
-        text,
+        text: text.replace(HEADING, ""),
     })
 }
 
@@ -1092,5 +1225,96 @@ mod tests {
             assert!(names.contains(name));
         }
         assert!(!names.contains(&b"F2"[..]));
+    }
+
+    #[test]
+    fn keeps_headings_and_leaves_the_notice_out() {
+        let tale = "The wolf came to the house at night. ".repeat(20);
+        let html = format!(
+            "<html><head><title>x</title></head><body><section class=\"pgheader\"><h2>The Project Gutenberg eBook of Beasts</h2><p>This ebook is for the use of anyone anywhere.</p><div id=\"pg-start-separator\"><span>*** START OF THE PROJECT GUTENBERG EBOOK BEASTS ***</span></div></section>\n<h1>BEASTS</h1>\n<p>By Saki</p><h2><a id=\"a\"></a>PART ONE<br/>\nTHE SHE-<i>WOLF</i></h2>\n<p>{tale}</p>\n<h2><img src=\"x.png\"/></h2><p>{tale}<br/>second</p><h3>LAURA</h3><p>{tale}</p>\n<div><span>*** END OF THE PROJECT GUTENBERG EBOOK BEASTS ***</span></div><h2>THE FULL PROJECT GUTENBERG LICENSE</h2><p>To protect the mission</p></body></html>"
+        );
+        let book = |text: String| {
+            bound(Raw {
+                title: "Beasts".into(),
+                author: String::new(),
+                text,
+            })
+            .unwrap()
+        };
+        let made = book(without_notice(&text_of_html(&html, true)).into());
+        let lines: Vec<Vec<&str>> = made.pages.iter().map(|p| p.lines().collect()).collect();
+        let heads = made.headings.iter();
+        let heads: Vec<&str> = heads.map(|h| lines[h.0 as usize][h.1 as usize]).collect();
+        assert_eq!(heads, ["BEASTS", "PART ONE", "THE SHE-WOLF", "LAURA"]);
+        let all = made.pages.concat();
+        assert!(!all.contains("Gutenberg") && !all.contains("GUTENBERG"));
+        assert!(!all.contains("LICENSE") && !all.contains(HEADING));
+        assert!(!html_text(&html).contains(HEADING));
+
+        let own = "*** START OF my diary ***\n\nIt rained.\n\n*** END OF my diary ***";
+        assert_eq!(without_notice(own), own);
+        let every = "<h2>One line.</h2><h2>Another line.</h2><p>Third.</p>";
+        assert!(book(text_of_html(every, true)).headings.is_empty());
+        let open = "<h2>Never closed<p>First words.</p><p>More words.</p><p>And more.</p>";
+        assert_eq!(book(text_of_html(open, true)).headings, [(0, 0)]);
+    }
+
+    #[test]
+    fn a_book_that_quotes_the_notice_keeps_its_words() {
+        let tale = "The wolf came to the house at night. ".repeat(20);
+        let start = "*** START OF THE PROJECT GUTENBERG EBOOK X ***";
+        let end = "*** END OF THE PROJECT GUTENBERG EBOOK X ***";
+        for quoted in [
+            start.to_owned(),
+            end.to_owned(),
+            format!("{start}\n\nquoted\n\n{end}"),
+            "*** END OF BOOK ***\n\nPROJECT GUTENBERG".to_owned(),
+        ] {
+            let text = format!(
+                "I study the Project Gutenberg eBook of Emma. {tale}\n\n{quoted}\n\nPROJECT GUTENBERG is old. {tale}"
+            );
+            assert_eq!(without_notice(&text), text);
+            let kept = split_own(&text, 450).concat();
+            assert!(kept.contains("I study") && kept.contains("is old"));
+        }
+    }
+
+    #[test]
+    fn a_strange_letter_makes_no_heading() {
+        let tale = "The wolf came to the house at night. ".repeat(20);
+        let text = format!("{HEADING}Not a name\n\n{tale}");
+        let Opened::Book(plain) = read("a.txt", text.as_bytes()).unwrap() else {
+            panic!("a book")
+        };
+        assert!(plain.headings.is_empty());
+        let html = format!("<p>&#xE000;Not a name</p><p>{HEADING}Nor this</p><p>{tale}</p>");
+        assert!(!text_of_html(&html, true).contains(HEADING));
+    }
+
+    #[test]
+    fn headings_that_do_not_help_are_left_to_the_words() {
+        let tale = "The wolf came to the house at night. ".repeat(20);
+        let headings = |html: String| {
+            let raw = Raw {
+                title: "T".into(),
+                author: String::new(),
+                text: text_of_html(&html, true),
+            };
+            bound(raw).unwrap().headings
+        };
+        let numbered =
+            format!("<h1>T</h1><p>CHAPTER I</p><p>{tale}</p><p>CHAPTER II</p><p>{tale}</p>");
+        assert!(headings(numbered).is_empty());
+        let short = format!("<h1>T</h1><h2>Wolf</h2><p>{tale}</p><h2>Laura</h2><p>{tale}</p>");
+        assert_eq!(headings(short).len(), 3);
+        let full = "word ".repeat(449);
+        let foot = format!("<p>{full}</p><h2>Wolf<br/>Moon</h2><p>{tale}</p><p>{tale}</p>");
+        assert_eq!(headings(foot), [(1, 0), (1, 1)]);
+    }
+
+    #[test]
+    fn only_files_that_cost_nothing_are_read_again() {
+        assert!(reads_better_now("a.EPUB") && reads_better_now("a.txt"));
+        assert!(!reads_better_now("a.jpg") && !reads_better_now("a.pdf"));
     }
 }

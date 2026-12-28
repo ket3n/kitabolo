@@ -379,6 +379,7 @@ mod tests {
             url: None,
             state: "ready",
             scan: false,
+            named: None,
         }
     }
 

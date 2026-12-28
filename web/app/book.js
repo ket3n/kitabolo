@@ -90,7 +90,10 @@ function lay() {
   for (const id of book.fresh) book.rows.find(row => row.id === id)?.el.classList.add("fresh");
   const shifted = book.shift && book.rows.find(row => row.id === book.shift.id)?.el;
   const begins = book.top && book.rows.findIndex(row => row.id === book.top.id && row.i === book.top.i);
-  if (begins > 0) book.rows[book.rows[begins - 1].el.role === "heading" ? begins - 1 : begins].el.classList.add("top");
+  if (begins > 0) {
+    const above = [1, 2, 3].findIndex(n => book.rows[begins - n]?.el.role !== "heading");
+    book.rows[begins - (above < 0 ? 3 : above)].el.classList.add("top");
+  }
   flow.append(...book.rows.map(row => row.el));
   // Empty lines before a loaded page bring the sentence the reader was at to the top of a screen. They are never drawn.
   if (shifted) {

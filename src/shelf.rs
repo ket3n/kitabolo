@@ -6,7 +6,8 @@ use crate::{
     import::{Imported, Leaf, language_of, one_page},
     index,
     library::{
-        Library, OPENING_PAGES, Story, front_matter, is_heading, opening, split_pages, story,
+        Library, OPENING_PAGES, Story, TOLD, front_matter, is_heading, opening, split_pages,
+        starts_front_part, story,
     },
     scan::Turns,
     setup::MIRROR,
@@ -61,6 +62,23 @@ impl std::fmt::Display for No {
 }
 
 impl std::error::Error for No {}
+
+/// Goes up when files are read in a new way, so that the same file can be added again.
+const MADE: u32 = 1;
+/// What the heading of a part without a story begins with.
+const NO_STORY: [&str; 11] = [
+    "contents",
+    "table of contents",
+    "list of",
+    "illustrations",
+    "dedication",
+    "acknowledg",
+    "copyright",
+    "transcriber",
+    "about the author",
+    "also by",
+    "etymology",
+];
 
 struct Added {
     title: String,
@@ -123,12 +141,19 @@ pub struct Mine {
     pdf: u64,
     #[serde(default)]
     pub sheets: Vec<Sheet>,
+    /// The page and the line of each heading, if the file said which lines are headings.
+    #[serde(default)]
+    headings: Vec<(u32, u32)>,
+    /// Which way of reading files made this book.
+    #[serde(default)]
+    made: u32,
 }
 
 impl Mine {
     fn size(&self) -> u64 {
         let words: usize = self.sheets.iter().map(|s| s.text().len()).sum();
-        self.ends.last().copied().unwrap_or(0) + self.pdf + words as u64
+        let headings = size_of_val(&self.headings[..]);
+        self.ends.last().copied().unwrap_or(0) + self.pdf + (words + headings) as u64
     }
 
     pub fn pages(&self) -> usize {
@@ -151,6 +176,12 @@ impl Mine {
             }
         }
         Some(sizes.into_iter().max_by_key(|s| s.1)?.0.to_owned())
+    }
+
+    fn headings_on(&self, page: u32) -> Vec<usize> {
+        let from = self.headings.partition_point(|h| h.0 < page);
+        let here = self.headings[from..].iter().take_while(|h| h.0 == page);
+        here.map(|h| h.1 as usize).collect()
     }
 
     fn span(&self, n: usize) -> Option<Range<u64>> {
@@ -183,12 +214,115 @@ pub struct Page {
     pub url: Option<String>,
     pub state: &'static str,
     pub scan: bool,
+    /// The lines that are headings, if the book itself says so.
+    pub named: Option<Vec<usize>>,
+}
+
+impl Page {
+    /// Which lines are headings. A book that does not say so is judged by its words.
+    pub fn headings(&self) -> Vec<usize> {
+        if let Some(named) = &self.named {
+            return named.clone();
+        }
+        if front_matter(&self.text) {
+            return Vec::new();
+        }
+        let lines = self.text.lines().enumerate();
+        lines
+            .filter(|(_, l)| is_heading(l))
+            .map(|(n, _)| n)
+            .collect()
+    }
+
+    /// The first words under the next heading at this line or later. Lines of one heading belong together.
+    fn under_heading(&self, from: usize) -> Option<usize> {
+        let all = self.headings();
+        if self.named.is_none() {
+            return Some(all.into_iter().find(|&at| at >= from)? + 1);
+        }
+        let begins = |at: usize| at == 0 || !all.contains(&(at - 1));
+        let mut at = all.iter().copied().find(|&at| at >= from && begins(at))?;
+        while all.contains(&at) {
+            at += 1;
+        }
+        Some(at.min(self.text.lines().count() - 1))
+    }
+
+    /// Where each chapter of this page begins, and the first of its words.
+    fn chapters(&self) -> Vec<(usize, usize)> {
+        let all = self.headings();
+        let begins = all
+            .iter()
+            .filter(|&&at| at == 0 || !all.contains(&(at - 1)));
+        begins
+            .filter_map(|&at| Some((at, self.under_heading(at)?)))
+            .collect()
+    }
+
+    /// The first words of the chapter before the one that a place stands in, when both begin on this page.
+    fn chapter_before(&self, at: usize) -> Option<usize> {
+        let mut before = self.chapters();
+        before.retain(|chapter| chapter.0 <= at);
+        before.pop()?;
+        Some(before.pop()?.1)
+    }
+
+    fn last_chapter(&self) -> Option<usize> {
+        Some(self.chapters().pop()?.1)
+    }
 }
 
 #[derive(Clone)]
 pub struct Found {
     pub title: String,
     pub range: Range<u32>,
+}
+
+/// Where the story begins in a book that names its headings: under the first one with a text of its own
+/// that is no preface, contents list or title. Also says whether an introduction stands before it.
+fn first_named(pages: &[Page]) -> Option<(Story, bool)> {
+    let lines: Vec<(usize, usize, &str, bool)> = pages
+        .iter()
+        .enumerate()
+        .flat_map(|(n, page)| {
+            let named = page.named.clone().unwrap_or_default();
+            let lines = page.text.lines().enumerate();
+            lines.map(move |(at, line)| (n, at, line, named.contains(&at)))
+        })
+        .collect();
+    (0..lines.len()).find_map(|n| {
+        let (page, line, name, is_named) = lines[n];
+        let low = name.to_lowercase();
+        if !is_named
+            || starts_front_part(name)
+            || NO_STORY.iter().any(|w| low.starts_with(w))
+            || ["notes", "extracts", "epigraph"].contains(&low.trim_end_matches('.'))
+        {
+            return None;
+        }
+        let body = || lines[n + 1..].iter().take_while(|l| !l.3);
+        let told: usize = body().map(|l| l.2.chars().count()).sum();
+        let (on, from, ..) = *body().next().filter(|_| told >= TOLD || opens_book(name))?;
+        let story = Story {
+            page: on,
+            line: from,
+            heading: (on == page).then_some(line),
+        };
+        let introduced =
+            !opens_book(name) && lines[..n].iter().any(|l| l.3 && is_introduction(l.2));
+        Some((story, introduced))
+    })
+}
+
+fn opens_book(name: &str) -> bool {
+    name.to_lowercase().starts_with("prologue")
+}
+
+fn is_introduction(name: &str) -> bool {
+    let low = name.to_lowercase();
+    ["introduct", "preface", "foreword"]
+        .iter()
+        .any(|w| low.contains(w))
 }
 
 pub fn readable(raw: &str) -> &str {
@@ -336,6 +470,7 @@ impl Shelf {
                 url: None,
                 state: "ready",
                 scan: false,
+                named: None,
             });
         }
         if id >= MINE {
@@ -361,6 +496,7 @@ impl Shelf {
                 url: None,
                 state: sheet.map_or("ready", Sheet::state),
                 scan: sheet.is_some(),
+                named: (!own.headings.is_empty()).then(|| own.headings_on(n)),
             });
         }
         let (book, n) = ((id - ADDED) / ROOM, (id - ADDED) % ROOM);
@@ -376,6 +512,7 @@ impl Shelf {
             url: added.url.clone(),
             state: "ready",
             scan: false,
+            named: None,
         })
     }
 
@@ -448,12 +585,14 @@ impl Shelf {
             .collect()
     }
 
-    /// The book made from the same file before, if the reader still has it.
-    pub fn known(&self, reader: &str, file: &str) -> Option<u32> {
+    /// The book made from the same file before, if the reader still has it, and whether files are still
+    /// read that way.
+    pub fn known(&self, reader: &str, file: &str) -> Option<(u32, bool)> {
         let all = self.mine.lock().unwrap();
-        let mut books = all.iter();
-        let same = books.find(|(_, m)| m.owner == reader && m.file == file)?;
-        Some(*same.0)
+        let books = all.iter();
+        let same = books.filter(|(_, m)| m.owner == reader && m.file == file);
+        let newest = same.max_by_key(|(_, m)| m.made)?;
+        Some((*newest.0, newest.1.made == MADE || newest.1.is_scan()))
     }
 
     /// Refuses a new book of this many bytes when the reader or the server has no room for it.
@@ -517,6 +656,8 @@ impl Shelf {
                 })
                 .collect(),
             file: file.to_owned(),
+            headings: book.headings,
+            made: MADE,
             ..Mine::default()
         };
         self.store(own, book.pages.concat().as_bytes())
@@ -527,9 +668,19 @@ impl Shelf {
         let mut all = self.mine.lock().unwrap();
         let same = |id: u32| std::fs::read(self.own_file(id)).is_ok_and(|t| t == content);
         let mut theirs = all.iter().filter(|(_, m)| m.owner == own.owner);
-        if let Some((&id, _)) = theirs.find(|(id, m)| {
-            m.title == own.title && m.ends == own.ends && m.is_scan() == own.is_scan() && same(**id)
+        if let Some((&id, old)) = theirs.find(|(id, m)| {
+            m.title == own.title
+                && m.ends == own.ends
+                && m.headings == own.headings
+                && m.is_scan() == own.is_scan()
+                && same(**id)
         }) {
+            if old.made < own.made {
+                let mut same = (**old).clone();
+                (same.made, same.file) = (own.made, own.file);
+                self.note(id, &same)?;
+                all.insert(id, Arc::new(same));
+            }
             return Ok(id);
         }
         Self::room_for(&all, &own.owner, own.size())?;
@@ -703,9 +854,11 @@ impl Shelf {
             .own_books(reader)
             .into_iter()
             .filter(|(_, _, m)| fits_volume(title, &m.title))
-            .find(|(_, _, m)| {
+            .filter(|(_, _, m)| {
                 likeness(&asked, author, &words_beside(title, &m.title), &m.author) >= 0.75
-            });
+            })
+            // Of two copies the newer one was read better.
+            .reduce(|a, b| if b.2.title == a.2.title { b } else { a });
         if let Some((_, found, _)) = own {
             return Some(found);
         }
@@ -801,16 +954,11 @@ impl Shelf {
     /// The start of a chapter. None also when a page on the way has not been read yet.
     pub fn go(&self, page: &Page, to: &str, scene: Option<usize>) -> Option<(u32, usize)> {
         let all = page.first..page.first + page.of;
-        let heading = |text: &str, from: usize| {
-            let mut lines = text.lines().enumerate().skip(from);
-            let (line, _) = lines.find(|(_, l)| is_heading(l))?;
-            (!front_matter(text)).then_some(line + 1)
-        };
-        let first_in = |mut pages: Box<dyn Iterator<Item = u32>>| {
-            pages.find_map(|id| {
+        let first_after = || {
+            (page.id + 1..all.end).find_map(|id| {
                 let page = self.page(id)?;
                 match page.state {
-                    "ready" | "blank" => heading(&page.text, 0).map(|line| Some((id, line))),
+                    "ready" | "blank" => page.under_heading(0).map(|line| Some((id, line))),
                     _ => Some(None),
                 }
             })?
@@ -821,10 +969,21 @@ impl Shelf {
                 range: all,
             })),
             "next" => scene
-                .and_then(|at| heading(&page.text, at + 1))
+                .and_then(|at| page.under_heading(at + 1))
                 .map(|line| (page.id, line))
-                .or_else(|| first_in(Box::new(page.id + 1..all.end))),
-            "back" => first_in(Box::new((all.start..page.id).rev())),
+                .or_else(first_after),
+            "back" => scene
+                .and_then(|at| page.chapter_before(at))
+                .map(|line| (page.id, line))
+                .or_else(|| {
+                    (all.start..page.id).rev().find_map(|id| {
+                        let page = self.page(id)?;
+                        match page.state {
+                            "ready" | "blank" => page.last_chapter().map(|line| Some((id, line))),
+                            _ => Some(None),
+                        }
+                    })?
+                }),
             _ => None,
         }
     }
@@ -832,30 +991,38 @@ impl Shelf {
     /// Where the story itself begins, or none when that is not known. A page that has not been read
     /// yet ends the search, because reading it costs money.
     pub fn story(&self, page: &Page) -> Option<(u32, Story)> {
-        let texts: Vec<String> = (page.first..page.first + page.of)
+        let pages: Vec<Page> = (page.first..page.first + page.of)
             .take(OPENING_PAGES)
             .map_while(|id| self.page(id))
             .take_while(|p| ["ready", "blank"].contains(&p.state))
-            .map(|p| p.text)
             .collect();
-        let story = story(&texts.iter().map(String::as_str).collect::<Vec<_>>())?;
+        let numbered = story(&pages.iter().map(|p| p.text.as_str()).collect::<Vec<_>>());
+        let story = match (numbered, first_named(&pages)) {
+            // An introduction may have headings of its own, which come before the first chapter.
+            (Some(numbered), Some((_, true))) => numbered,
+            (Some(numbered), Some((named, _))) if numbered.page < named.page => numbered,
+            (numbered, named) => named.map(|(story, _)| story).or(numbered)?,
+        };
         Some((page.first + story.page as u32, story))
     }
 
     /// The heading a place stands under, and the page where the next chapter begins.
     pub fn chapter(&self, page: &Page, at: usize) -> (Option<String>, Option<u32>) {
-        let last = |text: &str, most: usize| {
-            let lines = text.lines().take(most).filter(|l| is_heading(l));
-            lines
-                .last()
-                .filter(|_| !front_matter(text))
-                .map(str::to_owned)
+        let last = |page: &Page, most: usize| {
+            let all = page.headings();
+            let end = *all.iter().rfind(|at| **at < most)?;
+            let lines: Vec<&str> = page.text.lines().collect();
+            // Of "Part One, Chapter II, The Storm" the chapter is the name, and otherwise the last line.
+            let together = (0..=end).rev().take_while(|n| all.contains(n));
+            let numbered = || together.into_iter().find(|&n| is_heading(lines[n]));
+            let at = page.named.as_ref().and_then(|_| numbered()).unwrap_or(end);
+            lines.get(at).map(|l| (*l).to_owned())
         };
         let before = || {
             let mut pages = (page.first..page.id).rev();
-            pages.find_map(|id| last(&self.page(id)?.text, usize::MAX))
+            pages.find_map(|id| last(&self.page(id)?, usize::MAX))
         };
-        let title = last(&page.text, at + 1).or_else(before);
+        let title = last(page, at + 1).or_else(before);
         (title, self.go(page, "next", Some(at)).map(|next| next.0))
     }
 
@@ -864,6 +1031,10 @@ impl Shelf {
         if let Some(scan) = own.filter(|m| m.is_scan()) {
             let first = scan.sheets.iter().position(|s| *s != Sheet::Blank);
             return (book.range.start + first.unwrap_or(0) as u32, 0);
+        }
+        let first = self.page(book.range.start).filter(|p| p.named.is_some());
+        if let Some((id, story)) = first.and_then(|page| self.story(&page)) {
+            return (id, story.line);
         }
         let texts: Vec<String> = book
             .range
@@ -898,6 +1069,7 @@ mod tests {
             author: "Me".into(),
             language: "en-IN".into(),
             pages: vec!["CHAPTER I\nIt was calm.\nCHAPTER II\nIt rose.\nIt fell.".into()],
+            ..Imported::default()
         };
         let id = shelf.keep("reader", "file", book).unwrap();
         let page = shelf.page(Shelf::first_of_own(id)).unwrap();
@@ -916,6 +1088,7 @@ mod tests {
             author: "Me".into(),
             language: "en-IN".into(),
             pages: vec!["The blue lamp was lit. ".repeat(40), "दीया बुझ गया।".into()],
+            ..Imported::default()
         };
         let id = shelf.keep("asha", "", diary()).unwrap();
         let page = shelf.own_books("asha")[0].1.range.start;
@@ -963,6 +1136,75 @@ mod tests {
     }
 
     #[test]
+    fn a_book_that_names_its_headings_is_read_by_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let shelf = empty_shelf(dir.path());
+        let tale = "The wolf came to the house at night and nobody was awake. ".repeat(9);
+        let first = format!(
+            "BEASTS\nBy Saki\nAUTHOR’S NOTE\n{tale}\nTHE SHE-WOLF\n{tale}\nCHAPTER is a word here."
+        );
+        let second = format!("{tale}\nPART TWO\nLAURA\n{tale}");
+        let book = |headings| Imported {
+            title: "Beasts".into(),
+            language: "en-IN".into(),
+            pages: vec![first.clone(), second.clone(), format!("CHAPTER I\n{tale}")],
+            headings,
+            ..Imported::default()
+        };
+        let named = vec![(0, 0), (0, 2), (0, 4), (1, 1), (1, 2)];
+        let id = shelf.keep("asha", "f1", book(named)).unwrap();
+        let from = Shelf::first_of_own(id);
+        let page = |n| shelf.page(from + n).unwrap();
+        assert_eq!(page(0).headings(), [0, 2, 4]);
+        assert_eq!(page(2).headings(), [] as [usize; 0]);
+        let found = shelf.own_books("asha")[0].1.clone();
+        assert_eq!(shelf.start(&found), (from, 5));
+        assert_eq!(shelf.go(&page(0), "next", Some(5)), Some((from + 1, 3)));
+        assert_eq!(shelf.go(&page(1), "next", Some(3)), None);
+        assert_eq!(shelf.chapter(&page(1), 0).0.unwrap(), "THE SHE-WOLF");
+        assert_eq!(shelf.chapter(&page(1), 4).0.unwrap(), "LAURA");
+        assert_eq!(shelf.go(&page(0), "back", Some(5)), Some((from, 3)));
+        assert_eq!(shelf.go(&page(0), "back", Some(4)), Some((from, 3)));
+        assert_eq!(shelf.go(&page(1), "back", Some(3)), Some((from, 5)));
+
+        let plain = shelf.keep("ravi", "f1", book(Vec::new())).unwrap();
+        let page = shelf.page(Shelf::first_of_own(plain) + 2).unwrap();
+        assert_eq!((page.named.clone(), page.headings()), (None, vec![0]));
+        assert!(empty_shelf(dir.path()).page(from).unwrap().named.is_some());
+    }
+
+    #[test]
+    fn a_book_read_the_old_way_can_be_added_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let shelf = empty_shelf(dir.path());
+        let book = |text: &str| Imported {
+            title: "Lamp".into(),
+            pages: vec![text.to_owned()],
+            ..Imported::default()
+        };
+        let old = shelf.keep("asha", "f1", book("Notice. The lamp.")).unwrap();
+        let mut mine = (*shelf.own(old).unwrap()).clone();
+        mine.made = 0;
+        shelf.mine.lock().unwrap().insert(old, Arc::new(mine));
+        assert_eq!(shelf.known("asha", "f1"), Some((old, false)));
+        let new = shelf.keep("asha", "f1", book("The lamp.")).unwrap();
+        assert_ne!(new, old);
+        assert_eq!(shelf.known("asha", "f1"), Some((new, true)));
+        assert!(shelf.own(old).is_some());
+
+        let same = shelf.keep("asha", "f2", book("Unchanged.")).unwrap();
+        let mut mine = (*shelf.own(same).unwrap()).clone();
+        mine.made = 0;
+        shelf.mine.lock().unwrap().insert(same, Arc::new(mine));
+        assert_eq!(shelf.keep("asha", "f2", book("Unchanged.")).unwrap(), same);
+        assert_eq!(shelf.known("asha", "f2"), Some((same, true)));
+        assert_eq!(
+            empty_shelf(dir.path()).known("asha", "f2"),
+            Some((same, true))
+        );
+    }
+
+    #[test]
     fn a_scan_keeps_the_numbers_of_its_pages() {
         let dir = tempfile::tempdir().unwrap();
         let shelf = empty_shelf(dir.path());
@@ -976,7 +1218,7 @@ mod tests {
         let add = |reader| shelf.keep_scan(reader, "f1", "Lamp".into(), leaves.clone(), b"pdf");
         let id = add("asha").unwrap();
         assert_eq!(add("asha").unwrap(), id);
-        assert_eq!(shelf.known("asha", "f1"), Some(id));
+        assert_eq!(shelf.known("asha", "f1"), Some((id, true)));
         assert_eq!(shelf.known("ravi", "f1"), None);
 
         let first = Shelf::first_of_own(id);
@@ -1027,6 +1269,7 @@ mod tests {
             author: String::new(),
             language: "en-IN".into(),
             pages: vec!["a".repeat(MOST_OWN_BYTES as usize / 2 + 1)],
+            ..Imported::default()
         };
         shelf.keep("asha", "", large("one")).unwrap();
         assert!(shelf.keep("asha", "", large("two")).is_err());

@@ -4,6 +4,7 @@ import { cancel, changeLanguage, changeLetters, changePaper, changeSpeed, explai
 import { beginCredits, drawCredits } from "./credits.js";
 import { onReady } from "./adding.js";
 import { earState, hears, letGo, listenIfAllowed, mute, press, setFree, toggle, wake } from "./ear.js";
+import { greet, watchGreeting } from "./hello.js";
 import { languageName } from "./locale.js";
 import { aloud, hush, label, stay, tell, trouble } from "./mood.js";
 import { drawMarks, dressReader, goBack, goHome, listen, onRowBack, onWord, openExample, openFound, original, pause, reopen, setMode, take, wordsHere } from "./reader.js";
@@ -62,6 +63,7 @@ async function put(code, mine) {
   $("back").setAttribute("aria-label", t("back"));
   $("next").setAttribute("aria-label", t("next"));
   hint();
+  state.greeting = null;
   label();
   if ($("main").classList.contains("lit")) Object.assign($("main"), { lang: code, textContent: t("home_title") });
   drawBack();
@@ -71,6 +73,7 @@ async function put(code, mine) {
   drawTalk();
   drawCredits();
   if (lastEar) showEar(lastEar);
+  greet();
 }
 onDress(dress);
 onFull(() => tell(t("not_kept"), [], 9000));
@@ -221,6 +224,7 @@ addEventListener("keydown", e => {
 async function begin() {
   const [info] = await Promise.all([get("/api/info"), refresh().catch(() => {})]);
   state.languages = info.languages;
+  state.hello = info.hello;
   $("language").replaceChildren(...info.languages.map(([code, name]) => Object.assign(make("option", languageName(code, code) || name), { value: code })));
   const { example } = info;
   if (example) Object.assign($("example").lastElementChild, { textContent: example.title, lang: "en-IN", onclick: () => { cancel(); openExample(example); } });
@@ -239,6 +243,7 @@ for (let begun = false; !begun;) {
   }
 }
 home();
+watchGreeting();
 beginCredits();
 listenIfAllowed().catch(trouble);
 reopen().catch(trouble);

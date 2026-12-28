@@ -1,4 +1,4 @@
-Anek (latin, devanagari, bengali, gujarati, gurmukhi, kannada, malayalam, odia, tamil, telugu): Copyright 2021 The Anek Project Authors (https://github.com/EkType/Anek)
+Anek (latin, devanagari, bengali, gujarati, gurmukhi, kannada, malayalam, odia, tamil, telugu, and the hello files cut from them): Copyright 2021 The Anek Project Authors (https://github.com/EkType/Anek)
 Literata (read-latin): Copyright 2017 The Literata Project Authors (https://github.com/googlefonts/literata)
 Tiro Devanagari Hindi (read-devanagari): Copyright 2020 The Indigo Project Authors (https://github.com/TiroTypeworks/Indigo)
 

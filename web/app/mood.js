@@ -37,7 +37,7 @@ function waited() { clearTimeout(waits); const left = [LONG, LONGER].find(time =
 const WORDS = { on: "ear_on", dozing: "ear_dozing" };
 export function label() {
   // Beside a page there is room only for the state itself. How to wake it is said elsewhere.
-  const ear = t(WORDS[body.dataset.ear] ?? (body.dataset.view === "home" && !$("cards").hasChildNodes() ? "tap_talk" : "short_speak")), resting = reading() ? ear.split(/[.।,]/)[0] : ear;
+  const key = WORDS[body.dataset.ear] ?? (body.dataset.view === "home" && !$("cards").hasChildNodes() ? "tap_talk" : "short_speak"), ear = key === "tap_talk" && state.greeting?.tap || t(key), resting = reading() ? ear.split(/[.।,]/)[0] : ear;
   const words = mood === "thinking" ? working ? t(working) : waitWords(since) : mood === "speaking" ? t("answering") : resting;
   if ($("state").textContent !== words) grow(() => { $("state").textContent = words; });
 }

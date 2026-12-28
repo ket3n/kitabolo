@@ -265,9 +265,19 @@ async fn timed(
 
 async fn info(desk: Desk) -> Json<Value> {
     let languages: Vec<_> = LANGUAGES.iter().map(|l| [l.0, l.1]).collect();
+    let hello: serde_json::Map<String, Value> = LANGUAGES
+        .iter()
+        .filter_map(|l| {
+            let words = desk::labels(l.0).ok()?;
+            Some((
+                l.0.into(),
+                json!({"title": words["home_title"], "tap": words["tap_talk"]}),
+            ))
+        })
+        .collect();
     let library = &desk.app.shelf.library;
     Json(
-        json!({"books": library.books.len(), "pages": library.page_count(), "languages": languages, "example": example(library)}),
+        json!({"books": library.books.len(), "pages": library.page_count(), "languages": languages, "hello": hello, "example": example(library)}),
     )
 }
 

@@ -225,7 +225,7 @@ footer:has(#live[data-status=working]:not([hidden])) #caption { display: none; }
 [data-view=home]:not(:has(#cards:not(:empty))) #stage { top: 84px; bottom: calc(100% - var(--split))!important; justify-content: safe end; gap: 10px; overflow: auto; }
 [data-view=home]:not(:has(#cards:not(:empty))) footer { top: calc(var(--split) + 14px); bottom: auto!important; gap: 8px; }
 [data-view=home]:not(:has(#cards:not(:empty))) #main { margin: 0; padding: 0; }
-[data-view=home]:not(:has(#cards:not(:empty))) #main.lit { max-width: none; font: 540 clamp(28px, 3.5vw, 50px)/1.24 Page, Anek, serif; }
+[data-view=home]:not(:has(#cards:not(:empty))) #main.lit { max-width: none; margin: 0 0 -.3em; padding: 0 .15em .3em; font: 540 clamp(28px, 3.5vw, 50px)/1.24 Page, Anek, serif; }
 [data-view=home]:not(:has(#cards:not(:empty))) #main.lit + #about { display: block!important; max-width: 36em; color: var(--soft); font-size: 18px; line-height: 1.5; text-wrap: balance; }
 [data-view=home]:not(:has(#cards:not(:empty))) #speech { flex-wrap: wrap; justify-content: center; gap: 2px 30px; max-width: 430px; font-size: 18px; }
 [data-view=home]:not(:has(#cards:not(:empty))) #addown { display: flex!important; }
@@ -295,3 +295,6 @@ footer:has(#live[data-status=working]:not([hidden])) #caption { display: none; }
   #adding #addsnote { margin-top: 8px; }
   #addsline { margin-bottom: 10px; }
 }
+#main.lit, [data-view=home] #state { transition: opacity .26s; }
+#main.lit.fading, [data-view=home] #state.fading { opacity: 0; }
+#app #stage #main.hello:not(:lang(en)), #app #ear #state.hello:not(:lang(en)) { font-family: Hello, Anek, sans-serif; font-weight: 550; }

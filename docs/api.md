@@ -138,7 +138,7 @@ Every reply with steps has `feedback`, so that the reader can see what was done:
 | `POST /api/answer` with `page`, `text`, `language` | `text`, an answer from the page. Add `sentence` to get the meaning of a word in it. Add `chat`, as in `/api/ask`, so that it can follow the talk. Add `upto` with `i`, the last paragraph the reader has seen, counted from 0, and `share`, how much of it from 0 to 1. The answer then avoids what comes later in the book. |
 | `GET /api/library`, `POST /api/library?name=file.pdf`, `DELETE /api/library/{id}` | the reader's own books: list, add, remove. Each has `book`, `title`, `author`, `language`, `pages`, `first`, `id` and `scene`, and `scan` for a scanned PDF. Open it at `id`, and remove it with `book`. A file can have 30 MB, and a reader 30 books and 60 MB in total. |
 | `GET /api/spent` | `used`, the credits this reader has used today, and `most`, or null without a limit. Ask again a moment after a request that costs something. |
-| `GET /api/info`, `GET /api/labels?language=ta-IN` | the languages and `example`, a book offered to new readers, or null; and all words of the page in that language. `{title}` and the like stand for a value. |
+| `GET /api/info`, `GET /api/labels?language=ta-IN` | the languages, `hello`, the greeting of the first screen in each of them, and `example`, a book offered to new readers, or null; and all words of the page in that language. `{title}` and the like stand for a value. |
 
 ### Scanned books
 

@@ -37,14 +37,16 @@ async function translate(block, code, ahead, signal) {
 // A numbered chapter always has room for a drawing and shows that it is on its way, so no words wait or move. Other headings have one only if it is quick.
 async function drawings({ page, heads, begins, drawings }, signal) {
   const words = page.parts.flat(), isNumbered = i => NUMBERED.test(words[i]) || CHAPTER.test(`${words[i]} .`) || heads.has(i - 1) && isNumbered(i - 1);
+  let late = false;
   const quick = begins.map(async i => {
     const numbered = isNumbered(i);
     if (numbered) drawings.set(i, "");
     const { sketch } = await get(`/api/page/${page.id}/sketch?scene=${i}`, signal).catch(() => ({}));
-    if (sketch || numbered) drawings.set(i, sketch ?? "book");
+    if (numbered || sketch && !late) drawings.set(i, sketch ?? "book");
     if (numbered) document.querySelectorAll(`[data-sketch="${page.id}-${i}"]`).forEach(p => { draw(p, page.id, i, drawings.get(i)); trace(p); });
   }).filter((_, n) => !isNumbered(begins[n]));
   if (quick.length) await Promise.race([Promise.allSettled(quick), nap(DRAWING)]);
+  late = true;
 }
 async function fetchPage(id, code, again, ahead, signal) {
   let page = await get(`/api/page/${id}`);

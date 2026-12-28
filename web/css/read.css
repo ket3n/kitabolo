@@ -34,7 +34,7 @@ body:not([data-view=read]) :is(#reader, #book) { display: none; }
 [data-kind=book] :is(#text, .flow) p.head::after, [data-kind=book] :is(#text, .flow) p.rest::before { content: ""; display: block; background: var(--tint); mask: url(/line.svg) center / 88px auto no-repeat; }
 [data-kind=book] :is(#text, .flow) p.drawn::after { mask: var(--sketch) center / contain no-repeat luminance; }
 [data-kind=book] :is(#text, .flow) p.inked::after { animation: ink 1.7s .5s cubic-bezier(.4, 0, .3, 1) both; animation-delay: calc(.5s + var(--gone, 0s)); }
-[data-kind=book] :is(#text, .flow) p.drawing::after { content: attr(data-wait); display: grid; place-content: center; mask: none; font: 460 15px/1.4 Anek, sans-serif; color: var(--soft); background: linear-gradient(var(--tint), var(--tint)) 50% 72% / 120px 1.5px no-repeat; animation: pen 1.6s ease-in-out infinite; }
+[data-kind=book] :is(#text, .flow) p.drawing::after { content: attr(data-wait); content: attr(data-wait) / ""; display: grid; place-content: center; mask: none; font: 460 15px/1.4 Anek, sans-serif; color: var(--soft); background: linear-gradient(var(--tint), var(--tint)) 50% 72% / 120px 1.5px no-repeat; animation: pen 1.6s ease-in-out infinite; }
 @keyframes ink { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
 @keyframes pen { from { background-size: 0 1.5px; background-position: calc(50% - 60px) 72%; } 50% { background-size: 120px 1.5px; background-position: 50% 72%; } to { background-size: 0 1.5px; background-position: calc(50% + 60px) 72%; } }
 [data-kind=book] #text p.drawn::after { height: 104px; margin-top: 9px; }

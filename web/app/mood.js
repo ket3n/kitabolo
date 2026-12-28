@@ -1,4 +1,4 @@
-import { $, Trouble, button, grow, isArticle, make, nap, own, reading, state, t } from "./base.js";
+import { $, Trouble, button, grow, isArticle, make, memory, nap, own, reading, state, t } from "./base.js";
 import { Light } from "./light.js";
 
 const body = document.body, WORKING = ["thinking", "listening", "speaking"], READABLE = 3000;
@@ -37,7 +37,7 @@ function waited() { clearTimeout(waits); const left = [LONG, LONGER].find(time =
 const WORDS = { on: "ear_on", dozing: "ear_dozing" };
 export function label() {
   // Beside a page there is room only for the state itself. How to wake it is said elsewhere.
-  const key = WORDS[body.dataset.ear] ?? (body.dataset.view === "home" && !$("cards").hasChildNodes() ? "tap_talk" : "short_speak"), ear = key === "tap_talk" && state.greeting?.tap || t(key), resting = reading() ? ear.split(/[.।,]/)[0] : ear;
+  const key = WORDS[body.dataset.ear] ?? (body.dataset.view === "home" && !memory.free && !$("cards").hasChildNodes() ? "push_talk" : "short_speak"), ear = key === "push_talk" && state.greeting?.tap || (key === "ear_on" && !memory.free ? `${t(key)}. ${t("let_go_send")}` : t(key)), resting = reading() ? ear.split(/[.।,]/)[0] : ear;
   const words = mood === "thinking" ? working ? t(working) : waitWords(since) : mood === "speaking" ? t("answering") : resting;
   if ($("state").textContent !== words) grow(() => { $("state").textContent = words; });
 }

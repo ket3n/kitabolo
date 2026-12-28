@@ -5,11 +5,24 @@ import { moodNow, setMood } from "./mood.js";
 const LOW = .18;
 export const player = new Audio();
 player.preservesPitch = true;
-export const voice = { run: 0, saying: "", low: false };
+export const voice = { run: 0, saying: "", low: false, waits: null, held: false };
+const later = [];
 
 export const playing = () => !player.paused && !player.ended;
 export function loudness() { player.volume = memory.volume * (voice.low ? LOW : 1); }
-export function lower(low) { voice.low = low; loudness(); }
+// While the button is held the voice stops, so that it is not taken for the reader's own words.
+export function lower(low, silent = false) {
+  voice.low = low;
+  loudness();
+  if (silent) voice.held = true;
+  if (silent && playing()) { voice.waits = voice.run; player.pause(); }
+  if (low) return;
+  voice.held = false;
+  later.splice(0).forEach(go => go());
+  if (voice.waits === null) return;
+  if (voice.waits === voice.run) player.play().catch(() => {});
+  voice.waits = null;
+}
 
 const halts = [];
 export const onHalt = act => halts.push(act);
@@ -21,7 +34,8 @@ export function halt() {
   if (moodNow() === "speaking") setMood("ready");
 }
 
-export function sing(sound, run, onword = () => {}) {
+export async function sing(sound, run, onword = () => {}) {
+  while (voice.held) await new Promise(go => later.push(go));
   if (run !== voice.run) return;
   player.src = sound.audio;
   player.playbackRate = memory.speed;
@@ -36,7 +50,7 @@ export function sing(sound, run, onword = () => {}) {
       setTimeout(follow, 30);
     };
     player.onerror = () => run === voice.run && reject(new Trouble("trouble"));
-    player.play().then(follow, error => run === voice.run ? reject(error) : resolve());
+    player.play().then(follow, error => run !== voice.run ? resolve() : voice.waits === run ? follow() : reject(error));
   });
 }
 

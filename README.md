@@ -16,7 +16,7 @@ Built for the **Read More Books** track of the [Sarvam Year-End Hackathon](https
 
 ## Try a reading session
 
-Open the [live app](https://kitabolo.taila2fe1e.ts.net/) without an API key. Tap the librarian in the middle (**Tap and talk**), read what the microphone hears and turn it on. A tap listens for one request, and holding the button sends when you let go. **Always listen** is for hands-free use. You can also choose **Type** or **Add a book**. A new reader can open *Alice’s Adventures in Wonderland* from the first screen. The hosted demo has a daily credit limit. If it is reached, the [recorded demo](https://github.com/ket3n/kitabolo/releases/tag/demo-1) is still available.
+Open the [live app](https://kitabolo.taila2fe1e.ts.net/) without an API key. Tap the librarian in the middle (**Hold to talk**), read what the microphone hears and turn it on. Then hold the button while you talk and let go to send. **Always listen** is for hands-free use. You can also choose **Type** or **Add a book**. A new reader can open *Alice’s Adventures in Wonderland* from the first screen. The hosted demo has a daily credit limit. If it is reached, the [recorded demo](https://github.com/ket3n/kitabolo/releases/tag/demo-1) is still available.
 
 | Try saying | What to look for |
 | --- | --- |
@@ -94,7 +94,7 @@ Open [localhost:4100](http://localhost:4100). To check that the library loaded, 
 
 ## Privacy and storage
 
-**Kitabolo sends audio only after you tap or hold the button.** Nearby voices during that request are part of it. The browser may keep the microphone ready for 30 seconds after a request, and sound from that time is thrown away. With **Always listen**, it sends speech clips to Sarvam for transcription, including nearby speech that it may later ignore, and sleep mode still listens for the wake phrase. **Mic off** goes back to tapping. Kitabolo does not store the microphone recording.
+**Kitabolo sends only what is said while you hold the button.** A screen reader that can only click hears one request, until you pause. Nearby voices during that request are part of it. The browser may keep the microphone ready for 30 seconds after a request, and sound from that time is thrown away. With **Always listen**, it sends speech clips to Sarvam for transcription, including nearby speech that it may later ignore, and sleep mode still listens for the wake phrase. **Mic off** goes back to holding the button. Kitabolo does not store the microphone recording.
 
 | Where | What is kept or sent |
 | --- | --- |

@@ -3,7 +3,7 @@ import * as paper from "./book.js";
 import { cancel, changeLanguage, changeLetters, changePaper, changeSpeed, explain, heard, look, onDress, sleep, tapped, typed, typedNothing, waitForTyping } from "./ask.js";
 import { beginCredits, drawCredits } from "./credits.js";
 import { onReady } from "./adding.js";
-import { earState, hears, letGo, listenIfAllowed, mute, press, setFree, toggle, wake } from "./ear.js";
+import { drop, earState, hears, letGo, listenIfAllowed, mute, prepare, press, setFree, toggle, wake } from "./ear.js";
 import { greet, watchGreeting } from "./hello.js";
 import { languageName } from "./locale.js";
 import { aloud, hush, label, stay, tell, trouble } from "./mood.js";
@@ -103,7 +103,7 @@ onRowBack(backToRow);
 
 // The first time, the reader learns what the microphone hears before it is turned on.
 const labelled = () => Boolean(t("privacy"));
-let wantsFree = false, pressed = -Infinity;
+let wantsFree = false, finger = null, key = null;
 function notice(free) {
   if (!labelled()) return;
   wantsFree = free;
@@ -111,19 +111,29 @@ function notice(free) {
   $("instead").hidden = free;
   if (!$("notice").open) $("notice").showModal();
 }
+const byHolding = () => !memory.free && memory.met && labelled();
 $("ear").onpointerdown = e => {
-  if (memory.free || !memory.met || !labelled() || e.button) return;
-  pressed = performance.now();
+  if (!byHolding() || e.button || key || finger !== null && finger !== e.pointerId) return;
+  finger = e.pointerId;
   $("ear").setPointerCapture(e.pointerId);
-  if (earState() === "on") toggle();
-  else press(true);
+  press(true);
 };
-$("ear").onpointerup = $("ear").onpointercancel = $("ear").onlostpointercapture = () => { if (pressed === -Infinity) return; pressed = performance.now(); letGo(); };
+const lifts = then => e => { if (e.pointerId === finger) { finger = null; then(); } };
+$("ear").onpointerup = lifts(letGo);
+$("ear").onpointercancel = $("ear").onlostpointercapture = lifts(drop);
+$("ear").onkeydown = e => {
+  if (!byHolding() || ![" ", "Enter"].includes(e.key)) return;
+  e.preventDefault();
+  if (!e.repeat && !key && finger === null) { key = e.key; press(true); }
+};
+$("ear").onkeyup = e => { if (byHolding() && e.key === " ") e.preventDefault(); };
+addEventListener("keyup", e => { if (e.key === key) { key = null; letGo(); } });
+// The browser's own question can swallow the moment of letting go.
+addEventListener("blur", () => { finger = key = null; drop(); });
 $("ear").oncontextmenu = e => e.preventDefault();
-$("ear").onclick = () => {
-  // The press itself has already done what this click would do.
-  if (!memory.free && performance.now() - pressed < 500) return;
-  if (!labelled()) return;
+$("ear").onclick = e => {
+  // Holding has already done it. Only a click without a finger or a mouse counts here.
+  if (byHolding() && e.detail || !labelled()) return;
   if (!memory.met) return notice(memory.free);
   return memory.free && earState() === "on" ? sleep() : toggle();
 };
@@ -135,7 +145,7 @@ $("agree").onclick = () => {
   Object.assign(memory, { met: true, ear: true });
   remember();
   $("notice").close();
-  return wantsFree ? setFree(true) : memory.free ? wake() : press();
+  return wantsFree ? setFree(true) : memory.free ? wake() : prepare().then(ready => { if (ready) tell(t("hold_on"), [], 8000); });
 };
 $("rather").onclick = () => { $("notice").close(); typing(true); };
 $("micoff").onclick = mute;

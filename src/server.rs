@@ -271,7 +271,7 @@ async fn info(desk: Desk) -> Json<Value> {
             let words = desk::labels(l.0).ok()?;
             Some((
                 l.0.into(),
-                json!({"title": words["home_title"], "tap": words["tap_talk"]}),
+                json!({"title": words["home_title"], "tap": words["push_talk"]}),
             ))
         })
         .collect();

@@ -91,9 +91,9 @@ body:not([data-view=read]) :is(#reader, #book) { display: none; }
 .flow p.head::after { height: var(--row); margin-top: calc(var(--row) * .25); }
 .flow p.head:not(.ends)::after { content: none; }
 .flow p.drawn::after { height: calc(var(--row) * 4); }
-.flow p.pictured::after { height: calc(var(--row) * 9); }
+.flow p.pictured::after { height: calc(var(--row) * max(2, 9 - var(--less, 0))); }
 .low .flow p.drawn::after { height: calc(var(--row) * 3); }
-.low .flow p.pictured::after { height: calc(var(--row) * 5); }
+.low .flow p.pictured::after { height: calc(var(--row) * max(2, 5 - var(--less, 0))); }
 .flow p.rest { padding: calc(var(--row) * .5) 0; break-inside: avoid; }
 .flow p.rest::before { height: var(--row); }
 .flow p.verse { padding-left: 1.6em; }

@@ -4,7 +4,7 @@ import { hush, setMood, stay, tell, trouble } from "./mood.js";
 import { chapterAt, draw as sketch, first, languageOf, last, LETTER, load, mine, numberOf, onItsWay, open, prepare, same, sentenceAt, setting, shortName, shown, stayed, trace, underline, wordless } from "./text.js";
 import { during } from "./wait.js";
 
-const GAP = 40, STRIPS = 9, MOST_LOADED = 40, NARROWEST = 16, WIDEST = 600, EVEN = 22, TRIES = 5, LOW_ROWS = 15, DRAWN_ROWS = 12;
+const GAP = 40, STRIPS = 9, MOST_LOADED = 40, NARROWEST = 16, WIDEST = 600, EVEN = 22, TRIES = 5, LOW_ROWS = 15, DRAWN_ROWS = 12, WORDS_BELOW = 4;
 const box = $("book");
 const book = { at: 0, odd: 0, single: false, wide: 0, high: 0, flow: null, blocks: [], rows: [], columns: [], leaf: null, fresh: new Set(), angle: 0, turning: 0, sum: 0 };
 let explain = () => {}, moved = () => {};
@@ -78,7 +78,8 @@ function lay() {
     : [{ id: block.id, i: 0, el: wordless(block, retry), plain: true }]);
   // Kept on the paragraph itself, because a page is drawn without the heading before it.
   book.rows.forEach(({ el, id, i, drawing }, n) => {
-    if (book.high < DRAWN_ROWS * line) el.classList.remove("drawn");
+    // The large first letter needs three lines beside it on the same page.
+    if (book.high < DRAWN_ROWS * line) el.classList.remove("drawn", "pictured", "grand");
     else sketch(el, id, i, drawing);
     const is = (at, look) => Boolean(book.rows[at]?.el.classList.contains(look)), after = is(n - 1, "head");
     if (is(n, "head")) el.classList.add(...after ? [] : ["begins"], ...is(n + 1, "head") ? [] : ["ends"]);
@@ -101,6 +102,10 @@ function lay() {
   box.replaceChildren(flow);
   // Headings take whole rows, so the lines of facing pages stay level.
   const tall = el => [...el.getClientRects()].reduce((sum, part) => sum + part.height, 0);
+  for (const { el } of book.rows.filter(row => row.el.matches(".pictured"))) {
+    const less = Math.ceil((tall(el) + WORDS_BELOW * line - book.high) / line);
+    if (less > 0) el.style.setProperty("--less", less);
+  }
   const heads = book.rows.filter(row => row.el.matches(".head, .rest")).map(({ el }) => [el, tall(el), parseFloat(getComputedStyle(el).paddingBottom)]);
   for (const [el, high, below] of heads) el.style.paddingBottom = `${below + Math.ceil(high / line - .02) * line - high}px`;
   // Columns that were already laid out can keep the old height, so they are made again.

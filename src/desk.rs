@@ -545,6 +545,10 @@ impl Desk {
         if !heads(page).contains(&at) || page.url.is_some() {
             return Ok(None);
         }
+        let name = page.text.lines().nth(at).unwrap_or_default();
+        if pictures::of_chapter(page, name).is_some() {
+            return Ok(None);
+        }
         let mut told: String = page.text.lines().skip(at).collect::<Vec<_>>().join("\n");
         if told.len() < MOST_TOLD && page.id + 1 < page.first + page.of {
             let next = self.app.shelf.page(page.id + 1);

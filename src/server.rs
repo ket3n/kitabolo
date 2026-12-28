@@ -1175,6 +1175,7 @@ async fn bring(desk: Desk, Json(bring): Json<Bring>) -> Result<Json<Value>, Fail
     let book = desk.app.shelf.add(bring.id).await?;
     let fetched = ms(clock);
     let finder = desk.finder(&bring.language)?;
+    desk.draw_first(book.range.clone());
     desk.prepare(vec![book.range.clone()]);
     let mut picks = Vec::new();
     if bring.wanted == "scene" {
@@ -1467,7 +1468,9 @@ async fn add(desk: &Desk, name: &str, bytes: Bytes, slot: OwnedSemaphorePermit) 
             })
             .await?;
             let own = shelf.own_books(&desk.reader).into_iter();
-            desk.prepare(own.filter(|b| b.0 == id).map(|b| b.1.range).collect());
+            let own: Vec<_> = own.filter(|b| b.0 == id).map(|b| b.1.range).collect();
+            own.iter().for_each(|book| desk.draw_first(book.clone()));
+            desk.prepare(own);
             Ok(id)
         }
         Opened::Scan(title, leaves) => {

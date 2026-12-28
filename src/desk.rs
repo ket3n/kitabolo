@@ -106,6 +106,8 @@ pub const SKETCHES: [(&str, &str); 14] = [
     ),
     ("none", "none of these clearly fits"),
 ];
+const DRAWN_FIRST: usize = 2;
+const PAGES_TO_FIRST: usize = 40;
 const SURELY_DRAWN: f64 = 0.45;
 const LEAST_TOLD: usize = 200;
 const MOST_TOLD: usize = 1500;
@@ -569,7 +571,8 @@ impl Desk {
         let reply = self.sarvam.decide(&state, &questions).await?;
         let best = reply["sketch"]["choice"].as_str().unwrap_or("none");
         let sure = reply["sketch"]["probabilities"][best].as_f64() >= Some(SURELY_DRAWN);
-        let best = if sure { best } else { "none" };
+        let known = SKETCHES.iter().any(|(name, _)| *name == best);
+        let best = if sure && known { best } else { "none" };
         self.app.save(own_book, &file, best.as_bytes())?;
         Ok(Some(best.to_owned()).filter(|b| b != "none"))
     }
@@ -603,6 +606,29 @@ impl Desk {
         card["part"] = part.unwrap_or(0).into();
         card["why"] = pick.why.as_str().into();
         Some(card)
+    }
+
+    /// Chooses the drawings of the first chapters while the reader is still being told about a new book.
+    pub fn draw_first(&self, book: Range<u32>) {
+        let desk = self.clone();
+        tokio::spawn(async move {
+            let mut left = DRAWN_FIRST;
+            for id in book.take(PAGES_TO_FIRST) {
+                let Some(page) = desk.app.shelf.page(id) else {
+                    return;
+                };
+                let heads = heads(&page);
+                for &at in heads.iter().filter(|&at| !heads.contains(&(at + 1))) {
+                    if let Err(error) = desk.sketch(&page, at).await {
+                        return eprintln!("A drawing was not chosen: {error:#}");
+                    }
+                    left -= 1;
+                    if left == 0 {
+                        return;
+                    }
+                }
+            }
+        });
     }
 
     /// Gets books ready for finding pages by meaning, without making the reader wait.

@@ -94,7 +94,7 @@ Open [localhost:4100](http://localhost:4100). To check that the library loaded, 
 
 ## Privacy and storage
 
-**Kitabolo sends audio only after you tap or hold the button.** The browser may keep the microphone ready for 30 seconds after a request, and sound from that time is thrown away. With **Always listen**, it sends speech clips to Sarvam for transcription, including nearby speech that it may later ignore, and sleep mode still listens for the wake phrase. **Mic off** goes back to tapping. Kitabolo does not store the microphone recording.
+**Kitabolo sends audio only after you tap or hold the button.** Nearby voices during that request are part of it. The browser may keep the microphone ready for 30 seconds after a request, and sound from that time is thrown away. With **Always listen**, it sends speech clips to Sarvam for transcription, including nearby speech that it may later ignore, and sleep mode still listens for the wake phrase. **Mic off** goes back to tapping. Kitabolo does not store the microphone recording.
 
 | Where | What is kept or sent |
 | --- | --- |

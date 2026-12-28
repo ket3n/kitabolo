@@ -4,7 +4,7 @@ import { aloud, label, moodNow, setMood, tell, trouble } from "./mood.js";
 import { working } from "./talk.js";
 import { chime, lower, playing, voice } from "./voice.js";
 
-const QUIET = 850, EARLY = 380, GUESSES = 2, LONGEST = 24000, SHORTEST = 200, FAINT = .3, RUMBLE = 110, JOIN = 2600, CALL = 6000, PATIENCE = 12, SAME = .5, PASSAGE = 6, WHOLE = .75, WRITING = 45_000, SOON = 3000, HOLD = 400, NOTHING = 7000, WARM = 30_000, LONGEST_TAP = 15_000, MUCH = .6, LITTLE = .2, OVER_ROOM = 3.5;
+const QUIET = 850, EARLY = 380, GUESSES = 2, LONGEST = 24000, SHORTEST = 200, FAINT = .3, RUMBLE = 110, JOIN = 2600, CALL = 6000, PATIENCE = 12, SAME = .5, PASSAGE = 6, WHOLE = .75, WRITING = 45_000, SOON = 3000, HOLD = 400, SLOW_TAP = 1500, SPARE = 1000, NOTHING = 7000, WARM = 30_000, LONGEST_TAP = 15_000, MUCH = .6, LITTLE = .2, OVER_ROOM = 3.5;
 const ear = { floor: .004, before: [], sound: [], loud: 0, voiced: 0, quiet: 0, talking: false, ignored: 0, ended: 0, waiting: [], early: null, guesses: 0, open: null, level: 0, peak: 0, room: 0, levels: [] };
 let onheard = () => {}, onchange = () => {}, passage = () => "";
 
@@ -21,7 +21,7 @@ export function hears(heard, change, text) { onheard = heard; onchange = change;
 
 // asleep: not started, blocked: refused by the reader or the browser, missing: no microphone here, taken: another app may be using it, off: muted, dozing: waits for its name, on
 export function earState() {
-  if (!memory.free) return ear.open?.since ? "on" : ear.refused || "asleep";
+  if (!memory.free) return ear.open?.since && ear.context?.state === "running" ? "on" : ear.refused || "asleep";
   if (ear.stream) return ear.context.state !== "running" ? "asleep" : ear.dozing ? "dozing" : "on";
   if (ear.refused) return ear.refused;
   return memory.ear && !resting() ? "asleep" : "off";
@@ -65,6 +65,8 @@ export async function wake() {
     remember();
   }
   ear.starting = false;
+  // The reader may have changed their mind while the microphone was starting.
+  if (ear.stream && (document.hidden || !memory.free && !ear.open)) close();
   show();
 }
 
@@ -101,13 +103,20 @@ export async function press(down = false) {
   mine.since = performance.now();
   hush(true);
   show();
+  // Counted by the clock, because a microphone that gives no sound would never end the request.
+  setTimeout(() => { if (ear.open === mine && !held() && ear.voiced < SHORTEST) giveUp(true); }, NOTHING + SPARE);
+  setTimeout(() => { if (ear.open === mine) finish(); }, LONGEST + SPARE);
 }
 // A short tap listens until the reader has finished. Letting go after a longer one sends what was said.
 export function letGo() {
-  const long = held();
+  const time = ear.down ? performance.now() - ear.down : 0;
   ear.down = 0;
-  if (long && ear.open?.since) finish();
+  // Some phones allow sound only once the finger is lifted.
+  if (ear.context?.state === "suspended") ear.context.resume().catch(() => {});
+  if (ear.open?.since && time > HOLD && (ear.voiced >= SHORTEST || time > SLOW_TAP)) finish();
 }
+// The browser's own question can swallow the moment of letting go.
+addEventListener("blur", () => { ear.down = 0; });
 function shut() {
   ear.open = null;
   // The microphone stays ready for a moment, so that the next first word is not cut. What it hears then is thrown away.

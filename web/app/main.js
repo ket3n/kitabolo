@@ -115,7 +115,7 @@ $("ear").onpointerdown = e => {
   if (earState() === "on") toggle();
   else press(true);
 };
-$("ear").onpointerup = $("ear").onpointercancel = () => { if (pressed === -Infinity) return; pressed = performance.now(); letGo(); };
+$("ear").onpointerup = $("ear").onpointercancel = $("ear").onlostpointercapture = () => { if (pressed === -Infinity) return; pressed = performance.now(); letGo(); };
 $("ear").oncontextmenu = e => e.preventDefault();
 $("ear").onclick = () => {
   // The press itself has already done what this click would do.

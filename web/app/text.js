@@ -126,7 +126,7 @@ export function stayed(id) {
 }
 export const left = () => clearTimeout(staying);
 
-const CHAPTER = /^((?:[\p{L}\p{M}]+\s+)?(?:[IVXLC]+|\p{Nd}+)\s?[.:—–-]+|(?:[Cc]hapter|CHAPTER|[Ss]tave|STAVE)\s+(?:[IVXLC]+|\d+))\s(?=\S)/u, STARS = /^(?:[*•·⁂]\s*)+$/, NUMBERED = /^(?:chapter|stave)\s/i, BIG = /^[“"‘']?\p{Script=Latin}/u, BIG_ROOM = 150, LONGEST_NAME = 160;
+const CHAPTER = /^((?:[\p{L}\p{M}]+\s+)?(?:[IVXLC]+|\p{Nd}+)\s?[.:—–-]+|(?:[IVXLC]+|\d{1,3})(?=[\v\n])|(?:[Cc]hapter|CHAPTER|[Ss]tave|STAVE)\s+(?:[IVXLC]+|\d+))\s(?=\S)/u, STARS = /^(?:[*•·⁂]\s*)+$/, NUMBERED = /^(?:chapter|stave)\s/i, BIG = /^[“"‘']?\p{Script=Latin}/u, BIG_ROOM = 150, LONGEST_NAME = 160;
 // Capitals of the old black letters cannot be read as whole words, so there only the first of each word is one.
 function lowered(words, block, i) {
   if (document.querySelector("#app").dataset.face !== "dark" || !(block.heads.has(i) || i === block.page.title_at) || words !== words.toUpperCase()) return words;
@@ -216,8 +216,10 @@ export async function chapterAt(id, i) {
   }
   return chapters.get(key);
 }
+const PARTS = /(?<!\b(?:Mrs?|Dr|St|Messrs))\.|[:—\v]/i, NUMERAL = /^(?:[IVXLC]+|\d+)$/, SHORT = 28;
 export function shortName(title) {
-  const name = (title.split(/[.:—]/).find(part => part.trim()) ?? "").trim().slice(0, 28);
+  const parts = title.split(PARTS).map(part => part.trim()).filter(Boolean), whole = parts.find(part => !NUMERAL.test(part)) ?? parts[0] ?? "";
+  const name = whole.length > SHORT ? `${whole.slice(0, SHORT).replace(/[\s,]+\S*$/, "")}…` : whole;
   return name !== name.toUpperCase() ? name : name.split(/\s+/).map(word => /^[IVXLC]+$/.test(word) ? word : word.slice(0, 1) + word.slice(1).toLowerCase()).join(" ");
 }
 

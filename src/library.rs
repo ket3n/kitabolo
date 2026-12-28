@@ -269,6 +269,8 @@ const CHAPTERS: [&str; 18] = [
 ];
 const LONGEST_HEADING: usize = 80;
 const LONGEST_NAMED: usize = 10;
+const LONGEST_NAME_BELOW: usize = 60;
+const QUOTES: [char; 6] = ['“', '”', '"', '‘', '’', '\''];
 
 /// Whether an Indian language names a chapter here, as in "अध्याय 3" and "तीसरा अध्याय", and does not
 /// only speak of one in a sentence.
@@ -300,7 +302,32 @@ pub fn is_sign(c: char) -> bool {
     matches!(c as u32, 0x900..=0xD7F) && !c.is_alphanumeric() && !matches!(c, '।' | '॥')
 }
 
+/// A number with the chapter's name on the next line. A verse of a numbered poem looks the same, but
+/// is longer or stops within a sentence, and a page number left in a text may stand above spoken words.
+fn is_two_line_heading(line: &str) -> bool {
+    let Some((number, name)) = line.split_once(VERSE) else {
+        return false;
+    };
+    let number = number.trim_end_matches('.');
+    let roman = number.chars().all(|c| "IVXLC".contains(c));
+    let digits = number.len() < 3 && number.chars().all(|c| c.is_ascii_digit());
+    let bare = name.trim_matches(QUOTES);
+    let capitals = bare.chars().count() > 2 && !bare.contains(char::is_lowercase);
+    let quoted = name.starts_with(QUOTES);
+    let stops = bare.ends_with(['.', ',', ';', ':']) || bare.ends_with('!') && !capitals;
+    !number.is_empty()
+        && !name.contains(VERSE)
+        && name.chars().count() <= LONGEST_NAME_BELOW
+        && bare.starts_with(char::is_uppercase)
+        && !bare.chars().all(|c| "IVXLC. ".contains(c))
+        && !stops
+        && (roman || digits && (capitals || !quoted))
+}
+
 pub fn is_heading(line: &str) -> bool {
+    if is_two_line_heading(line) {
+        return true;
+    }
     let low = line.to_lowercase();
     let first = low.split([' ', '.', ':']).next().unwrap_or_default();
     let roman = !first.is_empty() && first.chars().all(|c| "ivxlc".contains(c));
@@ -397,7 +424,7 @@ fn is_first_named(line: &str) -> bool {
 /// A title with its number, as in "I The Old Sea-dog", which looks like a sentence about oneself.
 fn is_first_title(line: &str) -> bool {
     let title = line.strip_prefix(['I', '1']).unwrap_or_default();
-    let title = title.trim_start_matches('.').strip_prefix(' ');
+    let title = title.trim_start_matches('.').strip_prefix([' ', VERSE]);
     title.is_some_and(|t| t.trim_start().starts_with(char::is_uppercase))
         && line.chars().count() < LONGEST_HEADING
         && !line
@@ -829,6 +856,42 @@ mod tests {
         assert_eq!(story(&[&spoken]), None);
         let letter = format!("CHAPTER 1\nI\nntroduces the Rest\n{}", PROSE.repeat(6));
         assert_eq!(story(&[&letter]), begins(0, 3, Some(0)));
+    }
+
+    #[test]
+    fn a_number_may_stand_above_the_name_of_its_chapter() {
+        for line in [
+            "I\u{b}The Old Sea-dog at the Admiral Benbow",
+            "XXIV\u{b}THE CRUISE OF THE CORACLE",
+            "2.\u{b}The Princess Loses Herself",
+            "1\u{b}THE RIFT",
+            "6\u{b}TO KILL!",
+            "XII\u{b}“Is There Anybody There?”",
+        ] {
+            assert!(is_heading(line), "{line}");
+        }
+        for line in [
+            "I\u{b}II\u{b}III\u{b}IV",
+            "I\u{b}II",
+            "II\u{b}Sweet July, warm July!",
+            "III\u{b}The beggar-king, November, frets:",
+            "II\u{b}As he went down the narrow staircase, covered with its dingy and",
+            "1886\u{b}All rights reserved",
+            "I\u{b}wandered lonely as a cloud",
+            "98\u{b}“My lan’, what de reason ’tain’t enough?”",
+            "5\u{b}\"You've guessed it, I reckon.\"",
+            "130\u{b}In",
+            "31\u{b}OF MONARCHY AND HEREDITARY SUCCESSION.",
+            "VI\u{b}‘She trusted him to understand,’",
+            "\u{b}The Lamp",
+        ] {
+            assert!(!is_heading(line), "{line}");
+        }
+        let contents = "PART ONE\nI. THE OLD SEA-DOG . . . . 11\u{b}II. BLACK DOG . . . . 17";
+        let told = PROSE.repeat(6);
+        let page =
+            format!("{contents}\nPART ONE--The Old Buccaneer\nI\u{b}The Old Sea-dog\n{told}");
+        assert_eq!(story(&[&page]), begins(0, 4, Some(3)));
     }
 
     #[test]

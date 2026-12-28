@@ -111,12 +111,14 @@ function lay() {
     const before = [...el.previousElementSibling?.getClientRects() ?? []].at(-1), here = el.getClientRects()[0];
     if (!before || here.left < before.left + 2) continue;
     const left = Math.floor((flow.getBoundingClientRect().top + book.high - before.bottom) / line + .02) - 2;
-    if (left >= LEAST_SCENE && left < SCENE_ROWS) el.style.setProperty("--less", SCENE_ROWS - left);
+    if (left < LEAST_SCENE || left >= SCENE_ROWS) continue;
+    el.style.setProperty("--less", SCENE_ROWS - left);
+    box.replaceChildren(flow);
   }
   const heads = book.rows.filter(row => row.el.matches(".head, .rest")).map(({ el }) => [el, tall(el), parseFloat(getComputedStyle(el).paddingBottom)]);
   for (const [el, high, below] of heads) el.style.paddingBottom = `${below + Math.ceil(high / line - .02) * line - high}px`;
   // Columns that were already laid out can keep the old height, so they are made again.
-  if (heads.length) box.replaceChildren(flow);
+  box.replaceChildren(flow);
   const top = flow.getBoundingClientRect().top;
   book.columns = [];
   book.rows.forEach((row, n) => {

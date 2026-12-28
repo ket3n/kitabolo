@@ -29,6 +29,7 @@ export function earState() {
 
 function show() {
   document.body.dataset.ear = earState();
+  document.body.toggleAttribute("data-held", held());
   onchange(earState());
   if (["ready", "still", "asleep"].includes(moodNow())) setMood(earState() === "dozing" ? "asleep" : "ready");
   else label();

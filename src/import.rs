@@ -105,8 +105,10 @@ const TOO_LARGE: &str = "This book is too large";
 const MOST_SHEETS: usize = 1000;
 const LONGEST_NOTICE_LINE: usize = 600;
 const LONGEST_NOTICE: usize = 8_000;
-const HEADER_SIGNS: [&str; 1] = ["for the use of anyone anywhere"];
-const LICENCE_SIGNS: [&str; 2] = ["project gutenberg license", "project gutenberg™ license"];
+/// No notice reaches over the lines that begin or end another one.
+const MARKS: [&str; 2] = ["*** start of", "*** end of"];
+const MOST_NOTICES: usize = 200;
+const BOM: char = '\u{feff}';
 const LONGEST_HEADING_RUN: usize = 12;
 const LONGEST_LICENCE: usize = 60_000;
 const UNREADABLE: &str = "This file could not be read. Try an EPUB or text file of the same book.";
@@ -283,7 +285,7 @@ fn epub(bytes: &[u8]) -> Result<Raw> {
     Ok(Raw {
         title: named("title"),
         author: named("creator"),
-        text: without_notice(&text).to_owned(),
+        text: without_notice(&text),
     })
 }
 
@@ -737,39 +739,87 @@ fn with_short_words(text: &str) -> String {
     out
 }
 
-/// The book itself, without the notice and the licence that Project Gutenberg puts around it. Only what
-/// is clearly theirs is cut: a book may quote these lines.
-fn without_notice(text: &str) -> &str {
-    let mark = |at: usize| {
+/// The book without the notices that Project Gutenberg puts around it. Each is cut from its own first line
+/// to its own last one, because a reader's words may stand before, after or between them.
+fn without_notice(text: &str) -> String {
+    let low = text.to_ascii_lowercase();
+    let line_end = |at: usize| {
         let line = &text[at..at + text[at..].floor_char_boundary(LONGEST_NOTICE_LINE)];
         let end = 3 + line.get(3..)?.find("***")? + 3;
         line[..end]
             .contains("PROJECT GUTENBERG")
             .then_some(at + end)
     };
-    // Words that stand in their own header and licence, so that a book which only speaks of them stays whole.
-    let theirs = |around: &str, most: usize, signs: &[&str]| {
-        let around = &around[..around.floor_char_boundary(most + 1)];
-        let low = around.to_lowercase();
-        around.len() <= most && signs.iter().any(|sign| low.contains(sign))
-    };
-    let from = text
-        .find("*** START OF")
-        .filter(|&at| theirs(&text[..at], LONGEST_NOTICE, &HEADER_SIGNS))
-        .and_then(mark)
-        .unwrap_or(0);
-    let to = text
-        .rfind("*** END OF")
-        .filter(|&at| {
-            at > from
-                && mark(at).is_some_and(|end| theirs(&text[end..], LONGEST_LICENCE, &LICENCE_SIGNS))
-        })
-        .unwrap_or(text.len());
-    if signs(&text[from..to]) > 0 {
-        &text[from..to]
-    } else {
-        text
+    let headers = text.match_indices("*** START OF").take(MOST_NOTICES);
+    let licences = text.match_indices("*** END OF").take(MOST_NOTICES);
+    let headers = headers.filter_map(|(at, _)| Some(header_before(&low, at)?..line_end(at)?));
+    let licences = licences.filter_map(|(at, _)| Some(at..licence_after(&low, line_end(at)?)?));
+    let mut cuts: Vec<std::ops::Range<usize>> = headers.chain(licences).collect();
+    cuts.sort_by_key(|cut| cut.start);
+    let (mut own, mut from) = (String::new(), 0);
+    for cut in cuts {
+        if cut.start >= from {
+            own.push_str(&text[from..cut.start]);
+            own.push_str("\n\n");
+        }
+        from = from.max(cut.end);
     }
+    own.push_str(&text[from..]);
+    if signs(&own) > 0 {
+        own
+    } else {
+        text.to_owned()
+    }
+}
+
+/// Where the header begins that ends at this place.
+fn header_before(low: &str, end: usize) -> Option<usize> {
+    let from = low.ceil_char_boundary(end.saturating_sub(LONGEST_NOTICE));
+    let marks = MARKS.iter().filter_map(|mark| low[from..end].rfind(mark));
+    let from = marks.max().map_or(from, |at| {
+        let line = &low[from + at..end];
+        from + at + line.find('\n').unwrap_or(line.len())
+    });
+    let terms = from + last_words(&low[from..end], "for the use of anyone anywhere")?;
+    let mut at = from;
+    let mut begin = None;
+    for line in low[from..terms].split_inclusive('\n') {
+        let words =
+            line.trim_start_matches(|c: char| c.is_whitespace() || c == HEADING || c == BOM);
+        if words.starts_with("the project gutenberg") || words.starts_with("project gutenberg") {
+            begin = Some(at);
+        }
+        at += line.len();
+    }
+    begin
+}
+
+/// Where the licence ends that begins at this place.
+fn licence_after(low: &str, from: usize) -> Option<usize> {
+    let to = from + low[from..].floor_char_boundary(LONGEST_LICENCE);
+    let marks = MARKS.iter().filter_map(|mark| low[from..to].find(mark));
+    let to = marks.min().map_or(to, |at| from + at);
+    let closing = "newsletter to hear about new ebooks";
+    let first = closing.split(' ').next()?;
+    let found = low[from..to].match_indices(first);
+    let end = found.filter_map(|(at, _)| after_words(&low[from + at..to], closing).map(|n| at + n));
+    let end = from + end.min()?;
+    Some(end + usize::from(low[end..].starts_with('.')))
+}
+
+fn last_words(text: &str, words: &str) -> Option<usize> {
+    let first = words.split(' ').next()?;
+    let mut found = text.rmatch_indices(first).map(|(at, _)| at);
+    found.find(|&at| after_words(&text[at..], words).is_some())
+}
+
+/// The length of these words at the start of the text, however its lines are broken.
+fn after_words(text: &str, words: &str) -> Option<usize> {
+    let mut rest = text;
+    for word in words.split(' ') {
+        rest = rest.trim_start().strip_prefix(word)?;
+    }
+    Some(text.len() - rest.len())
 }
 
 /// Takes the marks off the pages and says where the headings stand.
@@ -1231,7 +1281,7 @@ mod tests {
     fn keeps_headings_and_leaves_the_notice_out() {
         let tale = "The wolf came to the house at night. ".repeat(20);
         let html = format!(
-            "<html><head><title>x</title></head><body><section class=\"pgheader\"><h2>The Project Gutenberg eBook of Beasts</h2><p>This ebook is for the use of anyone anywhere.</p><div id=\"pg-start-separator\"><span>*** START OF THE PROJECT GUTENBERG EBOOK BEASTS ***</span></div></section>\n<h1>BEASTS</h1>\n<p>By Saki</p><h2><a id=\"a\"></a>PART ONE<br/>\nTHE SHE-<i>WOLF</i></h2>\n<p>{tale}</p>\n<h2><img src=\"x.png\"/></h2><p>{tale}<br/>second</p><h3>LAURA</h3><p>{tale}</p>\n<div><span>*** END OF THE PROJECT GUTENBERG EBOOK BEASTS ***</span></div><h2>THE FULL PROJECT GUTENBERG LICENSE</h2><p>To protect the mission</p></body></html>"
+            "<html><head><title>x</title></head><body><section class=\"pgheader\"><h2>The Project Gutenberg eBook of Beasts</h2><p>This ebook is for the use of anyone anywhere.</p><div id=\"pg-start-separator\"><span>*** START OF THE PROJECT GUTENBERG EBOOK BEASTS ***</span></div></section>\n<h1>BEASTS</h1>\n<p>By Saki</p><h2><a id=\"a\"></a>PART ONE<br/>\nTHE SHE-<i>WOLF</i></h2>\n<p>{tale}</p>\n<h2><img src=\"x.png\"/></h2><p>{tale}<br/>second</p><h3>LAURA</h3><p>{tale}</p>\n<div><span>*** END OF THE PROJECT GUTENBERG EBOOK BEASTS ***</span></div><h2>THE FULL PROJECT GUTENBERG LICENSE</h2><p>To protect the mission, subscribe to our email newsletter to hear about new eBooks.</p></body></html>"
         );
         let book = |text: String| {
             bound(Raw {
@@ -1241,7 +1291,7 @@ mod tests {
             })
             .unwrap()
         };
-        let made = book(without_notice(&text_of_html(&html, true)).into());
+        let made = book(without_notice(&text_of_html(&html, true)));
         let lines: Vec<Vec<&str>> = made.pages.iter().map(|p| p.lines().collect()).collect();
         let heads = made.headings.iter();
         let heads: Vec<&str> = heads.map(|h| lines[h.0 as usize][h.1 as usize]).collect();
@@ -1276,6 +1326,65 @@ mod tests {
             assert_eq!(without_notice(&text), text);
             let kept = split_own(&text, 450).concat();
             assert!(kept.contains("I study") && kept.contains("is old"));
+        }
+    }
+
+    #[test]
+    fn only_the_notice_itself_is_cut() {
+        let header = "The Project Gutenberg eBook of Emma\n\nThis ebook is for the use of\nanyone anywhere at no cost.\n\nTitle: Emma\n\n*** START OF THE PROJECT GUTENBERG EBOOK EMMA ***";
+        let licence = "*** END OF THE PROJECT GUTENBERG EBOOK EMMA ***\n\nTHE FULL PROJECT GUTENBERG LICENSE\n\nsubscribe to our email newsletter to hear\nabout new eBooks.";
+        let words = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let cut = |text: String| words(&without_notice(&text));
+        let (tale, hindi) = (
+            "The wolf came. ".repeat(20),
+            "रात को दीया जला। ".repeat(9_000),
+        );
+        let whole = format!("My note.\n\n{header}\n\n{tale}\n\n{licence}\n\nMy story. {tale}");
+        assert_eq!(
+            cut(whole),
+            words(&format!("My note. {tale} My story. {tale}"))
+        );
+        for gap in ["", "a", "ab"] {
+            let long = format!("{header}\n\n{tale}\n\n{licence}\n\n{gap}{hindi}");
+            assert_eq!(cut(long), words(&format!("{tale} {gap}{hindi}")));
+        }
+        let one = format!("{header}\n\n{tale}\n\n{licence}\n\n");
+        assert_eq!(cut(one.repeat(2)), words(&tale.repeat(2)));
+        let open = format!("{tale}\n\n*** END OF THE PROJECT GUTENBERG EBOOK EMMA ***\n\n{hindi}");
+        assert_eq!(cut(open.clone()), words(&open));
+
+        let (start, end) = (
+            "*** START OF THE PROJECT GUTENBERG EBOOK EMMA ***",
+            "*** END OF THE PROJECT GUTENBERG EBOOK EMMA ***",
+        );
+        let bare = format!("{header}\n\n{tale}\n\n{end}\n\nMy story. {tale}\n\n{one}");
+        assert_eq!(
+            cut(bare),
+            words(&format!("{tale} {end} My story. {tale} {tale}"))
+        );
+        let quoted = format!("{header}\n\n{tale}\n\n{end}\n\nMore. {tale}\n\n{licence}");
+        assert_eq!(cut(quoted), words(&format!("{tale} {end} More. {tale}")));
+        let twice = format!("{header}\n\nFirst. {tale}\n\n{start}\n\n{tale}\n\n{licence}");
+        assert_eq!(cut(twice), words(&format!("First. {tale} {start} {tale}")));
+
+        let parts = [header, licence, start, end];
+        for n in 0..256 {
+            let mut text = "own0 ".repeat(20);
+            for (k, part) in [n % 4, n / 4 % 4, n / 16 % 4, n / 64]
+                .into_iter()
+                .enumerate()
+            {
+                text += &format!(
+                    "\n\n{}\n\n{}",
+                    parts[part],
+                    format!("own{} ", k + 1).repeat(20)
+                );
+            }
+            let own = |text: &str| {
+                let words = text.split_whitespace().filter(|w| w.starts_with("own"));
+                words.map(str::to_owned).collect::<Vec<_>>()
+            };
+            assert_eq!(own(&without_notice(&text)), own(&text), "{n}");
         }
     }
 

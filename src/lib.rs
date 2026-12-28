@@ -11,6 +11,7 @@ pub mod intent;
 pub mod library;
 pub mod limits;
 pub mod meaning;
+pub mod pictures;
 pub mod sarvam;
 pub mod scan;
 pub mod server;

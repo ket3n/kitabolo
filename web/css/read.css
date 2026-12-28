@@ -38,6 +38,9 @@ body:not([data-view=read]) :is(#reader, #book) { display: none; }
 @keyframes ink { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
 @keyframes pen { from { background-size: 0 1.5px; background-position: calc(50% - 60px) 72%; } 50% { background-size: 120px 1.5px; background-position: 50% 72%; } to { background-size: 0 1.5px; background-position: calc(50% + 60px) 72%; } }
 [data-kind=book] #text p.drawn::after { height: 104px; margin-top: 9px; }
+[data-kind=book] #text p.pictured::after { height: 270px; }
+[data-kind=book] :is(#text, .flow) p.pictured::after { background: color-mix(in srgb, var(--cloth) 22%, var(--ink)); }
+[data-paper=night] :is(#text, .flow) p.pictured::after { mask: none; background: var(--sketch) center / contain no-repeat; filter: invert(1) sepia(.25) brightness(.72); }
 [data-kind=book] :is(#text, .flow) p.rest { font-size: 0; line-height: 0; }
 [data-kind=book] :is(#text, .flow) p.grand { text-indent: 0; }
 [data-kind=book] :is(#text, .flow) p.grand::first-letter { float: left; height: calc(var(--row) * 3); margin-top: calc(var(--row) * -.31); padding-right: .06em; font-size: calc(var(--row) * 3.6); font-weight: 460; line-height: calc(var(--row) * 3); color: color-mix(in srgb, var(--cloth) 50%, var(--ink)); }
@@ -88,7 +91,9 @@ body:not([data-view=read]) :is(#reader, #book) { display: none; }
 .flow p.head::after { height: var(--row); margin-top: calc(var(--row) * .25); }
 .flow p.head:not(.ends)::after { content: none; }
 .flow p.drawn::after { height: calc(var(--row) * 4); }
+.flow p.pictured::after { height: calc(var(--row) * 9); }
 .low .flow p.drawn::after { height: calc(var(--row) * 3); }
+.low .flow p.pictured::after { height: calc(var(--row) * 5); }
 .flow p.rest { padding: calc(var(--row) * .5) 0; break-inside: avoid; }
 .flow p.rest::before { height: var(--row); }
 .flow p.verse { padding-left: 1.6em; }

@@ -3,6 +3,7 @@ use crate::{
     library::{VERSE, front_matter, is_heading, is_sign},
     limits::{Kind, Limits, Visitor},
     meaning::Meaning,
+    pictures,
     sarvam::{Need, Sarvam},
     scan::Scans,
     shelf::{No, Page, Shelf},
@@ -773,8 +774,14 @@ pub fn minutes(words: u64) -> u64 {
 }
 
 pub fn page_json(page: &Page) -> Value {
+    let heads = heads(page);
+    let named = heads.iter().filter_map(|&at| {
+        let name = page.text.lines().nth(at)?;
+        Some((at.to_string(), pictures::of_chapter(page, name)?.into()))
+    });
+    let pictures: serde_json::Map<String, Value> = named.collect();
     json!({
-        "heads": heads(page),
+        "heads": heads, "pictures": pictures,
         "id": page.id, "title": page.title, "author": page.author,
         "number": page.id - page.first + 1, "of": page.of, "parts": groups(&page.text), "language": page.language, "url": page.url, "state": page.state, "scan": page.scan,
     })

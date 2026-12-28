@@ -38,13 +38,15 @@ async function translate(block, code, ahead, signal) {
 async function drawings({ page, heads, begins, drawings }, signal) {
   const words = page.parts.flat(), isNumbered = i => NUMBERED.test(words[i]) || CHAPTER.test(`${words[i]} .`) || heads.has(i - 1) && isNumbered(i - 1);
   let late = false;
-  const quick = begins.map(async i => {
+  begins.filter(i => page.pictures?.[i]).forEach(i => drawings.set(i, page.pictures[i]));
+  const asked = begins.filter(i => !drawings.has(i));
+  const quick = asked.map(async i => {
     const numbered = isNumbered(i);
     if (numbered) drawings.set(i, "");
     const { sketch } = await get(`/api/page/${page.id}/sketch?scene=${i}`, signal).catch(() => ({}));
     if (numbered || sketch && !late) drawings.set(i, sketch ?? "book");
     if (numbered) document.querySelectorAll(`[data-sketch="${page.id}-${i}"]`).forEach(p => { draw(p, page.id, i, drawings.get(i)); trace(p); });
-  }).filter((_, n) => !isNumbered(begins[n]));
+  }).filter((_, n) => !isNumbered(asked[n]));
   if (quick.length) await Promise.race([Promise.allSettled(quick), nap(DRAWING)]);
   late = true;
 }
@@ -110,7 +112,7 @@ export function setting(block, i) {
   if (named) {
     // The last word of a name is not left alone on a line.
     const name = words.split(" ").length > 3 ? words.replace(/ (?=\S+$)/, "\u00a0") : words;
-    const drawing = block.drawings?.get(i), look = drawing === undefined ? "head" : "head drawn";
+    const drawing = block.drawings?.get(i), look = drawing === undefined ? "head" : /\./.test(drawing) ? "head drawn pictured" : "head drawn";
     return CHAPTER.test(words) ? { words: name.replace(CHAPTER, "$1\n"), look: `${look} parted`, drawing } : { words: name, look, drawing };
   }
   if (STARS.test(words)) return { words: STARS.test(before) ? "" : words, look: "rest" };
@@ -124,7 +126,7 @@ export function draw(p, id, i, name) {
   p.dataset.sketch = `${id}-${i}`;
   p.dataset.wait = t("drawing_wait");
   p.classList.toggle("drawing", !name);
-  if (name) p.style.setProperty("--sketch", `url("/sketch/${name}.svg")`);
+  if (name) p.style.setProperty("--sketch", `url("/sketch/${/\./.test(name) ? name : `${name}.svg`}")`);
 }
 const inked = new Map();
 // The first time a drawing is seen, it is drawn from left to right. Copies of the same page go on where the last one was.

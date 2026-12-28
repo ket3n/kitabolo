@@ -50,7 +50,7 @@ function screen(said) {
     search_kind: onScreen().length ? current.kind : null,
     now: {
       title: item ? cut(item.title) : "", page: inside ? item.at : 0, of: inside ? item.of : 0, language: inside ? shown() : memory.language,
-      speed: memory.speed, volume: Math.round(memory.volume * 100), letters: memory.letters, lights: memory.lights, night: memory.paper === "night", held: Boolean(inside) && own(),
+      speed: memory.speed, volume: Math.round(memory.volume * 100), letters: memory.letters, lights: memory.lights, night: memory.paper === "night", paper: memory.day, held: Boolean(inside) && own(),
     },
   };
 }
@@ -203,8 +203,8 @@ async function sorry(name, job) {
 }
 
 function snapshot() {
-  const { language, speed, volume, letters, lights, paper, opens } = memory, item = reading() ? open.item : null;
-  return { settings: { language, speed, volume, letters, lights, paper, opens }, here: way.here, trail: [...way.trail], mode: document.body.dataset.mode, original: open.original, item, place: item && placeNow(), shown: item?.shown, done: item?.done, reading: wasReading() };
+  const { language, speed, volume, letters, lights, paper, day, opens } = memory, item = reading() ? open.item : null;
+  return { settings: { language, speed, volume, letters, lights, paper, day, opens }, here: way.here, trail: [...way.trail], mode: document.body.dataset.mode, original: open.original, item, place: item && placeNow(), shown: item?.shown, done: item?.done, reading: wasReading() };
 }
 // Takes back only what that request changed, and keeps whatever the reader has done since.
 async function restore(before, after, turned) {
@@ -259,6 +259,7 @@ function outcome(step, before, after) {
     case "volume": return [`${t("volume")} ${Math.round(now.volume * 100)}`];
     case "letters": return now.letters > was.letters ? [t("talk_bigger"), t("talk_smaller"), t("talk_as_before")] : [`${t("letters")} ${now.letters}`];
     case "night": return step.to ? [t("talk_dark"), t("talk_paper_back"), t("talk_paper_was")] : [t("talk_paper_was")];
+    case "paper": return [t(`paper_${step.to}`), t("talk_paper_back"), t("talk_paper_was")];
     case "lights": return [`${t("lights")}: ${t(step.to ? "on" : "off")}`];
     case "language": return [languageName(step.to), back(languageName(before.shown || was.language)), languageName(before.shown || was.language)];
     case "original": return [languageName(open.item.language), back(languageName(before.shown || was.language))];
@@ -296,7 +297,7 @@ function settle(job, steps, way) {
 }
 
 const PASSING = ["read", "again", "stop", "help", "explain", "define", "mute", "sleep", "undo", "more"];
-const STEADY = ["speed", "volume", "lights", "night", "mute"];
+const STEADY = ["speed", "volume", "lights", "night", "paper", "mute"];
 // These leave a book that is still opening alone.
 const QUIET = [...STEADY, "letters", "language", "read"];
 const movesOn = steps => !steps?.length || steps.some(step => !QUIET.includes(step.do));
@@ -391,6 +392,7 @@ addEventListener("resize", sizeLetters);
 export function look() {
   const app = $("app");
   app.dataset.paper = memory.paper;
+  if (memory.paper !== "night") memory.day = memory.paper;
   app.dataset.follow = memory.follow;
   sizeLetters();
   document.querySelectorAll("#papers button").forEach(el => el.setAttribute("aria-pressed", el.value === memory.paper));
@@ -483,7 +485,8 @@ const does = {
   volume: step => { memory.volume = between(.1, amount(step, memory.volume * 100) / 100, 1); look(); },
   letters: step => changeLetters(amount(step, memory.letters)),
   lights: ({ to }) => { memory.lights = to; look(); },
-  night: ({ to }) => changePaper(to ? "night" : "white"),
+  night: ({ to }) => changePaper(to ? "night" : memory.day),
+  paper: ({ to }) => changePaper(to),
   language: ({ to }, job) => { memory.spoken ||= memory.language; return changeLanguage(to, job.replacing); },
   pick: ({ to }, job, read) => pick(to, job, read),
   original: inBook(() => original(true)),

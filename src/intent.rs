@@ -121,7 +121,7 @@ const READING: &[(&str, &str)] = &[
     ("lights", "turn the side lights on or off"),
     (
         "night",
-        "make the page dark or black, or white and light again",
+        "change the colour of the pages: dark or black, white and light again, yellow, green, or like old paper",
     ),
 ];
 const ALOUD: &[(&str, &str)] = &[
@@ -253,6 +253,8 @@ pub struct Now {
     pub letters: f64,
     pub lights: bool,
     pub night: bool,
+    /// The colour of the pages by day, such as `warm`.
+    pub paper: String,
     /// Whether the book is shown as pages to read by oneself.
     pub held: bool,
 }
@@ -269,6 +271,7 @@ impl Default for Now {
             letters: 0.0,
             lights: true,
             night: false,
+            paper: "white".to_owned(),
             held: false,
         }
     }

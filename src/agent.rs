@@ -114,7 +114,7 @@ impl Plan {
             let name = s["do"].as_str().unwrap_or_default();
             [
                 "read", "myself", "language", "original", "speed", "volume", "letters", "lights",
-                "night",
+                "night", "paper",
             ]
             .contains(&name)
         };
@@ -279,6 +279,14 @@ fn step(line: &str) -> Option<Value> {
         "lights" | "night" => ["on", "off"]
             .contains(&rest)
             .then(|| json!({"do": name, "to": rest == "on"})),
+        "paper" => match rest.to_lowercase().as_str() {
+            "yellow" | "cream" => Some("warm"),
+            "brown" | "sepia" => Some("old"),
+            "night" | "dark" | "black" => return Some(json!({"do": "night", "to": true})),
+            "next" => Some("next"),
+            other => PAPERS.into_iter().find(|p| *p == other),
+        }
+        .map(|to| json!({"do": name, "to": to})),
         "find" | "open" | "explain" | "define" | "say" => {
             let text = rest.trim_matches(['"', '“', '”']);
             (!text.is_empty() && !PLACEHOLDERS.contains(&text))
@@ -292,6 +300,9 @@ fn step(line: &str) -> Option<Value> {
     }
 }
 
+/// The colours the pages can have by day.
+const PAPERS: [&str; 4] = ["white", "warm", "old", "green"];
+
 /// The model sometimes repeats how the screen already is, so such steps are dropped.
 fn changes(step: &Value, now: &Now) -> bool {
     let to = |value: f64| step["to"].as_f64() == Some(value);
@@ -302,6 +313,7 @@ fn changes(step: &Value, now: &Now) -> bool {
         "letters" => !to(now.letters),
         "lights" => step["to"] != now.lights,
         "night" => step["to"] != now.night,
+        "paper" => now.night || step["to"] != now.paper.as_str(),
         "language" => step["to"] != now.language.as_str(),
         "open" => step["text"] != now.title.as_str(),
         "myself" => !now.held,
@@ -324,6 +336,10 @@ fn after(step: &Value, now: &mut Now) {
     match name {
         "lights" => now.lights = on,
         "night" => now.night = on,
+        "paper" => {
+            now.night = false;
+            now.paper = step["to"].as_str().unwrap_or_default().to_owned();
+        }
         "language" => now.language = step["to"].as_str().unwrap_or_default().to_owned(),
         "original" => now.language.clear(),
         "page" if now.page == 0 && step["to"].is_null() => {}
@@ -357,6 +373,10 @@ fn read(reply: &str, screen: &Screen) -> Plan {
     asked.drain(..repeats);
     let mut now = screen.now.clone();
     for (mut step, _) in asked {
+        if step["do"] == "paper" && step["to"] == "next" {
+            let at = PAPERS.iter().position(|p| *p == now.paper);
+            step["to"] = PAPERS[at.map_or(0, |at| at + 1) % PAPERS.len()].into();
+        }
         if !changes(&step, &now) {
             continue;
         }
@@ -1104,6 +1124,20 @@ mod tests {
         let fails = async { anyhow::bail!("no answer") };
         let alone = respond(&intent, false, said, &screen(), fails).await;
         assert_eq!(alone.unwrap().wrote, "story");
+    }
+
+    #[test]
+    fn pages_take_the_colour_that_was_named() {
+        let wrote = |reply: &str, screen: &Screen| read(reply, screen).wrote;
+        let mut screen = screen();
+        assert_eq!(wrote("paper yellow", &screen), "paper warm");
+        assert_eq!(wrote("paper next", &screen), "paper warm");
+        assert_eq!(wrote("paper dark", &screen), "night on");
+        assert_eq!(wrote("paper white\npaper purple", &screen), "");
+        screen.now.night = true;
+        assert_eq!(wrote("paper white", &screen), "paper white");
+        screen.now.paper = "green".to_owned();
+        assert_eq!(wrote("paper next", &screen), "paper white");
     }
 
     #[tokio::test]

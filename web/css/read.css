@@ -94,7 +94,7 @@ body:not([data-view=read]) :is(#reader, #book) { display: none; }
 /* The boards of the book's own cover show around its pages. */
 .pages::before { content: ""; position: absolute; inset: -8px calc(var(--ahead) * -1 - 9px) -9px calc(var(--read) * -1 - 9px); transform: translateZ(-1px); border-radius: 7px; background: linear-gradient(90deg, #0000 calc(50% - 22px), #0003 calc(50% - 20px), #0000 50%, #0003 calc(50% + 20px), #0000 calc(50% + 22px)), var(--cloth); box-shadow: 0 18px 40px -20px #161a2680; }
 .pages.closed::before { content: none; }
-.face { position: relative; flex: none; width: var(--page); height: var(--high); padding: 0 var(--side); background: var(--bg); overflow: hidden; }
+.face { position: relative; flex: none; width: var(--page); height: var(--high); padding: 0 var(--side); background: var(--worn, linear-gradient(#0000, #0000)), var(--bg); overflow: hidden; }
 .view { position: relative; top: var(--above); width: var(--text); height: var(--lines); }
 .view > div { position: absolute; inset: 0 0 auto; overflow: hidden; }
 .pages > .face.left { border-radius: 5px 0 0 5px; box-shadow: 0 0 0 1px var(--line), -10px 22px 48px -18px #161a2638; }

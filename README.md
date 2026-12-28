@@ -34,7 +34,7 @@ The examples are starting points. You can ask in your own words, refine a recomm
 - **Find a book.** Search by title, author, subject or a remembered scene. Kitabolo checks the local collection and can fetch eligible books from Project Gutenberg. Say “open Indian Home Rule and read it”, and it fetches the book if needed, opens it and starts reading. For books with no known free copy, you can follow a shop link or add your own copy. When the best-known books on a subject are only for sale, it also looks through the catalogue for free ones.
 - **Bring your own reading.** Add an unlocked EPUB, PDF, text file, JPEG or PNG up to 30 MiB. Scanned PDFs can have up to 1,000 pages. Kitabolo processes pages as you go, so only processed pages are searchable.
 - **Start with the story.** On the pages before it, choose **Start story** or say “skip the index” when Kitabolo knows where the story begins.
-- **Read either way.** Turn pages, bookmark a passage and underline text in **Read myself**. In **Read to me**, change the speed, repeat a passage or ask about the open page.
+- **Read either way.** Turn pages, bookmark a passage and underline text in **Read myself**. In **Read to me**, change the speed, repeat a passage or ask about the open page. Page colours include white, pale yellow, old paper, green and night, from the menu or by asking.
 - **Keep your place.** The browser remembers reading positions, recent searches and preferences. You can inspect and remove preferences in **Conversation**.
 
 ### Languages

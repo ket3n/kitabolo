@@ -17,7 +17,10 @@ svg { display: block; width: 22px; height: 22px; fill: none; stroke: currentColo
 /* The room takes a little of the colour of the open book. */
 [data-view=read][data-kind=book] #app { --tint: color-mix(in srgb, var(--cloth) 74%, var(--ink)); background: color-mix(in srgb, var(--cloth) 7%, color-mix(in srgb, var(--ink) 4%, var(--bg))); }
 [data-view=read][data-kind=book] #app[data-paper=night] { --tint: color-mix(in srgb, var(--cloth) 45%, var(--ink)); }
-#app[data-paper=warm] { --bg: #fbf5e9; --ink: #2b2520; --soft: #746a5e; --line: #2b25201f; --wash: #efe0c3; }
+/* A colour for the day is only on the pages. The night darkens everything, so that no white shines around the page. */
+:is([data-kind=book] #app[data-paper=warm] :is(#book, #reader), [data-view=read][data-kind=article] #app[data-paper=warm]) { --bg: #fcf4d9; --ink: #2b2519; --soft: #6f6550; --line: #4a3a1a26; --wash: #f0dfae; color: var(--ink); }
+:is([data-kind=book] #app[data-paper=old] :is(#book, #reader), [data-view=read][data-kind=article] #app[data-paper=old]) { --bg: #efe1c4; --ink: #33261a; --soft: #675640; --line: #4a3a1a30; --wash: #dcc59a; color: var(--ink); --worn: radial-gradient(ellipse at 50% 45%, #0000 58%, #8a5a2017 82%, #8a5a2030 100%); }
+:is([data-kind=book] #app[data-paper=green] :is(#book, #reader), [data-view=read][data-kind=article] #app[data-paper=green]) { --bg: #e6f0e0; --ink: #1c281e; --soft: #51614f; --line: #1c281e24; --wash: #c8dfc0; color: var(--ink); }
 #app[data-paper=night] { --bg: #14171d; --ink: #d3d6dc; --soft: #949ba8; --line: #ffffff1f; --you: #9dbbe0; --wash: #2d3a4c; }
 #light { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; }
 option { color: #161a26; }
@@ -107,7 +110,12 @@ body:not([data-view=home]) :is(#example, #recent), body:has(#cards:not(:empty)) 
 #smaller { font-size: 15px; }
 #bigger { font-size: 24px; }
 #papers i { display: block; width: 24px; height: 24px; margin: auto; border-radius: 50%; box-shadow: 0 0 0 1px #161a2640; background: #fff; }
-#papers [value=warm] i { background: #f3e6c8; }
+#papers [value=warm] i { background: #fbecb8; }
+#papers [value=old] i { background: #dcc495; }
+#papers [value=green] i { background: #c9e0bf; }
+#papers button { padding: 0 9px; min-height: 44px; }
+#papers { gap: 0 4px !important; }
+#papers span { margin-right: 10px; }
 #papers [value=night] i { background: #14171d; }
 #papers [aria-pressed=true] i { outline: 2px solid var(--you); outline-offset: 3px; }
 

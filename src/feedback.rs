@@ -46,7 +46,7 @@ pub fn feedback(steps: &[Value], screen: &Screen) -> Value {
     let mut now = json!({
         "page": screen.now.page, "speed": screen.now.speed, "volume": screen.now.volume,
         "letters": screen.now.letters, "language": screen.now.language,
-        "lights": screen.now.lights, "night": screen.now.night,
+        "lights": screen.now.lights, "night": screen.now.night, "paper": screen.now.paper,
     });
     let of = f64::from(screen.now.of);
     let mut undo = Some(Vec::new());
@@ -58,8 +58,15 @@ pub fn feedback(steps: &[Value], screen: &Screen) -> Value {
             let old = now[name].clone();
             match name {
                 "page" | "speed" | "volume" | "letters" => {}
-                "language" | "lights" | "night" => {
+                "language" | "lights" | "night" | "paper" => {
                     let new = step["to"].clone();
+                    // A colour for the day also ends the night, so taking it back brings the night again.
+                    if name == "paper" && now["night"] == true {
+                        now["night"] = false.into();
+                        if let Some(undo) = &mut undo {
+                            undo.push(json!({"do": "night", "to": true}));
+                        }
+                    }
                     if let Some(undo) = &mut undo
                         && new != old
                     {
@@ -214,6 +221,15 @@ mod tests {
         );
         assert_eq!(told["did"][2]["limit"], true);
         assert_eq!(told["undo"].as_array().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn taking_back_a_day_colour_brings_the_night_again() {
+        let mut screen = Screen::default();
+        screen.now.night = true;
+        let told = feedback(&[json!({"do": "paper", "to": "old"})], &screen);
+        let undo = json!([{"do": "paper", "to": "white"}, {"do": "night", "to": true}]);
+        assert_eq!(told["undo"], undo);
     }
 
     #[test]

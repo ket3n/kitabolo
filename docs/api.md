@@ -45,7 +45,7 @@ The body is a WAV or WebM clip of at most 30 seconds, with its type in `content-
   "screen": {
     "open": "Dracula, page 27 of 316", "cards": [], "past": ["Emma: Jane Austen"], "aloud": true,
     "confirming": null, "last": null, "talk": null, "recent": ["Reader: go to page 27. Steps: page =27."], "back": "Results",
-    "now": {"title": "Dracula", "page": 27, "of": 316, "language": "hi-IN", "speed": 1, "volume": 100, "letters": 0, "lights": true, "night": false, "held": false}
+    "now": {"title": "Dracula", "page": 27, "of": 316, "language": "hi-IN", "speed": 1, "volume": 100, "letters": 0, "lights": true, "night": false, "paper": "white", "held": false}
   }
 }
 ```
@@ -96,7 +96,7 @@ The reply always has `act` and `intent`:
 
 #### Steps
 
-`page`, `chapter`, `speed`, `volume` and `letters` carry `to` or `by`. Speed is 0.7 to 1.3, volume 10 to 100 and letters -3 to 6, and the server keeps values inside that. `page` can also carry `part`, a percentage, or `last`, the pages before the last one. `language`, `lights`, `night` and `pick` carry `to`. `find`, `open` and `explain` carry `text`, and so does `remove`, where null means the open book. `define` carries `text`, a word on the open page: send it to `/api/answer` with its `sentence`. The rest are plain: `read`, `again`, `stop`, `myself` (pages to read by oneself), `bookmark`, `original`, `library`, `finished`, `home`, `goback` (the screen before), `more` (further results), `searches` (what was asked before), `add` (a book of their own), `help`, `close`, `done`, `sleep`, `mute`, `undo` and `story` (leave the index or preface for the story of the open book).
+`page`, `chapter`, `speed`, `volume` and `letters` carry `to` or `by`. Speed is 0.7 to 1.3, volume 10 to 100 and letters -3 to 6, and the server keeps values inside that. `page` can also carry `part`, a percentage, or `last`, the pages before the last one. `language`, `lights`, `night`, `paper` (`white`, `warm`, `old` or `green`) and `pick` carry `to`. `find`, `open` and `explain` carry `text`, and so does `remove`, where null means the open book. `define` carries `text`, a word on the open page: send it to `/api/answer` with its `sentence`. The rest are plain: `read`, `again`, `stop`, `myself` (pages to read by oneself), `bookmark`, `original`, `library`, `finished`, `home`, `goback` (the screen before), `more` (further results), `searches` (what was asked before), `add` (a book of their own), `help`, `close`, `done`, `sleep`, `mute`, `undo` and `story` (leave the index or preface for the story of the open book).
 
 #### Feedback
 

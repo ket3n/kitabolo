@@ -117,7 +117,7 @@
     "pages": "{n} pages",
     "pages_left": "{n} pages left in this chapter",
     "paper_night": "Night paper",
-    "paper_warm": "Warm paper",
+    "paper_warm": "Pale yellow paper",
     "paper_white": "White paper",
     "privacy": "After you tap, Kitabolo listens all the time and hears everyone nearby. Sarvam turns the speech into text. Kitabolo does not keep the sound. When it sleeps it still listens for its name. Turn the microphone off to stop completely.",
     "quiet": "Listening is resting for today. You can still type.",
@@ -310,7 +310,10 @@
     "tap_talk": "Tap and talk",
     "working_on": "Working on it",
     "still_working": "Still working. This is taking a little longer.",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "page_colour": "Page colour",
+    "paper_old": "Old paper",
+    "paper_green": "Soft green paper"
   },
   "hi-IN": {
     "add_own": "अपनी किताब जोड़ें",
@@ -623,7 +626,10 @@
     "tap_talk": "दबाकर बोलिए",
     "working_on": "काम चल रहा है",
     "still_working": "अभी काम चल रहा है। इसमें थोड़ा और समय लग रहा है।",
-    "cancel": "रद्द करें"
+    "cancel": "रद्द करें",
+    "page_colour": "पन्ने का रंग",
+    "paper_old": "पुराना काग़ज़",
+    "paper_green": "हल्का हरा काग़ज़"
   },
   "mr-IN": {
     "add_own": "स्वतःचं पुस्तक जोडा",
@@ -936,7 +942,10 @@
     "tap_talk": "दाबा आणि बोला",
     "working_on": "काम सुरू आहे",
     "still_working": "अजून काम सुरू आहे. याला थोडा जास्त वेळ लागत आहे.",
-    "cancel": "रद्द करा"
+    "cancel": "रद्द करा",
+    "page_colour": "पानाचा रंग",
+    "paper_old": "जुना कागद",
+    "paper_green": "फिकट हिरवा कागद"
   },
   "ta-IN": {
     "add_own": "உங்கள் புத்தகத்தைச் சேருங்கள்",
@@ -1056,7 +1065,7 @@
     "pages": "{n} பக்கங்கள்",
     "pages_left": "இந்த அத்தியாயத்தில் இன்னும் {n} பக்கங்கள்",
     "paper_night": "இரவுத் தாள்",
-    "paper_warm": "வெதுவெதுப்பான தாள்",
+    "paper_warm": "வெளிர் மஞ்சள் தாள்",
     "paper_white": "வெள்ளைத் தாள்",
     "privacy": "தட்டிய பிறகு கிதாபோலோ எப்போதும் கேட்கும், அருகில் உள்ள எல்லோரையும் கேட்கும். சர்வம் பேச்சை எழுத்தாக மாற்றும். கிதாபோலோ ஒலியைச் சேமிக்காது. தூங்கும்போதும் தன் பெயருக்காகக் கேட்கும். முழுவதும் நிறுத்த மைக்கை அணைக்கவும்.",
     "quiet": "இன்றைக்குக் கேட்பது முடிந்தது. நீங்கள் தட்டச்சு செய்யலாம்.",
@@ -1249,7 +1258,10 @@
     "tap_talk": "தட்டிப் பேசுங்கள்",
     "working_on": "வேலை நடக்கிறது",
     "still_working": "இன்னும் வேலை நடக்கிறது. இதற்குச் சற்று கூடுதல் நேரம் ஆகிறது.",
-    "cancel": "ரத்து செய்"
+    "cancel": "ரத்து செய்",
+    "page_colour": "பக்கத்தின் நிறம்",
+    "paper_old": "பழைய தாள்",
+    "paper_green": "வெளிர் பச்சைத் தாள்"
   },
   "bn-IN": {
     "add_own": "নিজের একটা বই যোগ করুন",
@@ -1562,7 +1574,10 @@
     "tap_talk": "ছুঁয়ে কথা বলুন",
     "working_on": "কাজ চলছে",
     "still_working": "এখনও কাজ চলছে। এতে একটু বেশি সময় লাগছে।",
-    "cancel": "বাতিল করুন"
+    "cancel": "বাতিল করুন",
+    "page_colour": "পাতার রং",
+    "paper_old": "পুরোনো কাগজ",
+    "paper_green": "হালকা সবুজ কাগজ"
   },
   "te-IN": {
     "add_own": "మీ పుస్తకం జోడించండి",
@@ -1875,7 +1890,10 @@
     "tap_talk": "నొక్కి మాట్లాడండి",
     "working_on": "పని జరుగుతోంది",
     "still_working": "ఇంకా పని జరుగుతోంది. దీనికి కొంచెం ఎక్కువ సమయం పడుతోంది.",
-    "cancel": "రద్దు చేయి"
+    "cancel": "రద్దు చేయి",
+    "page_colour": "పేజీ రంగు",
+    "paper_old": "పాత కాగితం",
+    "paper_green": "లేత ఆకుపచ్చ కాగితం"
   },
   "kn-IN": {
     "add_own": "ನಿಮ್ಮ ಪುಸ್ತಕ ಸೇರಿಸಿ",
@@ -2188,7 +2206,10 @@
     "tap_talk": "ಒತ್ತಿ ಮಾತನಾಡಿ",
     "working_on": "ಕೆಲಸ ನಡೆಯುತ್ತಿದೆ",
     "still_working": "ಇನ್ನೂ ಕೆಲಸ ನಡೆಯುತ್ತಿದೆ. ಇದಕ್ಕೆ ಸ್ವಲ್ಪ ಹೆಚ್ಚು ಸಮಯ ಬೇಕಾಗುತ್ತಿದೆ.",
-    "cancel": "ರದ್ದುಮಾಡಿ"
+    "cancel": "ರದ್ದುಮಾಡಿ",
+    "page_colour": "ಪುಟದ ಬಣ್ಣ",
+    "paper_old": "ಹಳೆಯ ಕಾಗದ",
+    "paper_green": "ತಿಳಿ ಹಸಿರು ಕಾಗದ"
   },
   "gu-IN": {
     "add_own": "તમારું પુસ્તક ઉમેરો",
@@ -2501,7 +2522,10 @@
     "tap_talk": "દબાવીને બોલો",
     "working_on": "કામ ચાલુ છે",
     "still_working": "હજી કામ ચાલુ છે. આમાં થોડો વધુ સમય લાગી રહ્યો છે.",
-    "cancel": "રદ કરો"
+    "cancel": "રદ કરો",
+    "page_colour": "પાનાનો રંગ",
+    "paper_old": "જૂનો કાગળ",
+    "paper_green": "આછો લીલો કાગળ"
   },
   "pa-IN": {
     "add_own": "ਆਪਣੀ ਕਿਤਾਬ ਜੋੜੋ",
@@ -2814,7 +2838,10 @@
     "tap_talk": "ਦਬਾ ਕੇ ਬੋਲੋ",
     "working_on": "ਕੰਮ ਚੱਲ ਰਿਹਾ ਹੈ",
     "still_working": "ਹਾਲੇ ਕੰਮ ਚੱਲ ਰਿਹਾ ਹੈ। ਇਸ ਵਿੱਚ ਥੋੜ੍ਹਾ ਹੋਰ ਸਮਾਂ ਲੱਗ ਰਿਹਾ ਹੈ।",
-    "cancel": "ਰੱਦ ਕਰੋ"
+    "cancel": "ਰੱਦ ਕਰੋ",
+    "page_colour": "ਪੰਨੇ ਦਾ ਰੰਗ",
+    "paper_old": "ਪੁਰਾਣਾ ਕਾਗ਼ਜ਼",
+    "paper_green": "ਹਲਕਾ ਹਰਾ ਕਾਗ਼ਜ਼"
   },
   "ml-IN": {
     "add_own": "നിങ്ങളുടെ സ്വന്തം പുസ്തകം ചേർക്കുക",
@@ -2934,7 +2961,7 @@
     "pages": "{n} പേജുകൾ",
     "pages_left": "ഈ അധ്യായത്തിൽ {n} പേജുകൾ കൂടി ബാക്കിയുണ്ട്",
     "paper_night": "രാത്രി പേപ്പർ",
-    "paper_warm": "ഇളം നിറമുള്ള പേപ്പർ",
+    "paper_warm": "ഇളം മഞ്ഞ പേപ്പർ",
     "paper_white": "വെള്ള പേപ്പർ",
     "privacy": "നിങ്ങൾ തൊട്ട ശേഷം, കിതാബോലോ എപ്പോഴും കേൾക്കുകയും അടുത്തുള്ള എല്ലാവരുടെയും ശബ്ദം കേൾക്കുകയും ചെയ്യും. സർവം സംസാരത്തെ അക്ഷരങ്ങളാക്കി മാറ്റുന്നു. കിതാബോലോ ശബ്ദം സൂക്ഷിച്ചുവെക്കില്ല. ഉറങ്ങുമ്പോഴും അത് അതിൻ്റെ പേര് കേൾക്കാൻ ശ്രദ്ധിക്കും. പൂർണ്ണമായും നിർത്താൻ മൈക്രോഫോൺ ഓഫ് ചെയ്യുക.",
     "quiet": "ഇന്നത്തേക്കുള്ള കേൾവി അവസാനിച്ചു. നിങ്ങൾക്ക് ഇപ്പോഴും ടൈപ്പ് ചെയ്യാം.",
@@ -3127,7 +3154,10 @@
     "tap_talk": "തൊട്ട് സംസാരിക്കൂ",
     "working_on": "ജോലി നടക്കുന്നു",
     "still_working": "ഇപ്പോഴും ജോലി നടക്കുന്നു. ഇതിന് കുറച്ചുകൂടി സമയം വേണം.",
-    "cancel": "റദ്ദാക്കുക"
+    "cancel": "റദ്ദാക്കുക",
+    "page_colour": "പേജിന്റെ നിറം",
+    "paper_old": "പഴയ പേപ്പർ",
+    "paper_green": "ഇളം പച്ച പേപ്പർ"
   },
   "or-IN": {
     "add_own": "ନିଜ ବହି ଯୋଡ଼ନ୍ତୁ",
@@ -3440,6 +3470,9 @@
     "tap_talk": "ଛୁଇଁ କଥା ହୁଅନ୍ତୁ",
     "working_on": "କାମ ଚାଲିଛି",
     "still_working": "ଏବେ ବି କାମ ଚାଲିଛି। ଏଥିରେ ଟିକେ ଅଧିକ ସମୟ ଲାଗୁଛି।",
-    "cancel": "ବାତିଲ କରନ୍ତୁ"
+    "cancel": "ବାତିଲ କରନ୍ତୁ",
+    "page_colour": "ପୃଷ୍ଠାର ରଙ୍ଗ",
+    "paper_old": "ପୁରୁଣା କାଗଜ",
+    "paper_green": "ହାଲୁକା ସବୁଜ କାଗଜ"
   }
 }

@@ -10,6 +10,7 @@ button, select, input { font: inherit; color: inherit; background: none; border:
 button, select { cursor: pointer; }
 ol, ul { list-style: none; padding: 0; }
 svg { display: block; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+:root { -webkit-tap-highlight-color: transparent; }
 :focus-visible { outline: 2px solid var(--you); outline-offset: 2px; }
 
 #app { position: relative; height: 100%; overflow: clip; isolation: isolate; background: var(--bg); color: var(--ink); transition: background .5s, color .5s; --rule: color-mix(in srgb, var(--ink) 13%, transparent); --head: 112px; --foot: 116px; }

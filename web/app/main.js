@@ -130,6 +130,8 @@ $("ear").onkeyup = e => { if (byHolding() && e.key === " ") e.preventDefault(); 
 addEventListener("keyup", e => { if (e.key === key) { key = null; letGo(); } });
 // The browser's own question can swallow the moment of letting go.
 addEventListener("blur", () => { finger = key = null; drop(); });
+// Otherwise a phone takes the long press for its own: it marks words nearby and lays a colour over the button.
+$("ear").addEventListener("touchstart", e => { if (byHolding() && e.cancelable) e.preventDefault(); }, { passive: false });
 $("ear").oncontextmenu = e => e.preventDefault();
 $("ear").onclick = e => {
   // Holding has already done it. Only a click without a finger or a mouse counts here.

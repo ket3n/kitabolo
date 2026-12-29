@@ -4,6 +4,14 @@ const FIRST: usize = 5;
 const LATEST: usize = 7;
 const NEWEST: usize = 3;
 const LONGEST: usize = 420;
+const PASSAGES: usize = 8;
+/// Words that ask, and say nothing about what is asked.
+const ASKING: &[&str] = &[
+    "what", "who", "whom", "whose", "why", "how", "where", "when", "which", "did", "does", "was",
+    "were", "are", "has", "have", "had", "the", "and", "for", "with", "from", "that", "this",
+    "there", "they", "his", "her", "him", "she", "you", "your", "can", "could", "would", "tell",
+    "about",
+];
 /// A word that often stands without a capital letter inside sentences is no name.
 const MOSTLY: usize = 4;
 
@@ -114,6 +122,61 @@ pub fn asked_for(question: &str, names: &[String]) -> Vec<String> {
     found
 }
 
+/// Whole sentences of a paragraph, joined to pieces of about LONGEST letters.
+fn pieces(line: &str) -> Vec<String> {
+    let mut out = vec![String::new()];
+    for sentence in line.split_inclusive(['.', '!', '?', '।']) {
+        let last = out.last_mut().unwrap();
+        if !last.is_empty() && last.chars().count() + sentence.chars().count() > LONGEST {
+            out.push(sentence.to_owned());
+        } else {
+            last.push_str(sentence);
+        }
+    }
+    out
+}
+
+/// The same word with another ending, such as "find" and "finding".
+fn alike(asked: &str, word: &str) -> bool {
+    let length = asked.chars().count();
+    let kept = if length > 5 { length - 2 } else { length };
+    let stem: String = asked.chars().take(kept).collect();
+    word.starts_with(&stem) && word.chars().count() <= length + 3
+}
+
+/// Passages of the pages read so far that hold the rarer words of a question, in the order of the book.
+pub fn told(pages: &[String], question: &str) -> Vec<String> {
+    let all: Vec<String> = pages
+        .iter()
+        .flat_map(|page| page.lines())
+        .flat_map(pieces)
+        .collect();
+    let low = straight(question).to_lowercase();
+    let mut asked: Vec<&str> = words(&low).map(|(_, word)| word).collect();
+    asked.retain(|word| word.chars().count() > 2 && !ASKING.contains(word));
+    asked.sort_unstable();
+    asked.dedup();
+    let mut marks = vec![0.0; all.len()];
+    for word in asked {
+        let has = |piece: &String| words(&piece.to_lowercase()).any(|(_, w)| alike(word, w));
+        let places: Vec<usize> = (0..all.len()).filter(|&n| has(&all[n])).collect();
+        let rare = (all.len() as f64 / places.len().max(1) as f64).ln();
+        for n in places {
+            marks[n] += rare;
+        }
+    }
+    let best = marks.iter().copied().fold(0.0, f64::max);
+    let mut good: Vec<usize> = (0..all.len())
+        .filter(|&n| marks[n] > 0.0 && marks[n] >= best / 2.0)
+        .collect();
+    good.sort_by(|&a, &b| marks[b].total_cmp(&marks[a]));
+    good.truncate(PASSAGES);
+    good.sort_unstable();
+    good.into_iter()
+        .map(|n| all[n].replace(crate::library::VERSE, " "))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -160,6 +223,26 @@ mod tests {
         assert_eq!(in_order(&met(1)), "0");
         assert!(in_order(&met(3)).ends_with("0\n1\n\nMost recently:\n2"));
         assert!(in_order(&met(12)).ends_with("8\n\nMost recently:\n9\n10\n11"));
+    }
+
+    #[test]
+    fn finds_what_was_told_long_ago() {
+        let mut pages = vec!["My father kept the Admiral Benbow inn. He was often ill.".to_owned()];
+        pages.extend(
+            (0..40).map(|n| format!("On day {n} the ship sailed on. What a wind there was!")),
+        );
+        assert!(told(&pages, "What is the name of the inn?")[0].contains("Admiral Benbow"));
+        assert!(told(&pages, "Was the father ill?")[0].contains("ill"));
+        assert!(
+            told(&pages, "What did they do?").is_empty() && told(&pages, "जहाज कहाँ है?").is_empty()
+        );
+        let long = "One short sentence. ".repeat(60);
+        assert!(
+            pieces(&long)
+                .iter()
+                .all(|piece| piece.chars().count() <= LONGEST)
+        );
+        assert_eq!(pieces(&long).concat(), long);
     }
 
     #[test]

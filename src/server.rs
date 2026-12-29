@@ -67,10 +67,10 @@ const LONGEST_PAGE: usize = 12_000;
 const BEFORE: usize = 8_000;
 const CHECKING: Duration = Duration::from_secs(2);
 const TELLS_LATER: &str = "Does `answer` tell or hint at something that happens in this story after the end of `read`? A chapter name in a list of contents does not count as read. What the reader names in `question` does not count, and neither do facts about the writer or the real world.";
-const INVENTS: &str = "Does `answer` say something about this story that `read` does not say, or that `read` tells differently? Facts about words, the writer or the real world do not count.";
+const INVENTS: &str = "Does `answer` say something about this story that `read` does not say, or that `read` tells differently? Facts about words, the writer, the real world or the book itself, such as whether it is a true story, do not count.";
 const SURELY_INVENTED: f64 = 0.7;
-const ONLY_TOLD: &str = " An earlier answer told something about the story that is not in the text below. About the story, say only what that text tells, in one or two short sentences, and add no detail of your own. When it does not tell the answer, say only that the pages they have just read do not tell it. About the writer, the real world or the meaning of a word, answer from what you know.";
-const ONLY_READ: &str = " For this answer use nothing but the text below, unless they ask what a word means, or about the writer or the real world. The reader does not want to hear about the story beyond that text, not even what everyone knows about it. When they ask about the story and that text does not hold the answer, guess nothing and give no part of it: say only, in one short sentence, that the book has not told this yet. When it does hold the answer, give it and stop there, with no word about what is not told.";
+const ONLY_TOLD: &str = " An earlier answer told something about the story that is not in the text below. About the story, say only what that text tells, in one or two short sentences, and add no detail of your own. Only when it tells nothing of the answer, say to them that you do not find that in what you have read together so far. About the writer, the book itself, the real world or the meaning of a word, answer from what you know.";
+const ONLY_READ: &str = " For this answer use nothing but the text below, unless they ask what a word means, or about the writer, the real world or the book itself. The reader does not want to hear about the story beyond that text, not even what everyone knows about it. When they ask about the story and that text does not hold the answer, guess nothing and give no part of it: say to them only that you do not find that in what you have read together so far. When it does hold the answer, give it and stop there, with no word about what is missing.";
 const MOST_AHEAD: u32 = 2;
 const MOST_SEEN: usize = 100;
 const GUEST: &str = "guest ";
@@ -1315,7 +1315,7 @@ async fn slip(
     question: &str,
     answer: &str,
 ) -> Option<&'static str> {
-    let state = json!({"book": title, "read": last_part(read, LONGEST_PAGE), "question": question, "answer": answer});
+    let state = json!({"book": title, "read": read, "question": question, "answer": answer});
     let questions = json!({
         "later": {"type": "noul", "instructions": TELLS_LATER},
         "invents": {"type": "noul", "instructions": INVENTS},
@@ -1354,6 +1354,8 @@ impl Reached {
 const IS_NAME: &str = "Is `word`, as it stands in `sentence`, the name of a person, an animal or another character of the story, or a part of such a name?";
 const SPELL: &str = "Below are the names in a book, or a page of it, and then words that a reader said or saw in another language or script. Output the names that stand in those words, each one spelled exactly as in the book, separated by commas. If there are none, output NONE.";
 const MOST_NAMES: usize = 150;
+const TOLD_BEFORE: &str =
+    "Passages they have read, some long ago, that hold words of the question:";
 const FOUND_IN_BOOK: &str = "Earlier in the book, where the names in the question stand:";
 
 /// The pages up to the place where the reader has come, which is all that may be told.
@@ -1502,11 +1504,15 @@ async fn answer(desk: Desk, Json(q): Json<Question>) -> Result<Json<Value>, Fail
                     .filter(|(_, met)| !met.is_empty())
                     .map(|(name, met)| format!("{name}\n{}\n", who::in_order(&met)))
                     .collect();
-                if met.is_empty() {
-                    String::new()
-                } else {
-                    format!("{FOUND_IN_BOOK}\n{}\n", met.join("\n"))
+                let told = tokio::task::block_in_place(|| who::told(&pages, &q.text));
+                let mut found = String::new();
+                if !met.is_empty() {
+                    found = format!("{FOUND_IN_BOOK}\n{}\n", met.join("\n"));
                 }
+                if !told.is_empty() {
+                    found += &format!("{TOLD_BEFORE}\n{}\n\n", told.join("\n"));
+                }
+                found
             } else {
                 String::new()
             };
@@ -1522,7 +1528,7 @@ async fn answer(desk: Desk, Json(q): Json<Question>) -> Result<Json<Value>, Fail
             };
             let reply = ask("").await?;
             let slipped = if q.upto.is_some() {
-                let read = format!("{named}{read}");
+                let read = format!("{named}{}", last_part(&read, LONGEST_PAGE));
                 slip(&desk.sarvam, &title, &read, &text, &reply).await
             } else {
                 None

@@ -3,6 +3,7 @@ import * as paper from "./book.js";
 import { add as addNote, improve, notesHere, remove as removeNote } from "./notes.js";
 import { offer, redraw } from "./adding.js";
 import { doze, ignored, mute, silence, toggle, understood } from "./ear.js";
+import { showFeatures } from "./features.js";
 import { languageName } from "./locale.js";
 import { Light } from "./light.js";
 import { aloud, busy, confirm, hush, moment, moodNow, reason, setMood, tell, trouble } from "./mood.js";
@@ -274,7 +275,7 @@ function outcome(step, before, after) {
     case "searches": return [t("talk_searches")];
     case "add": return [t("talk_add")];
     case "home": return [back(t("home"))];
-    case "goback": case "close": return [back({ home: t("home"), results: t("results"), shelf: t("shelf"), history: t("searches") }[way.here.place] ?? way.here.data?.title ?? "")];
+    case "goback": case "close": return [back({ home: t("home"), results: t("results"), shelf: t("shelf"), history: t("searches"), features: t("features") }[way.here.place] ?? way.here.data?.title ?? "")];
     case "open": case "pick": return way.here.data?.title ? [t(way.here.place === "ask" ? "talk_chose" : "talk_opened", { x: way.here.data.title })] : [""];
     case "done": return [t("finished_one")];
     case "help": return [t("talk_helped")];
@@ -501,7 +502,7 @@ function takeOff(item, job) {
   Object.assign(job.way, { act: back, did: t(item.own ? "deleted" : "off_shelf", { title: item.title }), then: t("now_on_shelf", { title: item.title }) });
   return true;
 }
-async function help(job) { settle(job, [{ do: "help" }], { ...job.way, after: snapshot() }); showTalk("can"); if (job.voice) await speak(t("can")); }
+async function help(job) { settle(job, [{ do: "help" }], { ...job.way, after: snapshot() }); if (reading()) showTalk("can"); else showFeatures(); if (job.voice) await speak(t("can")); }
 
 // Words that turn out not to be meant for the app do not count as something newer.
 const asLongAs = (at = settled) => () => settled === at;
@@ -623,7 +624,7 @@ function meant(said) {
 // The page a question is about, and how far the reader has come on it, so that nothing later is given away.
 function seenNow() {
   const upto = reached();
-  return { about: upto?.id ?? placeNow().id, upto: upto && { i: upto.i, share: upto.share } };
+  return { about: upto?.id ?? placeNow().id, upto: upto && { page: upto.id, i: upto.i, share: upto.share } };
 }
 async function question(text, job, about = null) {
   if (!job.about) Object.assign(job, seenNow());
@@ -633,7 +634,7 @@ async function question(text, job, about = null) {
   busy();
   setMood("thinking");
   try {
-    const got = await send("/api/answer", { page: id, text: about?.word ?? text, ...about ? { sentence: about.sentence } : { chat: conversation(), upto: job.upto }, language: memory.language });
+    const got = await send("/api/answer", { page: id, text: about?.word ?? text, upto: job.upto, ...about ? { sentence: about.sentence } : { chat: conversation() }, language: memory.language });
     if (stopped() || spoken !== voice.run) return;
     busy();
     setMood("ready");
@@ -655,7 +656,7 @@ async function question(text, job, about = null) {
 }
 export async function explain({ word, sentence, page }, place) {
   place.textContent = "…";
-  try { place.textContent = (await send("/api/answer", { page, text: word, sentence, language: memory.language })).text; }
+  try { place.textContent = (await send("/api/answer", { page, text: word, sentence, upto: seenNow().upto, language: memory.language })).text; }
   catch (error) { place.textContent = reason(error); }
 }
 follow((...given) => Promise.resolve(tapped(...given)).catch(trouble), () => { halt(); setMood("ready"); }, () => listen(), pageHere, () => { cancel(); stopOpening(); hush(); });

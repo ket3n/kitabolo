@@ -586,9 +586,15 @@ function card(range) {
   body.setAttribute("role", "status");
   el.append(make("q", range.toString()), body, button(t(same(line) < 0 ? "underline_this" : "underline_off"), () => { underline(line); remember(); ink(); closeMeaning(); }), button(t("close"), closeMeaning));
   $("app").append(el);
-  const left = Math.min(app.width - el.offsetWidth - 20, Math.max(20, word.left - app.left + word.width / 2 - el.offsetWidth / 2)), below = word.bottom - app.top + 12;
-  Object.assign(el.style, { left: `${left}px`, ...(below + 170 < app.height ? { top: `${below}px` } : { bottom: `${app.height - (word.top - app.top) + 12}px` }) });
-  explain({ word: range.toString(), sentence: range.startContainer.data.slice(line.from, line.to), page: row.id }, body);
+  const left = Math.min(app.width - el.offsetWidth - 20, Math.max(20, word.left - app.left + word.width / 2 - el.offsetWidth / 2)), top = word.top - app.top, below = word.bottom - app.top + 12;
+  // Below the word, else above it, and never over an edge, however long the answer is.
+  const fit = () => {
+    const high = el.offsetHeight, lowest = app.height - high - 14;
+    el.style.top = `${below <= lowest ? below : top - high - 12 >= 14 ? top - high - 12 : Math.max(14, lowest)}px`;
+  };
+  el.style.left = `${left}px`;
+  fit();
+  explain({ word: range.toString(), sentence: range.startContainer.data.slice(line.from, line.to), page: row.id }, body).then(fit);
 }
 
 function wordAt(x, y) {

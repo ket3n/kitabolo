@@ -417,7 +417,7 @@ function note(word, asked) {
   document.body.classList.add("noted");
   p.append(el);
   if (getComputedStyle(el).position === "absolute") el.style.top = `${word.offsetTop}px`;
-  explain({ word: asked, sentence: words.slice(line.from, line.to), page: line.id }, body);
+  explain({ word: asked, sentence: words.slice(line.from, line.to), page: line.id }, body).then(() => el.scrollIntoView({ block: "nearest", behavior: still.matches ? "auto" : "smooth" }));
 }
 text.onclick = e => {
   if (!e.target.matches("p[data-id] > span") || !getSelection().isCollapsed) { if (!e.target.closest(".note")) closeNote(); return; }

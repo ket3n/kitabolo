@@ -12,11 +12,12 @@ use crate::{
     library::{Library, VERSE, is_heading},
     limits::{Kind, Limits, SESSION_CREDITS, Stop, Visitor, neighbourhood},
     sarvam::{Busy, Gone, Heard, Need, Sarvam, Unsure},
-    shelf::{No, Shelf},
+    shelf::{No, Page, Shelf},
     sources::{self, Seen, Site, asks_for_article},
     talk,
     taste::Taste,
     told::{self, Refused},
+    who,
 };
 use anyhow::{Context, Result, ensure};
 use axum::{
@@ -1286,6 +1287,9 @@ struct Question {
 /// The last paragraph the reader has seen, and how much of it.
 #[derive(Deserialize)]
 struct Reached {
+    /// The page of that paragraph, when it is not the one that is asked about.
+    #[serde(default)]
+    page: Option<u32>,
     i: usize,
     share: f64,
 }
@@ -1323,6 +1327,87 @@ impl Reached {
     }
 }
 
+const IS_NAME: &str = "Is `word`, as it stands in `sentence`, the name of a person, an animal or another character of the story, or a part of such a name?";
+const SPELL: &str = "Below are the names in a book, or a page of it, and then words that a reader said or saw in another language or script. Output the names that stand in those words, each one spelled exactly as in the book, separated by commas. If there are none, output NONE.";
+const MOST_NAMES: usize = 150;
+const FOUND_IN_BOOK: &str = "Earlier in the book, where the names in the question stand:";
+
+/// The pages up to the place where the reader has come, which is all that may be told.
+fn read_so_far(desk: &Desk, page: &Page, upto: Option<&Reached>) -> Vec<String> {
+    let last = upto.and_then(|u| u.page).unwrap_or(page.id);
+    let last = last.clamp(page.first, page.first + page.of - 1);
+    // A foreword often tells the whole story, so it counts only while it is being read.
+    let story = desk.app.shelf.story(page).filter(|(id, _)| *id <= last);
+    let (first, line) = story.map_or((page.first, 0), |(id, story)| (id, story.line));
+    let mut pages: Vec<String> = (first..last)
+        .filter_map(|id| Some(desk.read_page(id).ok()?.text))
+        .collect();
+    if let Ok(open) = desk.read_page(last) {
+        pages.push(upto.map_or(open.text.clone(), |upto| upto.cut(&open.text)));
+    }
+    if let Some(opening) = pages.first_mut() {
+        *opening = opening.lines().skip(line).collect::<Vec<_>>().join("\n");
+    }
+    pages
+}
+
+/// Names that were said or shown in another language, as the book spells them.
+async fn spelled(desk: &Desk, page: &Page, names: &[String], said: &str) -> Vec<String> {
+    let book = if names.is_empty() {
+        last_part(&page.text, LONGEST_PAGE).to_owned()
+    } else {
+        names[..names.len().min(MOST_NAMES)].join(", ")
+    };
+    let ask = format!("Book:\n{book}\n\nWords: {said}");
+    let told = desk.sarvam.chat(SPELL, &ask, 40).await.unwrap_or_default();
+    told.lines()
+        .next()
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|name| !name.is_empty() && book.contains(name))
+        .take(3)
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Who somebody in the story is, from what the reader has read of it.
+async fn who_is(desk: &Desk, page: &Page, q: &Question, name: &str) -> Result<Option<String>> {
+    let pages = tokio::task::block_in_place(|| read_so_far(desk, page, q.upto.as_ref()));
+    let spelled = if page.language == q.language {
+        vec![q.text.clone()]
+    } else {
+        spelled(desk, page, &who::names(&pages), &q.text).await
+    };
+    let Some((called, met)) = spelled
+        .iter()
+        .map(|name| (name, who::met(&pages, name)))
+        .find(|(_, met)| !met.is_empty())
+    else {
+        return Ok(None);
+    };
+    let title = one_line(&page.title);
+    let system = format!(
+        "You are Kitabolo, a warm librarian. A reader of the book {title} asks who {called} is. Below are the places where they have met this name so far. Say in simple spoken {name}, in at most two short sentences and 35 words, who this is and what we last saw of them, going only by these places. You may know this book: never tell, hint at or add anything that does not stand below. If the places hardly say who it is, say what they do tell. Start with the name. Do not use lists or symbols."
+    );
+    let read = who::in_order(&met);
+    let ask = async |rule: &str| {
+        let system = format!("{system}{rule}");
+        desk.sarvam.chat(&system, &read, 160).await
+    };
+    let told = ask("").await?;
+    let question = format!("Who is {called}?");
+    let so_far = pages.join("\n");
+    let so_far = format!("{read}\n{}", last_part(&so_far, LONGEST_PAGE / 2));
+    Ok(Some(
+        if tells_later(&desk.sarvam, &title, &so_far, &question, &told).await {
+            ask(ONLY_READ).await?
+        } else {
+            told
+        },
+    ))
+}
+
 async fn answer(desk: Desk, Json(q): Json<Question>) -> Result<Json<Value>, Fail> {
     desk.pace(Kind::Ask)?;
     let (_, name, _) = *language(&q.language)?;
@@ -1341,17 +1426,25 @@ async fn answer(desk: Desk, Json(q): Json<Question>) -> Result<Json<Value>, Fail
             let system = format!(
                 "Explain what the given word means in the given sentence, in very simple {name}, under 15 words. Do not repeat the sentence. Output only the meaning."
             );
-            desk.sarvam
-                .chat(
-                    &system,
-                    &format!(
-                        "Word: {}\nSentence: {}",
-                        cut(&q.text, 60),
-                        cut(sentence, 600)
-                    ),
-                    120,
-                )
-                .await?
+            let (word, sentence) = (cut(&q.text, 60), cut(sentence, 600));
+            let state = json!({"word": word, "sentence": sentence});
+            let ask = json!({"name": {"type": "noul", "instructions": IS_NAME}});
+            let words = format!("Word: {word}\nSentence: {sentence}");
+            let (meaning, kind) = tokio::join!(
+                desk.sarvam.chat(&system, &words, 120),
+                tokio::time::timeout(CHECKING, desk.sarvam.decide(&state, &ask))
+            );
+            let is_name =
+                kind.is_ok_and(|k| k.is_ok_and(|k| k["name"]["noul"].as_f64() >= Some(0.5)));
+            let who = if is_name && page.url.is_none() {
+                who_is(&desk, &page, &q, name).await?
+            } else {
+                None
+            };
+            match who {
+                Some(who) => who,
+                None => meaning?,
+            }
         }
         None => {
             let read = match &q.upto {
@@ -1371,17 +1464,50 @@ async fn answer(desk: Desk, Json(q): Json<Question>) -> Result<Json<Value>, Fail
                 None => cut(&page.text, LONGEST_PAGE),
             }
             .replace(VERSE, " ");
+            let named = if page.url.is_none() && q.upto.is_some() {
+                let pages =
+                    tokio::task::block_in_place(|| read_so_far(&desk, &page, q.upto.as_ref()));
+                let known = who::names(&pages);
+                let mut names = who::asked_for(&q.text, &known);
+                let foreign = q.text.chars().any(|c| c.is_alphabetic() && !c.is_ascii());
+                if names.is_empty() && foreign && page.language != q.language {
+                    names = spelled(&desk, &page, &known, &q.text).await;
+                }
+                let met: Vec<String> = names
+                    .iter()
+                    .map(|name| (name, who::met(&pages, name)))
+                    .filter(|(_, met)| !met.is_empty())
+                    .map(|(name, met)| format!("{name}\n{}\n", who::in_order(&met)))
+                    .collect();
+                if met.is_empty() {
+                    String::new()
+                } else {
+                    format!("{FOUND_IN_BOOK}\n{}\n", met.join("\n"))
+                }
+            } else {
+                String::new()
+            };
             let system = format!(
                 "You are Kitabolo, a warm and well read librarian, a woman, talking with a reader about the book they are reading. Answer in simple spoken {name}, in at most 3 short sentences, and keep to every condition the reader names. Go by the text below first. It holds the last pages they have read and ends where they have come to. You may speak of anything up to that point, also from earlier in the book, and of the writer or the world when they ask. They do not know what follows, so never tell, hint at or offer to talk about anything that happens after the end of the text. When only later pages hold the answer, say just that it comes later in the book. Otherwise never remark that more follows, and never invite them to read on. If you do not know, say so. Speak to the reader, never about them. Do not use lists or symbols."
             );
             let (title, text) = (one_line(&page.title), cut(&q.text, LONGEST_SAID));
             let ask = async |rule: &str| {
                 let read = last_part(&read, LONGEST_PAGE);
-                let system = format!("{system}{rule}\n\nBook: {title}\nRead so far:\n{read}");
+                let system =
+                    format!("{system}{rule}\n\nBook: {title}\n{named}Read so far:\n{read}");
                 desk.sarvam.follow(&system, &before, &text, 300).await
             };
             let reply = ask("").await?;
-            if q.upto.is_some() && tells_later(&desk.sarvam, &title, &read, &text, &reply).await {
+            if q.upto.is_some()
+                && tells_later(
+                    &desk.sarvam,
+                    &title,
+                    &format!("{named}{read}"),
+                    &text,
+                    &reply,
+                )
+                .await
+            {
                 ask(ONLY_READ).await?
             } else {
                 reply
@@ -1856,12 +1982,27 @@ mod tests {
     #[test]
     fn an_answer_sees_only_what_was_read() {
         let page = "One two.\nThree four.\nFive.";
-        let upto = |i, share| Reached { i, share }.cut(page);
+        let upto = |i, share| {
+            Reached {
+                page: None,
+                i,
+                share,
+            }
+            .cut(page)
+        };
         assert_eq!(upto(0, 1.0), "One two.");
         assert_eq!(upto(1, 0.5), "One two.\nThree ");
         assert_eq!(upto(9, 1.0), page);
         assert_eq!(upto(1, -3.0), "One two.\n");
-        assert_eq!(Reached { i: 0, share: 0.5 }.cut("कमल है"), "कमल");
+        assert_eq!(
+            Reached {
+                page: None,
+                i: 0,
+                share: 0.5
+            }
+            .cut("कमल है"),
+            "कमल"
+        );
         assert_eq!(last_part("कमल", 2), "मल");
         assert_eq!(last_part("ab", 5), "ab");
     }

@@ -409,7 +409,7 @@ impl Desk {
             return Ok(paras.iter().map(|p| p.to_string()).collect());
         }
         let about = format!("this part of the book \"{title}\"");
-        let mut parts = vec!["text-2", &about, code];
+        let mut parts = vec!["text-3", &about, code];
         parts.extend(paras);
         let file = self
             .app
@@ -428,13 +428,14 @@ impl Desk {
                     return anyhow::Ok(lines);
                 }
                 let system = format!(
-                    "Translate this part of a book into natural, flowing {name}, written fully in the {name} script. Keep every detail. Use the right verb gender for each person. The title of the book comes first, only to tell you what the part is from. The paragraphs are numbered. Return the same numbers, each paragraph on one line. Output only the numbered lines."
+                    "Translate this part of the book \"{}\" into natural, flowing {name}, written fully in the {name} script. Keep every detail. Use the right verb gender for each person. The paragraphs are numbered. Return the same numbers, each paragraph on one line. A paragraph can be only a chapter's name: then return only that name. Add nothing that is not in the paragraph, not even the name of the book. Output only the numbered lines.",
+                    one_line(title)
                 );
                 let system = &system;
                 let second = &self.sarvam.second_opinion();
-                let mut lines = self.numbered_lines(&self.sarvam, system, title, paras).await?;
+                let mut lines = self.numbered_lines(&self.sarvam, system, paras).await?;
                 if lines.is_none() {
-                    lines = self.numbered_lines(second, system, title, paras).await?;
+                    lines = self.numbered_lines(second, system, paras).await?;
                 }
                 let lines = match lines {
                     Some(lines) => lines,
@@ -442,7 +443,7 @@ impl Desk {
                         try_join_all(paras.iter().map(|p| async move {
                             for sarvam in [&self.sarvam, second, &self.sarvam] {
                                 if let Some(mut line) =
-                                    self.numbered_lines(sarvam, system, title, &[p]).await?
+                                    self.numbered_lines(sarvam, system, &[p]).await?
                                 {
                                     return Ok(line.remove(0));
                                 }
@@ -464,16 +465,14 @@ impl Desk {
         &self,
         sarvam: &Sarvam,
         system: &str,
-        title: &str,
         paras: &[&str],
     ) -> Result<Option<Vec<String>>> {
         let numbered_parts = paras.iter().enumerate();
         let list: String = numbered_parts
             .map(|(n, p)| format!("{}. {}\n", n + 1, p.replace(VERSE, SLASH)))
             .collect();
-        let user = format!("Title: {}\n\n{list}", one_line(title));
-        let reply = sarvam.chat(system, &user, 3500).await?;
-        let lines = numbered(&reply, paras.len()).filter(|lines| faithful(paras, lines));
+        let reply = sarvam.chat(system, &list, 3500).await?;
+        let lines = numbered(&reply, paras).filter(|lines| faithful(paras, lines));
         Ok(lines.map(|lines| {
             let both = lines.into_iter().zip(paras);
             let kept = both.map(|(line, para)| {
@@ -817,7 +816,9 @@ fn faithful(paras: &[&str], lines: &[String]) -> bool {
             .all(|(p, l)| size(l) <= 2 * size(p) + 40 && 3 * size(l) + 40 >= size(p))
 }
 
-fn numbered(reply: &str, count: usize) -> Option<Vec<String>> {
+/// A short paragraph that comes back with a line too many got a remark of the model's own.
+fn numbered(reply: &str, paras: &[&str]) -> Option<Vec<String>> {
+    let count = paras.len();
     let mut out = vec![String::new(); count];
     let mut at: Option<usize> = None;
     for line in reply.lines().map(str::trim).filter(|l| !l.is_empty()) {
@@ -838,8 +839,22 @@ fn numbered(reply: &str, count: usize) -> Option<Vec<String>> {
             }
             (Some((n, _)), _) if n == count + 1 => return None,
             (_, Some(n)) => {
-                out[n].push(' ');
-                out[n].push_str(line);
+                let verses = paras[n].matches(VERSE).count();
+                if paras[n].chars().count() < LONGEST_TITLE
+                    && out[n].matches(SLASH).count() >= verses
+                {
+                    return None;
+                }
+                if verses > 0 {
+                    let (said, next) = (
+                        out[n].trim_end_matches([' ', '/']),
+                        line.trim_start_matches(['/', ' ']),
+                    );
+                    out[n] = format!("{said}{SLASH}{next}");
+                } else {
+                    out[n].push(' ');
+                    out[n].push_str(line);
+                }
             }
             (_, None) => {}
         }
@@ -1010,14 +1025,13 @@ mod tests {
 
     #[test]
     fn reads_numbered_paragraphs() {
-        let want = Some(vec!["एक".to_owned(), "दोन".to_owned()]);
-        assert_eq!(numbered("१. एक\n२. दोन", 2), want);
-        assert_eq!(numbered("1. एक\n2) दोन", 2), want);
-        assert_eq!(numbered("1. एक", 2), None);
-        assert_eq!(
-            numbered("1. एक\nऔर\n2. दो", 2),
-            Some(vec!["एक और".to_owned(), "दो".to_owned()])
-        );
+        let long = "One of many words. ".repeat(6);
+        let two = [long.as_str(), "Two"];
+        let want = |lines: [&str; 2]| Some(lines.map(str::to_owned).to_vec());
+        assert_eq!(numbered("१. एक\n२. दोन", &two), want(["एक", "दोन"]));
+        assert_eq!(numbered("1. एक\n2) दोन", &two), want(["एक", "दोन"]));
+        assert_eq!(numbered("1. एक", &two), None);
+        assert_eq!(numbered("1. एक\nऔर\n2. दो", &two), want(["एक और", "दो"]));
     }
 
     #[test]
@@ -1029,7 +1043,25 @@ mod tests {
 
     #[test]
     fn refuses_what_the_model_adds() {
-        assert_eq!(numbered("1. एक\n2. दो\n3. फिर वह चला गया", 2), None);
+        assert_eq!(
+            numbered("1. एक\n2. दो\n3. फिर वह चला गया", &["One", "Two"]),
+            None
+        );
+        let heading = ["XI\u{b}In the Barrel"];
+        let named = Some(vec!["XI / पीपे में".to_owned()]);
+        for reply in [
+            "1. XI / पीपे में",
+            "1. XI\nपीपे में",
+            "1. XI /\nपीपे में",
+            "नाम\n1. XI / पीपे में",
+        ] {
+            assert_eq!(numbered(reply, &heading), named);
+        }
+        assert_eq!(
+            numbered("1. XI / पीपे में\nअनुवाद: द्वीप / पीपे में", &heading),
+            None
+        );
+        assert_eq!(numbered("1. दो\nअनुवाद", &["Two"]), None);
         let page = ["It was on a dreary night of November."];
         let line = |times: usize| ["नवंबर की एक उदास रात थी। ".repeat(times)];
         assert!(faithful(&page, &line(1)) && faithful(&page, &line(3)));

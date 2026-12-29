@@ -7,7 +7,7 @@
 ## What she does
 
 - **Recommends your next book.** “I have twenty minutes and I want to laugh.” She asks back when she needs to, suggests books and says why each one fits.
-- **Fetches books.** Name a title, a writer, a subject or only a scene you remember. If the book is not on her shelves, she brings a free edition from Project Gutenberg in a few seconds, with its original pictures where they may be used. She finds articles too.
+- **Fetches books.** Name a title, a writer, a subject or only a scene you remember. If the book is not on her shelves, she looks for a free edition on Project Gutenberg and brings it in a few seconds, with its original pictures where they may be used. Otherwise she shows where to buy it. She finds articles too.
 - **Opens your own books.** Add an EPUB, a PDF, a text file or a photo of a page.
 - **Translates as you read.** Each page is put into natural sentences in your language, to read yourself or to hear, with every word marked as she speaks.
 - **Dresses every book for its story.** A sea adventure, a ghost story and a fairy tale each get their own paper, letters and ornaments, chosen automatically, and small sketches open the chapters and scenes.
@@ -19,7 +19,7 @@ Built for the **Read More Books** track of the [Sarvam Year-End Hackathon](https
 
 ## Try a reading session
 
-Open the [live app](https://kitabolo.taila2fe1e.ts.net/) without an API key. Tap the librarian in the middle (**Hold to talk**), read what the microphone hears and turn it on. Then hold the button while you talk and let go to send. **Always listen** is for hands-free use. You can also choose **Type** or **Add a book**. Seven books stand ready on the first screen, and **What I can do** shows everything with examples. The hosted app has a daily credit limit. If it is reached, the [recorded demo](https://kitabolo.taila2fe1e.ts.net/demo/) is still available.
+Open the [live app](https://kitabolo.taila2fe1e.ts.net/) without an API key. Tap the librarian in the middle (**Hold to talk**), read what the microphone hears and turn it on. Then hold the button while you talk and let go to send. **Always listen** is for hands-free use. You can also choose **Type** or **Add a book**. Seven books stand ready on the first screen, and **What I can do** shows everything with examples. The hosted app has a daily credit limit. If it is reached, the [recorded demo](https://github.com/ket3n/kitabolo/releases) is still available.
 
 | Try saying | What to look for |
 | --- | --- |
@@ -109,7 +109,7 @@ Open [localhost:4100](http://localhost:4100). To check that the library loaded, 
 | --- | --- |
 | Browser | The shelf, reading positions, bookmarks, notes, underlines, preferences, recent searches and up to 100 requests. Clearing site data removes the browser key used to access your uploads. |
 | Kitabolo server | Uploaded books, scanned PDFs and cached articles, book pictures, translations and generated speech. Spoken replies can be cached too. |
-| Sarvam | Requests can include recent turns, book titles, preferences, page text and images needed for transcription, indexing, translation, explanations, narration or choosing drawings or the look of a book. This includes text from books you add. See [Document AI data retention](https://docs.sarvam.ai/doc-ai/resources/data-retention). |
+| Sarvam | Requests can include recent turns, book titles, preferences, page text, earlier passages that name a character you ask about, and images needed for transcription, indexing, translation, explanations, narration or choosing drawings or the look of a book. This includes text from books you add. See [Document AI data retention](https://docs.sarvam.ai/doc-ai/resources/data-retention). |
 | Project Gutenberg | The server fetches books and their pictures from a mirror, so your browser does not contact it. |
 | Search providers | Search terms can go to Wikimedia sites, StoryWeaver and configured web search providers. |
 

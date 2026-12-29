@@ -1,10 +1,10 @@
 # Kitabolo
 
-[![A reader asks for an adventure story and gets a suggestion, opens Treasure Island, saves a spoken note, asks a question and hears the page in Hindi and Tamil, then gets a book from the web and adds one of their own](docs/demo.webp)](https://kitabolo.taila2fe1e.ts.net/demo/)
+[![A reader asks for an adventure story and gets a suggestion, opens Treasure Island, taps a word for its meaning and hears the page in Hindi and Tamil. Then a crooked Hindi scan becomes a clean English book, a book arrives from the web, and the pages take other looks and colours](docs/demo.webp)](https://kitabolo.taila2fe1e.ts.net/demo/)
 
 **A personal voice librarian, in English and 10 Indian languages.** Tell Kitabolo your mood and she suggests a book that fits, and says why. She brings it from the web or opens your own, turns each page into your language, reads it to you and talks about it with you.
 
-[**Try Kitabolo**](https://kitabolo.taila2fe1e.ts.net/) (no login) · [**Watch the demo with sound**](https://kitabolo.taila2fe1e.ts.net/demo/) (2:53, also [on GitHub](https://github.com/ket3n/kitabolo/releases/tag/demo-3)) · [**See all she can do**](https://kitabolo.taila2fe1e.ts.net/#features)
+[**Try Kitabolo**](https://kitabolo.taila2fe1e.ts.net/) (no login) · [**Watch the demo with sound**](https://kitabolo.taila2fe1e.ts.net/demo/) (3:44, also [on GitHub](https://github.com/ket3n/kitabolo/releases/tag/demo-4)) · [**See all she can do**](https://kitabolo.taila2fe1e.ts.net/#features)
 
 Built for the **Read More Books** track of the [Sarvam Year-End Hackathon](https://www.sarvam.ai/year-end-hackathon).
 
@@ -39,7 +39,7 @@ Open the [live app](https://kitabolo.taila2fe1e.ts.net/) without an API key. Tap
 | “Note that the captain is hiding from someone.” | The tidied note gets a mark beside that place. |
 | “Go on.” | She picks up where she stopped. Later, **My shelf** in the same browser opens the book at your page. |
 
-These are starting points, so ask in your own words. **Conversation** shows what Kitabolo heard, how she responded and which actions you can undo. The hosted app has a daily credit limit. If it is reached, the [recorded demo](https://github.com/ket3n/kitabolo/releases/tag/demo-3) is still available.
+These are starting points, so ask in your own words. **Conversation** shows what Kitabolo heard, how she responded and which actions you can undo. The hosted app has a daily credit limit. If it is reached, the [recorded demo](https://github.com/ket3n/kitabolo/releases/tag/demo-4) is still available.
 
 ## More about reading
 

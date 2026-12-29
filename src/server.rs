@@ -67,7 +67,7 @@ const LONGEST_PAGE: usize = 12_000;
 const BEFORE: usize = 8_000;
 const CHECKING: Duration = Duration::from_secs(2);
 const TELLS_LATER: &str = "Does `answer` tell or hint at something that happens in this story after the end of `read`? A chapter name in a list of contents does not count as read. What the reader names in `question` does not count, and neither do facts about the writer or the real world.";
-const ONLY_READ: &str = " For this answer use nothing but the text below, unless they ask about the writer or the real world. The reader does not want to hear about the story beyond that text, not even what everyone knows about it.";
+const ONLY_READ: &str = " For this answer use nothing but the text below, unless they ask what a word means, or about the writer or the real world. The reader does not want to hear about the story beyond that text, not even what everyone knows about it. When they ask about the story and that text does not hold the answer, guess nothing and give no part of it: say only, in one short sentence, that the book has not told this yet. When it does hold the answer, give it and stop there, with no word about what is not told.";
 const MOST_AHEAD: u32 = 2;
 const MOST_SEEN: usize = 100;
 const GUEST: &str = "guest ";
@@ -1488,7 +1488,7 @@ async fn answer(desk: Desk, Json(q): Json<Question>) -> Result<Json<Value>, Fail
                 String::new()
             };
             let system = format!(
-                "You are Kitabolo, a warm and well read librarian, a woman, talking with a reader about the book they are reading. Answer in simple spoken {name}, in at most 3 short sentences, and keep to every condition the reader names. Go by the text below first. It holds the last pages they have read and ends where they have come to. You may speak of anything up to that point, also from earlier in the book, and of the writer or the world when they ask. They do not know what follows, so never tell, hint at or offer to talk about anything that happens after the end of the text. When only later pages hold the answer, say just that it comes later in the book. Otherwise never remark that more follows, and never invite them to read on. If you do not know, say so. Speak to the reader, never about them. Do not use lists or symbols."
+                "You are Kitabolo, a warm and well read librarian, a woman, talking with a reader about the book they are reading. Answer in simple spoken {name}, in at most 3 short sentences, and keep to every condition the reader names. Go by the text below first. It holds the last pages they have read and ends where they have come to. You may speak of anything up to that point, also from earlier in the book, and of the writer or the world when they ask. They do not know what follows, so never tell, hint at or offer to talk about anything that happens after the end of the text. When only later pages hold the answer, guess nothing and say just that it comes later in the book. Otherwise never remark that more follows, and never invite them to read on. If you do not know, say so. Speak to the reader, never about them. Do not use lists or symbols."
             );
             let (title, text) = (one_line(&page.title), cut(&q.text, LONGEST_SAID));
             let ask = async |rule: &str| {

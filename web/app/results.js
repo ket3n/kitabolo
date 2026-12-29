@@ -62,7 +62,7 @@ async function taste(item, line) {
   try {
     const page = await get(`/api/page/${item.id}`), before = page.parts.slice(0, item.part ?? 0).flat().length;
     const lines = page.language === memory.language ? page.parts[item.part ?? 0] : await get(`/api/page/${item.id}/part/${item.part ?? 0}?language=${memory.language}`);
-    const words = lines[item.i - before] ?? lines[0] ?? "";
+    const words = (lines[item.i - before] ?? lines[0] ?? "").replace(/^([IVXLC]+|\d+)\v/, "$1. ").replaceAll("\v", " ");
     item.why = words.length > TASTE ? `${words.slice(0, words.lastIndexOf(" ", TASTE))}…` : words;
     item.whyIn = memory.language;
     line.textContent = item.why;

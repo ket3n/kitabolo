@@ -104,6 +104,7 @@ body:is([data-ear=on], [data-ear=dozing], [data-mood=thinking], [data-mood=speak
 .try { --w: 78px; display: block; width: var(--w); height: calc(var(--w) * 1.46); padding: 0; transition: transform .4s var(--glide); }
 .try span.cover { box-shadow: 0 1px 2px #161a2640, 0 12px 20px -12px #161a2680; }
 .try:is(:hover, :focus-visible) { transform: translateY(-4px) rotate(-1deg); }
+.try:not([lang|=en]) .cover b { font-family: Hello, Page, Anek, serif; }
 .tries .try { --w: 148px; }
 .tries li::before { content: none!important; }
 body:not([data-view=home]) :is(#example, #recent), body:has(#cards:not(:empty)) :is(#example, #recent), body:has(#said:not(:empty)) :is(#example, #recent) { display: none; }

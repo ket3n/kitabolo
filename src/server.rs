@@ -34,7 +34,7 @@ use axum::{
 };
 use base64::{Engine, prelude::BASE64_STANDARD};
 use futures::{FutureExt, StreamExt, stream::FuturesUnordered};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     collections::HashSet,
@@ -51,6 +51,8 @@ use tokio::sync::OwnedSemaphorePermit;
 const NEVER_OPENED: &str = ", never opened, found earlier for: ";
 /// Well-known books to start with, one for each look, by their numbers at Project Gutenberg.
 const EXAMPLES: [u32; 7] = [120, 345, 11, 1342, 1661, 236, 35];
+/// Indian stories in their own words, whose writers died before 1942.
+const STORIES: &str = include_str!("stories.json");
 const MOST_CHAT: usize = 8;
 const MOST_INTRODUCED: usize = 5;
 /// Steps that the planner reads into mere talk, such as "I finished that book and did not like it".
@@ -292,12 +294,35 @@ async fn info(desk: Desk) -> Json<Value> {
     )
 }
 
+#[derive(Clone, Serialize, Deserialize)]
+struct Story {
+    site: Site,
+    language: String,
+    name: String,
+    title: String,
+    author: String,
+}
+
+fn stories() -> Vec<Story> {
+    serde_json::from_str(STORIES).expect("stories.json is checked by a test")
+}
+
+/// The stories and the books take turns, so that a narrow screen shows both.
 fn examples(library: &Library) -> Vec<Value> {
-    EXAMPLES
+    let mut books = EXAMPLES
         .iter()
         .filter_map(|id| library.books.iter().find(|b| b.id == *id))
-        .map(|b| json!({"first": b.first, "title": b.title, "author": b.author, "pages": b.pages}))
-        .collect()
+        .map(|b| json!({"first": b.first, "title": b.title, "author": b.author, "pages": b.pages}));
+    let mut all = Vec::new();
+    for story in stories() {
+        let url = sources::link(story.site, &story.language, &story.name);
+        let mut told = json!(story);
+        told["url"] = url.into();
+        all.push(told);
+        all.extend(books.next());
+    }
+    all.extend(books);
+    all
 }
 
 /// The credits this reader has used today, and the most they may use, or null.
@@ -1989,6 +2014,16 @@ async fn serve(dir: &Path) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn every_story_is_in_a_language_of_the_app() {
+        let stories = super::stories();
+        assert!(!stories.is_empty());
+        for story in stories {
+            assert!(super::language(&story.language).is_ok(), "{}", story.title);
+            assert!(story.name.ends_with(&story.title), "{}", story.title);
+        }
+    }
+
     use super::*;
 
     #[tokio::test]

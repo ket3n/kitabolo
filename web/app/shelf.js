@@ -35,10 +35,11 @@ export function added(book) {
 
 // The books anyone may start with, without those that are already on the shelf.
 function toTry() {
-  return state.examples.filter(book => !known(book.first)).map(book => {
+  const fresh = book => book.site ? !memory.shelf.some(item => item.url === book.url) : !known(book.first);
+  return state.examples.filter(fresh).map(book => {
     const li = make("li"), open = button("", () => tryOut(book), "try");
     open.setAttribute("aria-label", `${book.title}, ${book.author}`);
-    open.lang = "en-IN";
+    open.lang = book.language ?? "en-IN";
     open.append(cover({ title: book.title, by: book.author }));
     li.append(open);
     return li;

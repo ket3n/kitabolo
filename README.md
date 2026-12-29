@@ -117,7 +117,7 @@ Open [localhost:4100](http://localhost:4100). To check that the library loaded, 
 | Where | What is kept or sent |
 | --- | --- |
 | Browser | The shelf, reading positions, bookmarks, notes, underlines, preferences, recent searches and up to 100 requests. Clearing site data removes the browser key used to access your uploads. |
-| Kitabolo server | Uploaded books, scanned PDFs and cached articles, book pictures, translations and generated speech. Spoken replies can be cached too. |
+| Kitabolo server | Uploaded books, scanned PDFs and cached articles, book pictures, translations and generated speech. Spoken replies can be cached too. The hosted app also logs visits: the time, the page or action, a shortened network address and the browser, but not what was said or typed. |
 | Sarvam | Requests can include recent turns, book titles, preferences, page text, earlier passages that name a character or share words with your question, and images needed for transcription, indexing, translation, explanations, narration or choosing drawings or the look of a book. This includes text from books you add. See [Document AI data retention](https://docs.sarvam.ai/doc-ai/resources/data-retention). |
 | Project Gutenberg | The server fetches books and their pictures from a mirror, so your browser does not contact it. |
 | Search providers | Search terms can go to Wikimedia sites, StoryWeaver and configured web search providers. |

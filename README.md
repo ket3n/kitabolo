@@ -16,11 +16,11 @@ A good librarian would help with all of it, so that is what Kitabolo is: one voi
 
 ## What makes her different
 
-- **She recommends like a person.** Say “I have twenty minutes and I want to laugh.” She asks back when she needs to, gives a reason for each book, and remembers what you like in your browser, where you can see it and remove it.
+- **She recommends like a person.** Say “I have twenty minutes and I want to laugh.” She asks back when she needs to, says why a book fits you, and remembers what you like in your browser, where you can see it and remove it.
 - **The book arrives in your language.** A page is translated when you open it, so a book fetched a minute ago can be read or heard in Hindi, Tamil or Odia, with every word marked as she speaks.
 - **Your own books become beautiful.** Give her an EPUB, a PDF, a text file or a photo of a page, even a crooked scan in Hindi. It opens as a clean, designed page that you can translate, hear and ask about.
-- **Every book is dressed for its story.** A sea adventure, a ghost story and a fairy tale each get their own paper, letters and ornaments. Small sketches open chapters and scenes, and the original illustrations appear where they may be used.
-- **She knows how far you have read.** Ask why someone did that, or tap a name to remember who it is. She answers from the pages up to yours, and a second check looks for spoilers and invented details before you hear the answer.
+- **Books are dressed for their story.** A sea adventure, a ghost story and a fairy tale each get their own paper, letters and ornaments. Small sketches open chapters and scenes, and the original illustrations appear where they may be used.
+- **She knows how far you have read.** Ask why someone did that, or tap a name to remember who it is. She answers from the pages up to yours, and a second check looks out for spoilers and invented details.
 - **There are no commands to learn.** Hold the button and use your own words: turn the page, read slower, go back to English, undo that.
 - **She writes your notes.** Say a thought aloud and find it written neatly beside the line.
 
@@ -31,7 +31,7 @@ Open the [live app](https://kitabolo.taila2fe1e.ts.net/) without an API key. Tap
 | Try saying | What happens |
 | --- | --- |
 | “Hi.” | She greets you and says what she can do for you. |
-| “Find me something really funny to read.” | She suggests books, each with a reason, or asks what you are in the mood for. |
+| “Find me something really funny to read.” | She suggests books and says why they fit, or asks what you are in the mood for. |
 | “Open the first one.” | The book opens on its own paper. If it is not on her shelves, she fetches it first. |
 | “Read it to me in Hindi.” or “मराठीत वाचून दाखव.” | The page changes to that language and she reads it aloud. |
 | “What does this word mean?” | She pauses and explains. You can also tap a word on the page. |

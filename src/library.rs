@@ -300,9 +300,27 @@ fn plain_words(line: &str) -> String {
     format!(" {} ", words.join(" "))
 }
 
+/// Whether these words of a contents list name something to read, and not only a preface or a number.
+fn skips(words: &str) -> bool {
+    let mut rest = words.to_owned();
+    for front in BEFORE_THE_STORY {
+        rest = rest.replace(plain_words(front).trim_end(), "");
+    }
+    let is_name = |w: &str| {
+        w.chars().count() > 2
+            && !["chapter", "page"].contains(&w)
+            && !w.chars().all(|c| "ivxlc".contains(c) || c.is_numeric())
+    };
+    rest.split_whitespace().any(is_name)
+}
+
+/// A page and a line of it, both counted from the first.
+pub type Spot = (usize, usize);
+
 /// The names of the chapters by page and line, in a book that hardly numbers them, taken from its own
-/// list of contents: a name from the list that stands alone again later, in the same order.
-pub fn listed_headings(pages: &[&str]) -> Vec<(usize, usize)> {
+/// list of contents: a name from the list that stands alone again later, in the same order. Also tells
+/// where the first name stands that follows one which was not found.
+pub fn listed_headings(pages: &[&str]) -> (Vec<Spot>, Option<Spot>) {
     let lines: Vec<(usize, usize, &str)> = pages
         .iter()
         .enumerate()
@@ -311,7 +329,7 @@ pub fn listed_headings(pages: &[&str]) -> Vec<(usize, usize)> {
     let is_list = |l: &&(usize, usize, &str)| LISTS.contains(&plain_words(l.2).trim());
     let front = lines.partition_point(|l| l.0 < PAGES_TO_LIST);
     let Some(top) = lines[..front].iter().position(|l| is_list(&l)) else {
-        return Vec::new();
+        return (Vec::new(), None);
     };
     let told_after = |at: usize| {
         let below = lines[at + 1..].iter().take(LINES_TOLD);
@@ -332,11 +350,11 @@ pub fn listed_headings(pages: &[&str]) -> Vec<(usize, usize)> {
     }
     let mut alone: HashMap<String, usize> = HashMap::new();
     for line in &lines {
-        if line.2.len() < LONGEST_HEADING {
+        if line.2.chars().count() < LONGEST_HEADING {
             *alone.entry(plain_words(line.2)).or_default() += 1;
         }
     }
-    let (mut found, mut from, mut named) = (Vec::new(), 0, 0);
+    let (mut found, mut from, mut named, mut gap) = (Vec::new(), 0, 0, None);
     for (at, &(page, line, text)) in lines.iter().enumerate().skip(top + 2) {
         let length = text.chars().count();
         if !(3..LONGEST_HEADING).contains(&length)
@@ -351,15 +369,20 @@ pub fn listed_headings(pages: &[&str]) -> Vec<(usize, usize)> {
             continue;
         };
         let own = top + 1 + ends.partition_point(|&end| end <= place);
-        if at <= own || !told_after(at) || alone[&name] > MOST_NAMED + 1 {
+        if at <= own || !told_after(at) || alone.get(&name) > Some(&(MOST_NAMED + 1)) {
             continue;
+        }
+        if skips(&list[from..place + 1]) {
+            gap.get_or_insert((page, line));
         }
         from = place + name.len() - 1;
         named += name.len();
         found.push((page, line));
     }
-    let whole = found.len() >= FEW && named * 5 >= list.len() * 2;
-    if whole { found } else { Vec::new() }
+    if found.len() < FEW || named * 5 < list.len() * 2 {
+        return (Vec::new(), None);
+    }
+    (found, gap)
 }
 
 /// Whether an Indian language names a chapter here, as in "अध्याय 3" and "तीसरा अध्याय", and does not
@@ -990,18 +1013,35 @@ mod tests {
         let front = "FABLES\nCONTENTS\nThe Fox THE CROW’S NEST The Old Lion";
         let one = format!("{front}\nTHE FOX\n{told}\n“Yes,” said he.\nThe Crow's Nest\n{told}");
         let two = format!("The Old\u{b}Lion\n{told}\nThe Fox\n{told}");
-        assert_eq!(listed_headings(&[&one, &two]), [(0, 3), (0, 6), (1, 0)]);
-        assert_eq!(listed_headings(&[&two]), []);
+        assert_eq!(
+            listed_headings(&[&one, &two]),
+            (vec![(0, 3), (0, 6), (1, 0)], None)
+        );
+        let none = (Vec::new(), None);
+        assert_eq!(listed_headings(&[&two]), none);
+        let kept = one.replace("The Fox", "Preface\u{b}The Fox");
+        assert_eq!(listed_headings(&[&kept, &two]).1, None);
+        for (lost, gap) in [("The Fox", (0, 3)), ("THE CROW", (0, 6))] {
+            let lost = one.replace(lost, &format!("The First Tale {lost}"));
+            let (found, first) = listed_headings(&[&lost, &two]);
+            assert_eq!((found.len(), first), (3, Some(gap)));
+        }
+        let accents =
+            "Ode à l’été, où l’âme rêvée s’élève — là-bas, là-bas, près des forêts dorées";
+        assert!(accents.len() > LONGEST_HEADING && accents.chars().count() < LONGEST_HEADING);
+        let long = format!("{one}\n{accents}\n{told}");
+        let long = long.replace("NEST", &format!("NEST {accents}"));
+        assert_eq!(listed_headings(&[&long, &two]).0.len(), 4);
         let play = format!(
             "CONTENTS\nJohn Mary Anne\n{}",
             format!("JOHN\n{told}\nMARY\n{told}\nANNE\n{told}\n").repeat(4)
         );
-        assert_eq!(listed_headings(&[&play]), []);
+        assert_eq!(listed_headings(&[&play]), none);
         let chance = format!(
             "CONTENTS\n{}\nWho Knows? Well? Why Not?\nWho knows?\n{told}\nWell?\n{told}\nWhy not?\n{told}",
             "Chapter of the Great Sea ".repeat(9)
         );
-        assert_eq!(listed_headings(&[&chance]), []);
+        assert_eq!(listed_headings(&[&chance]), none);
     }
 
     #[test]

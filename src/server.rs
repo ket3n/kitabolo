@@ -27,18 +27,19 @@ use axum::{
         Request, State,
     },
     http::{HeaderMap, HeaderName, HeaderValue, StatusCode, Uri, header, request::Parts},
-    middleware::{Next, from_fn_with_state},
+    middleware::{Next, from_fn, from_fn_with_state},
     response::{IntoResponse, Response},
     routing::{delete, get, post},
 };
 use base64::{Engine, prelude::BASE64_STANDARD};
-use futures::{StreamExt, stream::FuturesUnordered};
+use futures::{FutureExt, StreamExt, stream::FuturesUnordered};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     collections::HashSet,
     convert::Infallible,
     net::{IpAddr, Ipv4Addr, SocketAddr},
+    panic::AssertUnwindSafe,
     path::Path,
     sync::Arc,
     time::{Duration, Instant},
@@ -94,6 +95,12 @@ impl IntoResponse for Fail {
         let (status, code, text) = reason(&self.0);
         failure(status, &text, code)
     }
+}
+
+/// A fault in the app itself still gets an answer, so that the reader is told and can go on.
+async fn rescued(request: Request, next: Next) -> Response {
+    let answer = AssertUnwindSafe(next.run(request)).catch_unwind().await;
+    answer.unwrap_or_else(|_| failure(StatusCode::INTERNAL_SERVER_ERROR, told::TROUBLE, "trouble"))
 }
 
 fn failure(status: StatusCode, error: &str, code: &str) -> Response {
@@ -1799,6 +1806,7 @@ async fn serve(dir: &Path) -> Result<()> {
         .route("/api/page/{id}/look", get(look))
         .route("/api/speak", post(speak))
         .route_layer(from_fn_with_state(app.clone(), timed))
+        .layer(from_fn(rescued))
         .layer(from_fn_with_state(hosts, only_ours))
         .layer(DefaultBodyLimit::max(5 << 20))
         .with_state(app);
@@ -1813,6 +1821,26 @@ async fn serve(dir: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_fault_in_the_app_is_answered() {
+        async fn broken() -> &'static str {
+            panic!("a fault")
+        }
+        let routes = Router::new()
+            .route("/broken", get(broken))
+            .route("/well", get(|| async { "well" }))
+            .layer(from_fn(rescued));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(axum::serve(listener, routes).into_future());
+        let reply = reqwest::get(format!("{url}/broken")).await.unwrap();
+        assert_eq!(reply.status(), 500);
+        let told: Value = reply.json().await.unwrap();
+        assert_eq!(told["error"], told::TROUBLE);
+        let reply = reqwest::get(format!("{url}/well")).await.unwrap();
+        assert_eq!(reply.text().await.unwrap(), "well");
+    }
 
     #[test]
     fn an_answer_sees_only_what_was_read() {

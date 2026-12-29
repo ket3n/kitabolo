@@ -6,8 +6,8 @@ use crate::{
     import::{Imported, Leaf, language_of, one_page},
     index,
     library::{
-        Book, FEW, Library, OPENING_PAGES, Story, TOLD, front_matter, is_heading, listed_headings,
-        opening, split_pages, starts_front_part, story,
+        Book, FEW, Library, OPENING_PAGES, Spot, Story, TOLD, front_matter, is_heading,
+        listed_headings, opening, split_pages, starts_front_part, story,
     },
     scan::Turns,
     setup::MIRROR,
@@ -92,13 +92,13 @@ struct Added {
     names: Option<Names>,
 }
 
-/// The headings of a book by page, counted from the first, and by line.
-type Names = Arc<Vec<(usize, usize)>>;
+/// The headings of a book, and the first one that follows a heading which was not found.
+type Names = Arc<(Vec<Spot>, Option<Spot>)>;
 
 /// Headings that only the book's own list of contents tells, together with the few numbered ones.
 fn names_in(pages: &[&str]) -> Option<Names> {
     let numbered = pages.iter().enumerate().filter(|(_, p)| !front_matter(p));
-    let mut all: Vec<(usize, usize)> = numbered
+    let mut all: Vec<Spot> = numbered
         .flat_map(|(page, text)| {
             let lines = text.lines().enumerate().filter(|(_, l)| is_heading(l));
             lines.map(move |(line, _)| (page, line))
@@ -107,18 +107,18 @@ fn names_in(pages: &[&str]) -> Option<Names> {
     if all.len() >= FEW {
         return None;
     }
-    let listed = listed_headings(pages);
+    let (listed, gap) = listed_headings(pages);
     if listed.is_empty() {
         return None;
     }
     all.extend(listed);
     all.sort_unstable();
     all.dedup();
-    Some(Arc::new(all))
+    Some(Arc::new((all, gap)))
 }
 
 fn lines_on(names: &Option<Names>, page: u32) -> Option<Vec<usize>> {
-    let names = names.as_ref()?.iter();
+    let names = names.as_ref()?.0.iter();
     Some(
         names
             .filter(|n| n.0 == page as usize)
@@ -256,6 +256,9 @@ pub struct Page {
     pub scan: bool,
     /// The lines that are headings, if the book itself says so.
     pub named: Option<Vec<usize>>,
+    /// The first heading of the book that follows one which is not known. Nothing from there on can tell
+    /// where the story begins.
+    pub gap: Option<Spot>,
 }
 
 impl Page {
@@ -502,6 +505,7 @@ impl Shelf {
     pub fn page(&self, id: u32) -> Option<Page> {
         if id < ADDED {
             let (text, book) = self.library.page(id)?;
+            let names = self.names(book);
             return Some(Page {
                 id,
                 text: text.to_owned(),
@@ -513,7 +517,8 @@ impl Shelf {
                 url: None,
                 state: "ready",
                 scan: false,
-                named: lines_on(&self.names(book), id - book.first),
+                named: lines_on(&names, id - book.first),
+                gap: names.and_then(|names| names.1),
             });
         }
         if id >= MINE {
@@ -540,6 +545,7 @@ impl Shelf {
                 state: sheet.map_or("ready", Sheet::state),
                 scan: sheet.is_some(),
                 named: (!own.headings.is_empty()).then(|| own.headings_on(n)),
+                gap: None,
             });
         }
         let (book, n) = ((id - ADDED) / ROOM, (id - ADDED) % ROOM);
@@ -556,6 +562,7 @@ impl Shelf {
             state: "ready",
             scan: false,
             named: lines_on(&added.names, n),
+            gap: added.names.as_ref().and_then(|names| names.1),
         })
     }
 
@@ -1055,7 +1062,9 @@ impl Shelf {
             .take_while(|p| ["ready", "blank"].contains(&p.state))
             .collect();
         let numbered = story(&pages.iter().map(|p| p.text.as_str()).collect::<Vec<_>>());
-        let story = match (numbered, first_named(&pages)) {
+        let named = first_named(&pages)
+            .filter(|(story, _)| page.gap.is_none_or(|gap| (story.page, story.line) < gap));
+        let story = match (numbered, named) {
             // An introduction may have headings of its own, which come before the first chapter.
             (Some(numbered), Some((_, true))) => numbered,
             (Some(numbered), Some((named, _))) if numbered.page < named.page => numbered,

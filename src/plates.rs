@@ -386,6 +386,7 @@ mod tests {
             state: "ready",
             scan: false,
             named: None,
+            gap: None,
         }
     }
 

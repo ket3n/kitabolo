@@ -1000,6 +1000,7 @@ mod tests {
             state: "ready",
             scan: false,
             named: None,
+            gap: None,
         };
         let article = "A dream is a story of the night.\nWhy we dream\nNobody knows.\nसपनों का अर्थ\nलोग सोचते हैं।\nSee also";
         assert_eq!(heads(&page(article, Some("https://x"))), [1, 3]);

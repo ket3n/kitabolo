@@ -1,8 +1,10 @@
 # Kitabolo
 
+[![Kitabolo greets a reader, recommends funny books, brings one from the web, opens Treasure Island on old paper, says who Dr. Livesey is and reads the page in Hindi](docs/demo.webp)](https://kitabolo.taila2fe1e.ts.net/demo/)
+
 **Your voice librarian, for English and 10 Indian languages.** Talk to Kitabolo the way you would talk to a librarian. She recommends a book, brings it from the web or opens one of yours, reads it to you in your language and answers your questions along the way.
 
-[**Try Kitabolo**](https://kitabolo.taila2fe1e.ts.net/) · [**See all she can do**](https://kitabolo.taila2fe1e.ts.net/#features) · [**Watch the demo**](https://kitabolo.taila2fe1e.ts.net/demo/)
+[**Try Kitabolo**](https://kitabolo.taila2fe1e.ts.net/) · [**See all she can do**](https://kitabolo.taila2fe1e.ts.net/#features) · [**Watch the demo with sound**](https://kitabolo.taila2fe1e.ts.net/demo/) (2:24, also [on GitHub](https://github.com/ket3n/kitabolo/releases/tag/demo-2))
 
 ## What she does
 
@@ -19,7 +21,7 @@ Built for the **Read More Books** track of the [Sarvam Year-End Hackathon](https
 
 ## Try a reading session
 
-Open the [live app](https://kitabolo.taila2fe1e.ts.net/) without an API key. Tap the librarian in the middle (**Hold to talk**), read what the microphone hears and turn it on. Then hold the button while you talk and let go to send. **Always listen** is for hands-free use. You can also choose **Type** or **Add a book**. Seven books stand ready on the first screen, and **What I can do** shows everything with examples. The hosted app has a daily credit limit. If it is reached, the [recorded demo](https://github.com/ket3n/kitabolo/releases) is still available.
+Open the [live app](https://kitabolo.taila2fe1e.ts.net/) without an API key. Tap the librarian in the middle (**Hold to talk**), read what the microphone hears and turn it on. Then hold the button while you talk and let go to send. **Always listen** is for hands-free use. You can also choose **Type** or **Add a book**. Seven books stand ready on the first screen, and **What I can do** shows everything with examples. The hosted app has a daily credit limit. If it is reached, the [recorded demo](https://github.com/ket3n/kitabolo/releases/tag/demo-2) is still available.
 
 | Try saying | What to look for |
 | --- | --- |

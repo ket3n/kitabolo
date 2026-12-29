@@ -33,7 +33,7 @@ Open the [live app](https://kitabolo.taila2fe1e.ts.net/) without an API key. Tap
 | --- | --- |
 | “Hi.” | She greets you and says what she can do for you. |
 | “Find me something really funny to read.” | She suggests books and says why they fit, or asks what you are in the mood for. |
-| “मुझे प्रेमचंद की ईदगाह सुनाओ” | She finds the original Hindi story and offers it. |
+| “मुझे प्रेमचंद की ईदगाह सुनाओ” | She opens Premchand’s story from Wikisource and starts reading it to you. |
 | “Open the first one.” | The book opens on its own paper. If it is not on her shelves, she fetches it first. |
 | “Read it to me in Hindi.” or “मराठीत वाचून दाखव.” | The page changes to that language and she reads it aloud. |
 | “What does this word mean?” | She pauses and explains. You can also tap a word on the page. |

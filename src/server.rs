@@ -13,7 +13,7 @@ use crate::{
     limits::{Kind, Limits, SESSION_CREDITS, Stop, Visitor, neighbourhood},
     sarvam::{Busy, Gone, Heard, Need, Sarvam, Unsure},
     shelf::{No, Page, Shelf},
-    sources::{self, Seen, Site, asks_for_article},
+    sources::{self, Piece, Seen, Site, asks_for_article},
     talk,
     taste::Taste,
     told::{self, Refused},
@@ -301,6 +301,22 @@ struct Story {
     name: String,
     title: String,
     author: String,
+    /// Other ways in which the title is written.
+    #[serde(skip_serializing)]
+    also: Vec<String>,
+}
+
+impl Story {
+    fn is_called(&self, title: &str) -> bool {
+        let said = title_words(title);
+        std::iter::once(&self.title)
+            .chain(&self.also)
+            .any(|name| title_words(name).iter().all(|w| said.contains(w)))
+    }
+
+    fn url(&self) -> String {
+        sources::link(self.site, &self.language, &self.name)
+    }
 }
 
 fn stories() -> Vec<Story> {
@@ -315,9 +331,8 @@ fn examples(library: &Library) -> Vec<Value> {
         .map(|b| json!({"first": b.first, "title": b.title, "author": b.author, "pages": b.pages}));
     let mut all = Vec::new();
     for story in stories() {
-        let url = sources::link(story.site, &story.language, &story.name);
         let mut told = json!(story);
-        told["url"] = url.into();
+        told["url"] = story.url().into();
         all.push(told);
         all.extend(books.next());
     }
@@ -1017,6 +1032,17 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
         .filter(|b| scene && !desk.app.shelf.whole(b.1.range.start))
         .map(|b| json!({"book": b.0, "title": b.2.title, "scan": desk.progress(b.0)}))
         .collect();
+    let story = [plan.named_title(), titled.as_deref(), Some(said.as_str())]
+        .into_iter()
+        .flatten()
+        .filter(|_| !scene)
+        .find_map(|title| stories().into_iter().find(|s| s.is_called(title)));
+    if let Some(story) = &story {
+        answer
+            .missing
+            .retain(|m| !m["title"].as_str().is_some_and(|t| story.is_called(t)));
+        answer.exact = true;
+    }
     let named = answer.asked_for(&cards);
     let asked_for = named.filter(|_| !scene).map(|(list, at, book)| {
         json!({"title": book["title"], "list": list, "at": at, "open": titled.is_some(), "read": aloud})
@@ -1042,6 +1068,29 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
         let names: Vec<&str> = names.into_iter().flatten().collect();
         pieces.retain(|p| bears_name(&p.name, &names, said));
     }
+    let asked_for = match story {
+        Some(story) => {
+            let url = story.url();
+            pieces.retain(|p| p.url != url);
+            pieces.insert(
+                0,
+                Piece {
+                    title: story.name,
+                    name: story.title.clone(),
+                    about: String::new(),
+                    from: story.author,
+                    url,
+                    language: story.language,
+                    site: Some(story.site),
+                    minutes: None,
+                },
+            );
+            Some(
+                json!({"title": story.title, "list": "pieces", "at": 0, "open": titled.is_some(), "read": aloud}),
+            )
+        }
+        None => asked_for,
+    };
     Ok(Json(json!({
         "act": act, "intent": intent, "cards": cards, "pieces": pieces, "missing": answer.missing, "exact": answer.exact, "unread": unread, "silent": silent, "read": aloud, "asked_for": asked_for,
         "plan": plan, "asked": changed.then_some(&request), "wish": wish, "ms": {"understand": understood, "find": ms(looking)},
@@ -2014,16 +2063,6 @@ async fn serve(dir: &Path) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn every_story_is_in_a_language_of_the_app() {
-        let stories = super::stories();
-        assert!(!stories.is_empty());
-        for story in stories {
-            assert!(super::language(&story.language).is_ok(), "{}", story.title);
-            assert!(story.name.ends_with(&story.title), "{}", story.title);
-        }
-    }
-
     use super::*;
 
     #[tokio::test]
@@ -2332,5 +2371,36 @@ mod tests {
     fn knows_when_others_can_come() {
         assert!(!Hosts::from(" , ").shared() && !Hosts::from("localhost").shared());
         assert!(Hosts::from("books.example").shared());
+    }
+
+    #[test]
+    fn every_story_is_in_a_language_of_the_app() {
+        let stories = stories();
+        assert!(!stories.is_empty());
+        for story in stories {
+            assert!(language(&story.language).is_ok(), "{}", story.title);
+            assert!(story.name.ends_with(&story.title), "{}", story.title);
+        }
+    }
+
+    #[test]
+    fn a_story_is_known_by_every_spelling_of_its_title() {
+        let called = |title: &str| {
+            let story = stories().into_iter().find(|s| s.is_called(title));
+            story.map(|s| s.author)
+        };
+        for title in ["ईदगाह", "Eidgah", "idgah by Premchand"] {
+            assert_eq!(called(title).as_deref(), Some("Premchand"), "{title}");
+        }
+        for title in ["কাবুলিওয়ালা", "The Cabuliwallah", "काबुलीवाला"]
+        {
+            assert_eq!(
+                called(title).as_deref(),
+                Some("Rabindranath Tagore"),
+                "{title}"
+            );
+        }
+        assert_eq!(called("Emma"), None);
+        assert_eq!(called(""), None);
     }
 }

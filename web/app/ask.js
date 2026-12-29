@@ -579,11 +579,13 @@ function askMore(found, job) {
   choices(found.answers.map(text => [text, () => typed(text)]));
   return answer(found.question, job.voice);
 }
+// The order in which itemsOf puts them.
+const LISTS = ["cards", "missing", "pieces"];
 async function shows(found, job, turn) {
   request = job.request = found.asked ?? found.wish ?? job.request;
   job.entry.looked = true;
   const { asked_for: wanted } = found, all = itemsOf(found), reads = Boolean(job.read || found.read || wanted?.read);
-  const first = wanted && found[wanted.list]?.[wanted.at] && all[wanted.at + (wanted.list === "missing" ? found.cards.length : 0)];
+  const first = wanted && found[wanted.list]?.[wanted.at] && all[wanted.at + LISTS.slice(0, LISTS.indexOf(wanted.list)).reduce((sum, list) => sum + (found[list]?.length ?? 0), 0)];
   const items = first ? [first, ...all.filter(item => item !== first)] : all;
   if (!items.length) {
     const nothing = [t(found.silent ? "sites_silent" : "none"), partly(found)].filter(Boolean).join(" ");
@@ -596,7 +598,7 @@ async function shows(found, job, turn) {
   if (reading()) view("home");
   if (!$("said").textContent) await heardAs(job.text);
   if (turn < settled) return;
-  const before = job.way.before, words = found.asked && current ? cut(`${current.words}, ${job.text}`) : job.text, opens = found.exact !== false && items[0].kind === "book" && items[0].away !== "link" && Boolean(first && (wanted.open || wanted.read || job.opens) || !wanted && reads && items.length === 1), sold = first?.away === "link" ? first.title : undefined;
+  const before = job.way.before, words = found.asked && current ? cut(`${current.words}, ${job.text}`) : job.text, opens = found.exact !== false && (first || items[0].kind === "book") && items[0].away !== "link" && Boolean(first && (wanted.open || wanted.read || job.opens) || !wanted && reads && items.length === 1), sold = first?.away === "link" ? first.title : undefined;
   // Someone may be speaking just now. Only words that turn out to be a request take the place of this.
   const told = async text => { await silence(); if (flight) { await flight.reply.catch(() => null); await nap(60); } if (turn < settled || current !== search) return false; job.entry.said = cut(text); talk = { when: Date.now(), text: cut(`Reader: ${job.text} Kitabolo: ${text}`) }; job.entry.full = text; drawTalk(); return true; };
   const shown = results(words, job.request, found, { items, spoken: job.voice, opens, named: Boolean(first), reads, sold, told }), search = current, after = snapshot();

@@ -1493,7 +1493,14 @@ async fn answer(desk: Desk, Json(q): Json<Question>) -> Result<Json<Value>, Fail
                 let pages =
                     tokio::task::block_in_place(|| read_so_far(&desk, &page, q.upto.as_ref()));
                 let known = who::names(&pages);
-                let mut names = who::asked_for(&q.text, &known);
+                let mut asked = cut(&q.text, LONGEST_SAID);
+                if page.language == "en-IN" && q.language != page.language {
+                    let told = english(&desk.sarvam, &asked);
+                    if let Ok(Ok(english)) = tokio::time::timeout(CHECKING, told).await {
+                        asked = english;
+                    }
+                }
+                let mut names = who::asked_for(&asked, &known);
                 let foreign = q.text.chars().any(|c| c.is_alphabetic() && !c.is_ascii());
                 if names.is_empty() && foreign && page.language != q.language {
                     names = spelled(&desk, &page, &known, &q.text).await;
@@ -1504,7 +1511,7 @@ async fn answer(desk: Desk, Json(q): Json<Question>) -> Result<Json<Value>, Fail
                     .filter(|(_, met)| !met.is_empty())
                     .map(|(name, met)| format!("{name}\n{}\n", who::in_order(&met)))
                     .collect();
-                let told = tokio::task::block_in_place(|| who::told(&pages, &q.text));
+                let told = tokio::task::block_in_place(|| who::told(&pages, &asked));
                 let mut found = String::new();
                 if !met.is_empty() {
                     found = format!("{FOUND_IN_BOOK}\n{}\n", met.join("\n"));
@@ -1517,7 +1524,7 @@ async fn answer(desk: Desk, Json(q): Json<Question>) -> Result<Json<Value>, Fail
                 String::new()
             };
             let system = format!(
-                "You are Kitabolo, a warm and well read librarian, a woman, talking with a reader about the book they are reading. Answer in simple spoken {name}, in at most 3 short sentences, and keep to every condition the reader names. Go by the text below first. It holds the last pages they have read and ends where they have come to. You may speak of anything up to that point, also from earlier in the book, and of the writer or the world when they ask. They do not know what follows, so never tell, hint at or offer to talk about anything that happens after the end of the text. When only later pages hold the answer, say just that it comes later in the book. Otherwise never remark that more follows, and never invite them to read on. If you do not know, say so. Speak to the reader, never about them. Do not use lists or symbols."
+                "You are Kitabolo, a warm and well read librarian, a woman, talking with a reader about the book they are reading. Answer in simple spoken {name}, in at most 3 short sentences, and keep to every condition the reader names. Go by the text below first. It holds the last pages they have read and ends where they have come to. You may speak of anything up to that point, also from earlier in the book, and of the writer or the world when they ask. They do not know what follows, so never tell, hint at or offer to talk about anything that happens after the end of the text. A question about the story gets one of two replies, never both together: when the text tells anything of the answer, that and nothing about what is missing; when it tells nothing of it, only that you do not find it in what you have read together so far, without a guess whether it was told before or comes later. About the writer, the book itself, the real world or the meaning of a word, answer from what you know. Never remark that more follows, and never invite them to read on. Speak to the reader, never about them. Do not use lists or symbols."
             );
             let (title, text) = (title_and_writer(&page), cut(&q.text, LONGEST_SAID));
             let ask = async |rule: &str| {

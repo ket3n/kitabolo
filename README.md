@@ -100,7 +100,7 @@ Open [localhost:4100](http://localhost:4100). To check that the library loaded, 
 ## What to expect
 
 - Scene matches and recommendations can be approximate. When book options are limited, results can include articles or external links. Check the source and availability before choosing.
-- Answers use the open page, the pages just before it, earlier places where a character is named, and recent conversation. The model can draw on general knowledge and make mistakes. Kitabolo saves a position, not a record of every passage you have read.
+- Answers use the open page, the pages just before it, earlier passages that name a character or share words with the question, and recent conversation. The model can draw on general knowledge and make mistakes. Kitabolo saves a position, not a record of every passage you have read.
 - Speech recognition can miss short language changes or mistake background conversation for a request. You can type the same request or choose the language manually.
 
 ## Privacy and storage
@@ -111,7 +111,7 @@ Open [localhost:4100](http://localhost:4100). To check that the library loaded, 
 | --- | --- |
 | Browser | The shelf, reading positions, bookmarks, notes, underlines, preferences, recent searches and up to 100 requests. Clearing site data removes the browser key used to access your uploads. |
 | Kitabolo server | Uploaded books, scanned PDFs and cached articles, book pictures, translations and generated speech. Spoken replies can be cached too. |
-| Sarvam | Requests can include recent turns, book titles, preferences, page text, earlier passages that name a character you ask about, and images needed for transcription, indexing, translation, explanations, narration or choosing drawings or the look of a book. This includes text from books you add. See [Document AI data retention](https://docs.sarvam.ai/doc-ai/resources/data-retention). |
+| Sarvam | Requests can include recent turns, book titles, preferences, page text, earlier passages that name a character or share words with your question, and images needed for transcription, indexing, translation, explanations, narration or choosing drawings or the look of a book. This includes text from books you add. See [Document AI data retention](https://docs.sarvam.ai/doc-ai/resources/data-retention). |
 | Project Gutenberg | The server fetches books and their pictures from a mirror, so your browser does not contact it. |
 | Search providers | Search terms can go to Wikimedia sites, StoryWeaver and configured web search providers. |
 

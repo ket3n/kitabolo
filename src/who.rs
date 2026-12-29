@@ -122,10 +122,22 @@ pub fn asked_for(question: &str, names: &[String]) -> Vec<String> {
     found
 }
 
+/// A text without any sentence marks still has to be cut somewhere.
+fn parts(sentence: &str) -> impl Iterator<Item = &str> {
+    let mut left = sentence;
+    std::iter::from_fn(move || {
+        let end = left.char_indices().nth(LONGEST).map_or(left.len(), |c| c.0);
+        let (part, rest) = left.split_at(end);
+        left = rest;
+        (!part.is_empty()).then_some(part)
+    })
+}
+
 /// Whole sentences of a paragraph, joined to pieces of about LONGEST letters.
 fn pieces(line: &str) -> Vec<String> {
     let mut out = vec![String::new()];
-    for sentence in line.split_inclusive(['.', '!', '?', '।']) {
+    let sentences = line.split_inclusive(['.', '!', '?', '।']);
+    for sentence in sentences.flat_map(parts) {
         let last = out.last_mut().unwrap();
         if !last.is_empty() && last.chars().count() + sentence.chars().count() > LONGEST {
             out.push(sentence.to_owned());
@@ -243,6 +255,13 @@ mod tests {
                 .all(|piece| piece.chars().count() <= LONGEST)
         );
         assert_eq!(pieces(&long).concat(), long);
+        let unmarked = "शब्द ".repeat(400);
+        assert!(
+            pieces(&unmarked)
+                .iter()
+                .all(|piece| piece.chars().count() <= LONGEST)
+        );
+        assert_eq!(pieces(&unmarked).concat(), unmarked);
     }
 
     #[test]

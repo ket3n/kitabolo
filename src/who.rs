@@ -5,6 +5,7 @@ const LATEST: usize = 7;
 const NEWEST: usize = 3;
 const LONGEST: usize = 420;
 const PASSAGES: usize = 8;
+const MOST_ASKED: usize = 12;
 /// Words that ask, and say nothing about what is asked.
 const ASKING: &[&str] = &[
     "what", "who", "whom", "whose", "why", "how", "where", "when", "which", "did", "does", "was",
@@ -152,8 +153,18 @@ fn pieces(line: &str) -> Vec<String> {
 fn alike(asked: &str, word: &str) -> bool {
     let length = asked.chars().count();
     let kept = if length > 5 { length - 2 } else { length };
-    let stem: String = asked.chars().take(kept).collect();
-    word.starts_with(&stem) && word.chars().count() <= length + 3
+    let end = asked.char_indices().nth(kept).map_or(asked.len(), |c| c.0);
+    word.starts_with(&asked[..end]) && word.chars().count() <= length + 3
+}
+
+/// The words of a question that say what it is about, the longest first.
+fn telling(question: &str) -> Vec<&str> {
+    let mut asked: Vec<&str> = words(question).map(|(_, word)| word).collect();
+    asked.retain(|word| word.chars().count() > 2 && !ASKING.contains(word));
+    asked.sort_unstable_by_key(|word| (std::cmp::Reverse(word.chars().count()), *word));
+    asked.dedup();
+    asked.truncate(MOST_ASKED);
+    asked
 }
 
 /// Passages of the pages read so far that hold the rarer words of a question, in the order of the book.
@@ -164,14 +175,24 @@ pub fn told(pages: &[String], question: &str) -> Vec<String> {
         .flat_map(pieces)
         .collect();
     let low = straight(question).to_lowercase();
-    let mut asked: Vec<&str> = words(&low).map(|(_, word)| word).collect();
-    asked.retain(|word| word.chars().count() > 2 && !ASKING.contains(word));
-    asked.sort_unstable();
-    asked.dedup();
+    let asked = telling(&low);
+    let mut places = vec![Vec::new(); asked.len()];
+    for (n, piece) in all.iter().enumerate() {
+        let low = piece.to_lowercase();
+        let mut held = [false; MOST_ASKED];
+        for (_, word) in words(&low) {
+            for (at, wanted) in asked.iter().enumerate() {
+                held[at] = held[at] || alike(wanted, word);
+            }
+        }
+        for (at, places) in places.iter_mut().enumerate() {
+            if held[at] {
+                places.push(n);
+            }
+        }
+    }
     let mut marks = vec![0.0; all.len()];
-    for word in asked {
-        let has = |piece: &String| words(&piece.to_lowercase()).any(|(_, w)| alike(word, w));
-        let places: Vec<usize> = (0..all.len()).filter(|&n| has(&all[n])).collect();
+    for places in places {
         let rare = (all.len() as f64 / places.len().max(1) as f64).ln();
         for n in places {
             marks[n] += rare;
@@ -248,6 +269,9 @@ mod tests {
         assert!(
             told(&pages, "What did they do?").is_empty() && told(&pages, "जहाज कहाँ है?").is_empty()
         );
+        let many: String = (100..250).map(|n| format!("w{n} ")).collect();
+        assert_eq!(telling(&many).len(), MOST_ASKED);
+        assert_eq!(telling("what was the inn inn called"), ["called", "inn"]);
         let long = "One short sentence. ".repeat(60);
         assert!(
             pieces(&long)

@@ -108,6 +108,14 @@ const READING: &[(&str, &str)] = &[
         "bookmark",
         "put a bookmark here, remember this place, or take the bookmark off",
     ),
+    (
+        "note",
+        "write down a note for them: a thought, a question or something to remember about this book, in their own words",
+    ),
+    (
+        "notes",
+        "see, find or hear the notes they wrote in this book before",
+    ),
     ("close", "close the open book or tab"),
     ("done", "says they have finished reading this page or scene"),
     (

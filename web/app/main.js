@@ -1,4 +1,5 @@
 import { $, Trouble, call, get, held, make, memory, nap, onFull, reading, remember, state, t } from "./base.js";
+import { close as closeNote } from "./notes.js";
 import * as paper from "./book.js";
 import { cancel, changeLanguage, changeLetters, changePaper, changeSpeed, explain, heard, look, onDress, sleep, tapped, typed, typedNothing, waitForTyping } from "./ask.js";
 import { beginCredits, drawCredits } from "./credits.js";
@@ -214,6 +215,7 @@ function closes() {
   if (closeTalk()) return true;
   if (!$("typing").hidden) typing(false);
   else if (!$("options").hidden) settings(false);
+  else if (closeNote()) return true;
   else if (document.querySelector(".note, .meaning")) { scroll.closeNote(); paper.closeMeaning(); }
   else if (reading() && $("caption").hasChildNodes()) { const no = state.asking?.no; hush(); no?.(); }
   else return false;
@@ -226,7 +228,7 @@ addEventListener("keydown", e => {
   if (e.key === "Escape") {
     return stopDressing() || closes() || byHand(goBack)();
   }
-  if (e.target.matches("input, select") || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target.matches("input, select, textarea") || e.ctrlKey || e.metaKey || e.altKey) return;
   const way = { ArrowRight: 1, PageDown: 1, " ": 1, ArrowLeft: -1, PageUp: -1 }[e.key];
   if (!way || !reading() || !held() || !$("options").hidden || !$("talk").hidden || e.key === " " && e.target.matches("button, a")) return;
   e.preventDefault();

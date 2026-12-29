@@ -2,6 +2,7 @@ import { $, between, button, fly, get, grow, held, isArticle, make, memory, nap,
 import * as paper from "./book.js";
 import { dress } from "./look.js";
 import { clothes } from "./covers.js";
+import { close as closeNote, notesHere, onNotes, show as showNote } from "./notes.js";
 import { aloud, hush, moment, moodNow, setMood, tell, trouble } from "./mood.js";
 import { bring, fetchArticle, passOthers, rowFor } from "./results.js";
 import * as scroll from "./scroll.js";
@@ -64,11 +65,19 @@ export async function reopen() {
   if (item) await opening(item, book.mode, { place: { id: item.id, i: item.i, offset: item.offset }, quiet: true, original: book.original, done: item.done });
 }
 export function onWord(explain) { paper.follow(explain, moved); scroll.follow(explain, moved, drawModes); }
-// The bookmarks of the open book, each with the way to it.
+onNotes(() => (held() ? paper : scroll).pins());
+// The bookmarks and notes of the open book, each with the way to it.
 export function drawMarks() {
   const { item } = open, here = held() ? memory.marks.filter(mark => mark.id >= item.first && mark.id < item.first + item.of).sort((one, other) => one.id - other.id || one.i - other.i) : [];
   $("marks").hidden = !here.length;
   $("marks").replaceChildren(make("span", t("bookmark")), ...here.map(({ id, i, offset }) => button(t("page_n", { page: numberOf(id) }), () => { $("aa").click(); toPlace({ id, i, offset }).catch(trouble); }, "act lined")));
+  const notes = notesHere();
+  $("notes").hidden = !notes.length;
+  $("notes").replaceChildren(make("span", t("notes")), ...notes.map(note => {
+    const el = button("", () => { $("aa").click(); toPlace(note).then(() => showNote(note)).catch(trouble); }, "act lined");
+    el.append(make("small", t("page_n", { page: numberOf(note.id) })), make("span", note.text));
+    return el;
+  }));
 }
 export const placeNow = () => held() ? paper.place() : scroll.placeNow();
 onLeave(() => { paper.stop(); scroll.stop(); moved(placeNow()); lies(null); draw(); });
@@ -272,6 +281,7 @@ export async function setMode(mode) {
   halt();
   scroll.closeNote();
   paper.closeMeaning();
+  closeNote();
   const change = () => grow(() => { document.body.dataset.mode = mode; drawModes(); });
   if (article) { change(); setMood("ready"); return; }
   const before = $(own() ? "book" : "reader");
@@ -299,6 +309,7 @@ export async function reload() {
   const { id, i } = placeNow(), was = $(held() ? "book" : "reader");
   scroll.closeNote();
   paper.closeMeaning();
+  closeNote();
   dressReader();
   await during(onItsWay(), () => held() ? paper.build({ id, i, offset: 0 }) : scroll.show({ id, i }, true));
   if (!still.matches) was.animate([{ opacity: .15 }, { opacity: 1 }], { duration: 500 });

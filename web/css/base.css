@@ -127,6 +127,11 @@ body:not([data-view=home]) :is(#example, #recent), body:has(#cards:not(:empty)) 
 #options div { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0 26px; }
 #marks { flex-basis: 100%; max-height: 132px; overflow: auto; }
 #marks span { color: var(--soft); }
+#options #notes { flex-direction: column; flex-wrap: nowrap; align-items: stretch; justify-content: flex-start; flex-basis: 100%; max-height: 220px; overflow: auto; }
+#notes > span { color: var(--soft); text-align: center; }
+#options #notes button { display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 14px; padding: 6px 0; text-align: left; }
+#notes small { color: var(--soft); }
+#notes button span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 #options input { width: 110px; accent-color: var(--you); }
 #options input[type=checkbox] { width: 18px; height: 18px; }
 #options select { min-height: 44px; max-width: 100%; text-overflow: ellipsis; }

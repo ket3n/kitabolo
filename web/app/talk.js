@@ -1,6 +1,7 @@
 import { $, button, dayOf, fly, held, isArticle, make, memory, own, reading, remember, state, still, t } from "./base.js";
 import { aboutCredits } from "./credits.js";
 import { clock } from "./locale.js";
+import { notesHere } from "./notes.js";
 import { aloud, label, moment, stay, waitWords, whileWaiting } from "./mood.js";
 import { current, onScreen } from "./results.js";
 import { open as opened, shown } from "./text.js";
@@ -15,25 +16,25 @@ const STEPS = {
   tome: [{ do: "read" }, "read"], stop: [{ do: "stop" }, "read"], resume: [{ do: "read" }, "read"], slower: [{ do: "speed", by: -.1 }, "read"], louder: [{ do: "volume", by: 25 }, "read"], repeat: [{ do: "again" }, "read"],
   ask: [{ do: "define" }, "read"], hindi: [{ do: "language", to: "hi-IN" }, "read"], original: [{ do: "original" }, "read"],
   mine: [{ do: "myself" }, "read"], bigger: [{ do: "letters", by: 1 }, "read"], dark: [{ do: "night", to: true }, "read"],
-  shelf: [{ do: "library" }], mark: [{ do: "bookmark" }, "book"], add: [{ do: "add" }], remove: [{ do: "remove", text: null }, "read"],
+  shelf: [{ do: "library" }], mark: [{ do: "bookmark" }, "book"], note: [null, "read"], notes: [{ do: "notes" }, "read"], add: [{ do: "add" }], remove: [{ do: "remove", text: null }, "read"],
   goback: [{ do: "goback" }], undo: [{ do: "undo" }], sleep: [{ do: "sleep" }], wake: [],
 };
 const ANYWHERE = ["goback", "shelf", "undo", "sleep"];
 const GROUPS = {
   find: ["find", "dream", "first", "more", "history"], move: ["turn", "prev", "story", "five", "page", "chapter", "middle"], listen: ["tome", "stop", "resume", "slower", "louder", "repeat"],
-  word: ["ask", "hindi", "original"], page: ["mine", "bigger", "dark"], books: ["shelf", "mark", "add", "remove"],
+  word: ["ask", "hindi", "original"], page: ["mine", "bigger", "dark"], books: ["shelf", "mark", "note", "notes", "add", "remove"],
 };
 // A few things to say that have no control of their own on that screen, always in the same order.
 const HERE = {
   home: ["find", "dream"], results: ["first", "more"], shelf: ["history"],
-  own: ["ask", "mark", "bigger"], tome: ["slower", "repeat", "ask"], paused: ["slower", "ask"],
+  own: ["ask", "note", "bigger"], tome: ["slower", "repeat", "ask"], paused: ["slower", "ask"],
   article: ["ask", "bigger"], articleTome: ["slower", "ask"], articlePaused: ["slower", "ask"],
 };
 const ALSO = {
   home: ["add", "shelf"], results: ["goback"], ask: ["mine", "tome", "goback"], shelf: ["add", "goback"], history: ["goback", "shelf"], add: ["goback", "shelf"],
   own: ["turn", "prev", "story", "tome"], tome: ["stop", "turn", "story", "mine"], paused: ["resume", "turn", "prev", "story", "mine"], article: ["down", "up", "tome"], articleTome: ["stop", "mine"], articlePaused: ["resume", "mine"],
 };
-const NAMES = { add: "upload", bigger: "bigger", repeat: "say_repeat" };
+const NAMES = { add: "upload", bigger: "bigger", repeat: "say_repeat", note: "say_note" };
 const LIVES = 4200, APART = 600_000;
 const SLOWEST = .7, WIDE = 1180, NARROW = 760, WORD = /[\p{L}\p{M}]{5,}/gu;
 
@@ -130,6 +131,7 @@ function works(key) {
     case "original": return item.language !== shown();
     case "dark": return memory.paper !== "night";
     case "ask": return Boolean(wordHere());
+    case "notes": return notesHere().length > 0;
     case "story": return !$("tostory").hidden;
     default: return true;
   }

@@ -11,14 +11,15 @@ export const plainly = text => ` ${(text.toLowerCase().match(/[\p{L}\p{M}\p{N}]+
 const load = (name, other) => { try { return JSON.parse(localStorage.getItem(name)) ?? other; } catch { return other; } };
 let full = () => {};
 export const onFull = act => { full = act; };
-const STORE = "kitabolo", MOST = { shelf: 120, searches: 60, lines: 2000, marks: 500, history: 100 };
+const STORE = "kitabolo";
+export const MOST = { shelf: 120, searches: 60, lines: 2000, marks: 500, notes: 500, history: 100 };
 
 // What this browser remembers. `key` is the reader's key to their own books.
 export const memory = {
   key: [...crypto.getRandomValues(new Uint8Array(16))].map(n => n.toString(16).padStart(2, "0")).join(""),
   language: "", spoken: "", speed: 1, volume: 1, letters: 0, lights: true, paper: "book", day: "book", suited: true, follow: "both", rustle: true, opens: "", ear: true, met: false, free: false,
   taste: { likes: [], avoids: [] },
-  shelf: [], searches: [], lines: [], marks: [], history: [],
+  shelf: [], searches: [], lines: [], marks: [], notes: [], history: [],
 };
 const kept = load(STORE, {});
 for (const name of Object.keys(memory)) if (name in kept) memory[name] = kept[name];
@@ -26,7 +27,7 @@ for (const name of Object.keys(memory)) if (name in kept) memory[name] = kept[na
 if (!kept.suited) for (const name of ["paper", "day"]) if (memory[name] === "white") memory[name] = "book";
 export function remember() {
   for (const name of ["shelf", "searches"]) memory[name].splice(MOST[name]);
-  for (const name of ["lines", "marks", "history"]) memory[name].splice(0, memory[name].length - MOST[name]);
+  for (const name of ["lines", "marks", "notes", "history"]) memory[name].splice(0, memory[name].length - MOST[name]);
   try { localStorage.setItem(STORE, JSON.stringify(memory)); } catch { const act = full; full = () => {}; act(); }
 }
 // An earlier version of the page kept these.
@@ -41,7 +42,8 @@ addEventListener("storage", e => {
   });
   memory.shelf = join(told.shelf, (one, other) => one.first === other.first, (item, mine) => item.when > mine.when);
   memory.searches = join(told.searches, (one, other) => one.when === other.when, (item, mine) => item.found.length > mine.found.length);
-  for (const name of ["lines", "marks", "history", "taste"]) if (told[name]) memory[name] = told[name];
+  for (const name of ["lines", "marks", "notes", "history", "taste"]) if (told[name]) memory[name] = told[name];
+  dispatchEvent(new Event("notes"));
 });
 
 const body = document.body;
@@ -67,7 +69,7 @@ export const paidNow = () => paid();
 export const SPENT = ["used", "network", "session"];
 const PATIENCE = 90_000, LETTERS_TIME = 3000;
 export const patience = (time = PATIENCE) => AbortSignal.timeout?.(time);
-const COSTS = /^\/api\/(ask|hear|introduce|speak|more|bring|article|answer|taste|library|page\/\d+\/(translate|part|read|contents|sketch|look))/;
+const COSTS = /^\/api\/(ask|hear|note|introduce|speak|more|bring|article|answer|taste|library|page\/\d+\/(translate|part|read|contents|sketch|look))/;
 export async function call(url, options = {}) {
   let reply;
   try { reply = await fetch(url, { ...options, headers: { ...options.headers, "x-reader": memory.key } }); }

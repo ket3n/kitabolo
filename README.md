@@ -35,6 +35,7 @@ The examples are starting points. You can ask in your own words, refine a recomm
 - **Bring your own reading.** Add an unlocked EPUB, PDF, text file, JPEG or PNG up to 30 MiB. Scanned PDFs can have up to 1,000 pages. Kitabolo processes pages as you go, so only processed pages are searchable.
 - **Start with the story.** On the pages before it, choose **Start story** or say “skip the index” when Kitabolo knows where the story begins.
 - **Read either way.** Turn pages, bookmark a passage and underline text in **Read myself**. In **Read to me**, change the speed, repeat a passage or ask about the open page. Each kind of book has a look of its own, with paper, heading letters and ornaments for adventure and sea stories, horror, fairy tales, romance, detective stories, science fiction and books about India. Page colours include white, pale yellow, old paper, green and night, from the menu or by asking.
+- **Speak a note.** While reading, say “note that the captain is hiding from someone”. The tidied note gets a mark beside that place in the book. Tap the mark to read, change or remove it, or say “show my notes” to list the ones in the open book.
 - **Keep your place.** The browser remembers reading positions, recent searches and preferences. You can inspect and remove preferences in **Conversation**.
 
 ### Languages
@@ -48,6 +49,7 @@ The browser sends the reader’s words together with the current screen and rece
 | Reading task | Sarvam integration |
 | --- | --- |
 | Hear the reader | **Saaras** (`saaras:v4`) transcribes speech. **Prism** (`sarvam-prism`) helps identify the request and distinguish it from nearby conversation. It also checks that suggested books suit the request. For chapter openings and scenes along the way, it picks small drawings from a fixed set, and for a book outside the catalogue it picks the look of its pages. |
+| Write down a note | **Dictate** (`POST /v2/dictate`) turns the recording into a clean note in the language spoken, without the “um”s or the request itself. If it cannot, the words the action planner understood are kept. |
 | Hold a conversation | **Sarvam-105B** (`sarvam-105b`) plans actions, suggests books, introduces results, answers questions and translates text. `gemma4` is a fallback for selected requests. |
 | Find a scene across languages | **EmbeddingGemma 2** (`embeddinggemma-2`) retrieves passages by meaning alongside a local full-text index. **Prism** then compares the likely pages and helps pick the one where the scene takes place. |
 | Read a scan | **Document AI** (`sarvam-vision-v1`) extracts text from page images and scanned PDFs. |
@@ -94,11 +96,11 @@ Open [localhost:4100](http://localhost:4100). To check that the library loaded, 
 
 ## Privacy and storage
 
-**Kitabolo sends only what is said while you hold the button.** A screen reader that can only click hears one request, until you pause. Nearby voices during that request are part of it. The browser may keep the microphone ready for 30 seconds after a request, and sound from that time is thrown away. With **Always listen**, it sends speech clips to Sarvam for transcription, including nearby speech that it may later ignore, and sleep mode still listens for the wake phrase. **Mic off** goes back to holding the button. Kitabolo does not store the microphone recording.
+**Kitabolo sends only what is said while you hold the button.** A screen reader that can only click hears one request, until you pause. Nearby voices during that request are part of it. The browser may keep the microphone ready for 30 seconds after a request, and sound from that time is thrown away. With **Always listen**, it sends speech clips to Sarvam for transcription, including nearby speech that it may later ignore, and sleep mode still listens for the wake phrase. **Mic off** goes back to holding the button. A spoken note is sent a second time, with the title of the open book, to be written down by Dictate. Kitabolo does not store the microphone recording.
 
 | Where | What is kept or sent |
 | --- | --- |
-| Browser | The shelf, reading positions, bookmarks, underlines, preferences, recent searches and up to 100 requests. Clearing site data removes the browser key used to access your uploads. |
+| Browser | The shelf, reading positions, bookmarks, notes, underlines, preferences, recent searches and up to 100 requests. Clearing site data removes the browser key used to access your uploads. |
 | Kitabolo server | Uploaded books, scanned PDFs and cached articles, book pictures, translations and generated speech. Spoken replies can be cached too. |
 | Sarvam | Requests can include recent turns, book titles, preferences, page text and images needed for transcription, indexing, translation, explanations, narration or choosing drawings or the look of a book. This includes text from books you add. See [Document AI data retention](https://docs.sarvam.ai/doc-ai/resources/data-retention). |
 | Project Gutenberg | The server fetches books and their pictures from a mirror, so your browser does not contact it. |

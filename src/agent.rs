@@ -16,12 +16,21 @@ const INSTANT: [&str; 6] = ["stop", "sleep", "undo", "help", "next", "back"];
 const LEAVING: [&str; 3] = ["close", "home", "done"];
 const SCREENS: [&str; 6] = ["library", "home", "searches", "add", "help", "goback"];
 const VAGUE_WORDS: usize = 5;
-const PLAIN: [&str; 20] = [
-    "myself", "bookmark", "goback", "more", "searches", "add", "original", "read", "again", "stop",
-    "library", "finished", "home", "help", "close", "done", "mute", "sleep", "undo", "story",
+const PLAIN: [&str; 21] = [
+    "myself", "bookmark", "notes", "goback", "more", "searches", "add", "original", "read",
+    "again", "stop", "library", "finished", "home", "help", "close", "done", "mute", "sleep",
+    "undo", "story",
 ];
 const PLACEHOLDERS: [&str; 4] = ["TITLE", "WORDS", "WORD", "QUESTION"];
-const SHOTS: [(&str, &str); 10] = [
+const SHOTS: [(&str, &str); 12] = [
+    (
+        "The book \"Kim\" is open, silent, at page 31 of 200, shown in English. Its pace is 1, loudness 75, letter size 0, side lights lit, day colours. Earlier books: none.\nAlready done: nothing\nReader: नोट बनाओ",
+        "note",
+    ),
+    (
+        "The book \"Kim\" is open, silent, at page 31 of 200, shown in English. Its pace is 1, loudness 75, letter size 0, side lights lit, day colours. Earlier books: none.\nAlready done: Reader: नोट बनाओ. Steps: note.\nReader: लामा मुझे मेरे चाचा की याद दिलाता है, ये लिख ले",
+        "note लामा मुझे मेरे चाचा की याद दिलाता है",
+    ),
     (
         "The book \"Emma\" is being read aloud, at page 30 of 120, shown in Hindi. Its pace is 1.1, loudness 50, letter size 1, side lights lit, day colours. Earlier books: none.\nAlready done: Reader: अक्षर बड़े करो. Steps: letters +1. Reader: तेज़ पढ़ो. Steps: speed +0.1. Reader: यह कौन है. Steps: explain यह कौन है.\nReader: दो पन्ने आगे",
         "page +2",
@@ -292,9 +301,10 @@ fn step(line: &str) -> Option<Value> {
             (!text.is_empty() && !PLACEHOLDERS.contains(&text))
                 .then(|| json!({"do": name, "text": text}))
         }
-        "remove" => {
+        "remove" | "note" => {
             let text = Some(rest.trim_matches(['"', '“', '”']));
-            Some(json!({"do": name, "text": text.filter(|t| !t.is_empty() && *t != "TITLE")}))
+            let said = |t: &&str| !t.is_empty() && !PLACEHOLDERS.contains(t);
+            Some(json!({"do": name, "text": text.filter(said)}))
         }
         plain => PLAIN.contains(&plain).then(|| json!({"do": name})),
     }

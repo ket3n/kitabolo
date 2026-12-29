@@ -1,10 +1,11 @@
 import { $, button, held, letterSize, lettersFor, make, memory, nap, reading, remember, state, still, t } from "./base.js";
 import { cover } from "./covers.js";
+import { notesHere, offsetIn, pin, pinned } from "./notes.js";
 import { hush, setMood, stay, tell, trouble } from "./mood.js";
 import { chapterAt, draw as sketch, first, languageOf, last, LETTER, load, mine, numberOf, onItsWay, open, prepare, same, sentenceAt, setting, shortName, shown, stayed, trace, underline, wordless } from "./text.js";
 import { during } from "./wait.js";
 
-const GAP = 40, STRIPS = 9, MOST_LOADED = 40, NARROWEST = 16, WIDEST = 600, EVEN = 22, TRIES = 5, LOW_ROWS = 15, SCENE_ROWS = 9, LEAST_SCENE = 6, DRAWN_ROWS = 12, WORDS_BELOW = 4, GRAND_ROWS = 3, LOOSE = ["verse", "dated", "greeting"];
+const GAP = 40, STRIPS = 9, MOST_LOADED = 40, NARROWEST = 16, WIDEST = 600, EVEN = 22, TRIES = 5, LOW_ROWS = 15, SCENE_ROWS = 9, LEAST_SCENE = 6, DRAWN_ROWS = 12, WORDS_BELOW = 4, GRAND_ROWS = 3, PIN = 26, LOOSE = ["verse", "dated", "greeting"];
 const box = $("book");
 const book = { at: 0, odd: 0, single: false, wide: 0, high: 0, flow: null, blocks: [], rows: [], columns: [], leaf: null, fresh: new Set(), angle: 0, turning: 0, sum: 0 };
 let explain = () => {}, moved = () => {};
@@ -195,6 +196,7 @@ function draw(left = book.at, right = book.at + 1) {
   if (!pages.querySelector(".plain")) pages.querySelectorAll(".face").forEach(el => el.setAttribute("aria-hidden", true));
   box.replaceChildren(book.flow, readable(), pages);
   ink();
+  pins();
   return pages;
 }
 
@@ -347,6 +349,7 @@ function lift(way) {
   if (beyond(next)) return false;
   const under = way > 0 ? book.at : next, pages = book.single ? draw(under + 1) : draw(under, under + 3);
   const leaf = paper(face(book.single ? under : under + 1, "right"), book.single ? make("div", "", "face left") : face(under + 2, "left"));
+  pages.querySelectorAll(".pin").forEach(el => el.remove());
   pages.append(make("i", "", "cast"), leaf);
   Object.assign(book, { leaf, way, next, pages, soft: 1 });
   ink();
@@ -496,6 +499,27 @@ export function ink() {
     }
   }
   CSS.highlights.set("kept", new Highlight(...ranges));
+}
+// Puts each note of the open pages in the margin beside its line.
+export function pins() {
+  const pages = box.querySelector(":scope > .pages");
+  if (!pages || !book.rows.length) return;
+  pages.querySelectorAll(".pin").forEach(el => el.remove());
+  const from = pages.getBoundingClientRect(), taken = [];
+  for (const note of notesHere()) {
+    const n = book.rows.findIndex(row => row.id === note.id && row.i === note.i && !row.plain), row = book.rows[n];
+    if (!row) continue;
+    const column = columnOf(row, offsetIn(note)), face = pages.querySelector(`:scope > .face.${book.single || column > book.at ? "right" : "left"}`), p = face?.querySelector(`p[data-row="${n}"]`);
+    if (column < book.at || column >= book.at + step() || !p) continue;
+    const line = spot(p, offsetIn(note)).getBoundingClientRect(), side = face.getBoundingClientRect(), el = pin(note), outer = side.left === from.left && !book.single;
+    let top = line.top - from.top + line.height / 2;
+    while (taken.some(one => one.column === column && Math.abs(one.top - top) < PIN)) top += PIN;
+    taken.push({ column, top });
+    Object.assign(el.style, { top: `${top}px`, left: `${(outer ? side.left : side.right) - from.left}px` });
+    el.classList.toggle("outer", outer);
+    pages.append(el);
+  }
+  pinned();
 }
 
 const marked = () => memory.marks.findIndex(mark => mine(mark) && shows(mark));

@@ -35,6 +35,8 @@ const LOOK_AGAIN: Duration = Duration::from_millis(400);
 const LONGEST_CLIP: f64 = 30.0;
 const NO_ANSWER: &str = "The reading service did not answer. Try again in a moment.";
 
+const NOTE: &str = "A reader tells a reading app to write a note about the open book. Leave out the request itself, such as 'make a note', 'write down that' or the name of the app, and keep only what should be remembered. Keep the speaker's own words and language. Do not answer, explain or add anything.";
+
 /// Rupees for reading one page or photo.
 pub const SEE_PRICE: f64 = 0.5;
 
@@ -46,6 +48,7 @@ mod price {
     pub const DECIDE_IN: f64 = 4.0 / 1e6;
     pub const SPEAK: f64 = 2.0 / 1e3;
     pub const LISTEN: f64 = 0.49 / 60.0;
+    pub const DICTATE: f64 = 0.5 / 60.0;
 }
 
 #[derive(Debug)]
@@ -142,6 +145,7 @@ struct Line {
     hand_in: Room,
     see: Room,
     listen: Room,
+    dictate: Room,
     speak: Room,
 }
 
@@ -320,6 +324,7 @@ impl Sarvam {
             },
             see: Room::new("see", 8),
             listen: Room::new("listen", 10),
+            dictate: Room::new("dictate", 4),
             speak: Room::new("speak", 10),
         };
         Ok(Self {
@@ -814,6 +819,45 @@ impl Sarvam {
             language: from_sarvam(reply["language_code"].as_str().unwrap_or_default()).to_owned(),
             sure: reply["language_probability"].as_f64().unwrap_or(0.0),
         })
+    }
+
+    /// What the reader wants written down, without fillers and without the request around it. None
+    /// when Dictate could only say what it heard, which it does not charge for.
+    pub async fn dictate(&self, audio: Vec<u8>, title: &str) -> Result<Option<String>> {
+        ensure!(
+            audio.starts_with(b"RIFF"),
+            Refused("I could not hear that. Try again.".to_owned())
+        );
+        ensure!(
+            seconds_of(&audio) <= LONGEST_CLIP,
+            Refused("That was too long. Say it in a few sentences.".to_owned())
+        );
+        let most = seconds_of(&audio) * price::DICTATE;
+        let style = json!({"preset": "clean", "rules": NOTE}).to_string();
+        let context = json!({"text": format!("The open book: {title}")}).to_string();
+        let whole = |reply: &Value| reply["degraded"].is_null();
+        let reply = self
+            .send(
+                &self.line.dictate,
+                most,
+                |reply| if whole(reply) { most } else { 0.0 },
+                || {
+                    let part = multipart::Part::bytes(audio.clone())
+                        .file_name("note.wav")
+                        .mime_str("audio/wav")
+                        .expect("a known kind");
+                    let form = multipart::Form::new()
+                        .part("file", part)
+                        .text("language_code", "auto")
+                        .text("style", style.clone())
+                        .text("context", context.clone());
+                    let call = self.line.http.post(format!("{BASE}/v2/dictate"));
+                    call.multipart(form).timeout(Duration::from_secs(15))
+                },
+            )
+            .await?;
+        let text = reply["text"].as_str().unwrap_or_default().trim();
+        Ok((whole(&reply) && !text.is_empty()).then(|| text.to_owned()))
     }
 }
 

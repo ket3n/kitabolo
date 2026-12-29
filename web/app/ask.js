@@ -1,5 +1,6 @@
 import { $, SPENT, between, held, isArticle, letterSize, make, memory, nap, own, plainly, reading, remember, send, state, t } from "./base.js";
 import * as paper from "./book.js";
+import { add as addNote, improve, notesHere, remove as removeNote } from "./notes.js";
 import { offer, redraw } from "./adding.js";
 import { doze, ignored, mute, silence, toggle, understood } from "./ear.js";
 import { languageName } from "./locale.js";
@@ -57,12 +58,12 @@ function screen(said) {
 
 // What the reader said out loud. Speech soon after an unfinished request continues that request.
 // It returns once the request has begun, because an answer waits until the ear is free again.
-export async function heard(text, joined, language, call) {
+export async function heard(text, joined, language, call, sound) {
   if (call) return void called(text, call).catch(trouble);
   const older = joined && flight ? flight : null, before = older && await Promise.race([older.reply.catch(() => null), nap(COMMAND_TIME)]);
-  if (before && isCommand(before)) return void run({ text, voice: true, language });
+  if (before && isCommand(before)) return void run({ text, voice: true, language, sound });
   if (older) older.replaced = true;
-  run({ text: cut(older ? `${older.text} ${text}` : text), older, voice: true, language });
+  run({ text: cut(older ? `${older.text} ${text}` : text), older, voice: true, language, sound: older ? null : sound });
 }
 export function typed(text, agreed) {
   text = text.trim();
@@ -139,6 +140,8 @@ async function learn({ text, language }) {
 let dress = async () => {};
 export const onDress = act => { dress = act; };
 async function followLanguage({ language, tongue }, found) {
+  // A note may be in any language, and says nothing about the one to read in.
+  if (found.steps?.some(step => step.do === "note")) return;
   if (memory.spoken !== language) { memory.spoken = language; remember(); }
   if (found.act === "do" && found.steps?.some(step => step.do === "language")) return;
   if (tongue === memory.language || !state.languages.some(([known]) => known === tongue)) return;
@@ -360,6 +363,7 @@ export function typedNothing() {
 }
 
 async function perform(steps, was, job) {
+  job.steps = steps.length;
   job.replacing = steps.some(step => step.do === "find");
   if (job.replacing) { job.read = steps.some(step => step.do === "read"); steps = steps.filter(step => step.do !== "read"); }
   const mine = resuming = { reading: was }, halted = steps.some(step => !STEADY.includes(step.do)), read = steps.some(step => step.do === "read");
@@ -460,6 +464,29 @@ function keepPlace(job) {
   Object.assign(job.way, { act: back, did: t(on ? "talk_marked" : "talk_unmarked", page), name: t(on ? "talk_unmark" : "talk_remark"), then: t(on ? "talk_unmarked" : "talk_marked", page) });
   return true;
 }
+// The note is kept at once, so that nothing the reader does next can lose it, and Dictate makes its words better a moment later.
+async function jot(words, job) {
+  if (!words) {
+    const asked = job.way.did = job.entry.said = t("note_what");
+    await sayBack(asked, job);
+    return true;
+  }
+  const place = placeNow(), note = addNote(words, place);
+  if (!note) return sorry("notes_full", job);
+  const page = { x: numberOf(place.id) }, line = quote(words);
+  if (job.steps === 1 && job.sound) improve(note, job.sound).then(text => { if (line.isConnected) line.textContent = text; });
+  moment("done", 1200);
+  tell([t("talk_noted", page), line], [], 6000);
+  Object.assign(job.way, { act: () => removeNote(note), did: t("talk_noted", page), then: t("talk_unnoted", page) });
+  return true;
+}
+function showNotes(job) {
+  if (!notesHere().length) return sorry("no_notes", job);
+  if ($("options").hidden) $("aa").click();
+  $("notes").scrollIntoView({ block: "nearest" });
+  job.way.did = t("notes");
+  return true;
+}
 function remove({ text }, job) {
   const item = text ? all().find(named(text)) : reading() ? open.item : null;
   if (!item) return sorry("which", job);
@@ -491,6 +518,7 @@ const does = {
   paper: ({ to }) => changePaper(to),
   language: ({ to }, job) => { memory.spoken ||= memory.language; return changeLanguage(to, job.replacing); },
   pick: ({ to }, job, read) => pick(to, job, read),
+  note: inBook(({ text }, job) => jot(text, job)), notes: inBook((step, job) => showNotes(job)),
   original: inBook(() => original(true)),
   read: (step, job) => asking() || reading() || readOnceOpen() ? true : sorry("no_book", job),
   again: inBook(() => true),

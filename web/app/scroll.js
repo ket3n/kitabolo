@@ -1,9 +1,10 @@
 import { $, button, get, isArticle, lettersFor, make, memory, minutes, own, reading, remember, send, still, t } from "./base.js";
+import { notesHere, offsetIn, pin, pinned } from "./notes.js";
 import { aloud, confirm, hush, moodNow, setMood, tell, trouble } from "./mood.js";
 import { draw, first, languageOf, last, load, mine, numberOf, open, prepare, same, sentenceAt, setting, shown, stayed, trace, underline, wordless } from "./text.js";
 import { halt, sing, speak, voice } from "./voice.js";
 
-const SCENE_LETTERS = 700, SHORT_SCENE = 450, MOST_WORDLESS = 3, ABOVE = 60;
+const SCENE_LETTERS = 700, SHORT_SCENE = 450, MOST_WORDLESS = 3, ABOVE = 60, PIN = 26;
 const box = $("reader"), text = $("text"), marker = $("marker");
 const page = { blocks: [], run: 0, busy: false, at: null, next: null, empty: 0, pull: 0, grip: false, top: 0 };
 let explain = () => {}, moved = () => {}, begun = () => {};
@@ -94,6 +95,7 @@ function dress() {
   }
   drawContents();
   ink();
+  pins();
   place();
 }
 
@@ -376,6 +378,19 @@ export function ink() {
     return [range];
   });
   CSS.highlights.set("kept", new Highlight(...ranges));
+}
+export function pins() {
+  text.querySelectorAll(".pin").forEach(el => el.remove());
+  const taken = new Map();
+  for (const note of notesHere()) {
+    const p = text.querySelector(`p[data-id="${note.id}"][data-i="${note.i}"]`);
+    if (!p) continue;
+    const el = pin(note), before = taken.get(p) ?? 0;
+    taken.set(p, before + 1);
+    el.style.top = `${wordAt(p, offsetIn(note))?.offsetTop + before * PIN}px`;
+    p.append(el);
+  }
+  pinned();
 }
 export const pageHere = () => [...text.querySelectorAll("p[data-id]")].filter(isSeen).map(p => said([...wordsOf(p)])).join(" ");
 export function reached() {

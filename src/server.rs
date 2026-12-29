@@ -541,6 +541,19 @@ async fn hear(
 }
 
 #[derive(Deserialize)]
+struct Jotted {
+    title: String,
+}
+
+/// Writes down a spoken note. The page keeps it, and neither the sound nor the words stay here.
+async fn jot(desk: Desk, Query(about): Query<Jotted>, audio: Bytes) -> Result<Json<Value>, Fail> {
+    desk.pace(Kind::Listen)?;
+    short([&about.title])?;
+    let text = desk.sarvam.dictate(audio.to_vec(), &about.title).await?;
+    Ok(Json(json!({"text": text})))
+}
+
+#[derive(Deserialize)]
 struct Ask {
     text: String,
     language: String,
@@ -1782,6 +1795,7 @@ async fn serve(dir: &Path) -> Result<()> {
         .route("/api/page/{id}/chapter", get(chapter))
         .route("/api/labels", get(labels))
         .route("/api/hear", post(hear))
+        .route("/api/note", post(jot))
         .route("/api/ask", post(ask))
         .route("/api/more", post(more))
         .route("/api/taste", post(remember))

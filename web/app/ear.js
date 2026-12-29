@@ -247,7 +247,7 @@ async function understand(writing, joined, ours, pressed) {
   const over = !told.text || !pressed && echo(told.text, ours);
   if (over && waits && moodNow() === "thinking" && !working()) setMood("ready");
   if (pressed && told.text === "") tell(t("not_heard"), [], 5000);
-  if (!over) await onheard(told.text, joined, told.language, told.call);
+  if (!over) await onheard(told.text, joined, told.language, told.call, told.sound);
   ear.writing = false;
   if (!ear.talking) release();
 }
@@ -265,7 +265,7 @@ async function written(early, chunks, rate, quiet, pressed) {
     voice.heardIn = performance.now() - began;
     ear.hint = heard.hint;
     if (asleep && heard.text && heard.call !== "sleep") { Object.assign(ear, { dozing: false, ignored: 0 }); show(); }
-    return heard;
+    return Object.assign(heard, { sound: () => wav(chunks, rate) });
   } catch (error) {
     if (["quiet", ...SPENT].includes(error.code)) rest();
     if (pressed || !playing()) { trouble(error); chime(); }

@@ -1032,16 +1032,20 @@ async fn ask(desk: Desk, Json(ask): Json<Ask>) -> Result<Json<Value>, Fail> {
         .filter(|b| scene && !desk.app.shelf.whole(b.1.range.start))
         .map(|b| json!({"book": b.0, "title": b.2.title, "scan": desk.progress(b.0)}))
         .collect();
-    let story = [plan.named_title(), titled.as_deref(), Some(said.as_str())]
+    let mut story = [plan.named_title(), titled.as_deref(), Some(said.as_str())]
         .into_iter()
         .flatten()
         .filter(|_| !scene)
         .find_map(|title| stories().into_iter().find(|s| s.is_called(title)));
-    if let Some(story) = &story {
+    if let Some(named) = &story {
         answer
             .missing
-            .retain(|m| !m["title"].as_str().is_some_and(|t| story.is_called(t)));
-        answer.exact = true;
+            .retain(|m| !m["title"].as_str().is_some_and(|t| named.is_called(t)));
+        if finder.wants_it(&request).await {
+            answer.exact = true;
+        } else {
+            story = None;
+        }
     }
     let named = answer.asked_for(&cards);
     let asked_for = named.filter(|_| !scene).map(|(list, at, book)| {

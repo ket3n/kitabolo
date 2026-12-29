@@ -44,6 +44,8 @@ const ENGLISH: &str = "Say this reader's request in plain simple English, in one
 
 const NAMES_WRITER: &str = "Does the reader say the name of the writer whose book they want?";
 
+const WANTS_IT: &str = "Does the reader want to read or hear that very story? No if they ask for another one, such as one like it or one by the same writer.";
+
 const WRITER: &str = "A reader asks for a book. Output only the name of the writer that they say, as it is written in English. If they say no writer, output NONE.";
 
 const SUITS: &str = "how it ends. Would a librarian who has read it recommend it for this reader's `wish`? A book that only shares a word with the wish, or is about another country, people or time than the wish names, does not suit it.";
@@ -828,10 +830,19 @@ impl Finder<'_> {
     }
 
     pub async fn names_writer(&self, request: &str) -> bool {
-        let questions = json!({"named": {"type": "noul", "instructions": NAMES_WRITER}});
+        self.is_so(NAMES_WRITER, request).await == Some(true)
+    }
+
+    /// Whether the story that was named is wanted itself. Without an answer it is.
+    pub async fn wants_it(&self, request: &str) -> bool {
+        self.is_so(WANTS_IT, request).await != Some(false)
+    }
+
+    async fn is_so(&self, question: &str, request: &str) -> Option<bool> {
+        let questions = json!({"so": {"type": "noul", "instructions": question}});
         let state = json!({"reader": request});
         let reply = timeout(EXTRA_WAIT, self.sarvam.decide(&state, &questions)).await;
-        reply.is_ok_and(|r| r.is_ok_and(|r| r["named"]["noul"].as_f64() >= Some(0.5)))
+        Some(reply.ok()?.ok()?["so"]["noul"].as_f64()? >= 0.5)
     }
 
     /// The writer who was named, for a plan that left them out.

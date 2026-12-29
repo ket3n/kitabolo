@@ -58,7 +58,7 @@ function arrived(name) {
 }
 // A numbered chapter always has room for a drawing and shows that it is on its way, so no words wait or move. Other headings have one only if it is quick.
 async function drawings({ page, heads, begins, drawings }, signal) {
-  const words = page.parts.flat(), isNumbered = i => i === page.title_at || NUMBERED.test(words[i]) || CHAPTER.test(`${words[i]} .`) || heads.has(i - 1) && isNumbered(i - 1);
+  const words = page.parts.flat(), isNumbered = i => i === page.title_at || page.listed && heads.has(i) && begins.length < 2 || NUMBERED.test(words[i]) || CHAPTER.test(`${words[i]} .`) || heads.has(i - 1) && isNumbered(i - 1);
   let late = false;
   for (const [i, name] of Object.entries(page.pictures ?? {})) { drawings.set(Number(i), name); arrived(name); }
   const asked = begins.filter(i => !drawings.has(i));
@@ -216,9 +216,9 @@ export async function chapterAt(id, i) {
   }
   return chapters.get(key);
 }
-const PARTS = /(?<!\b(?:Mrs?|Dr|St|Messrs))\.|[:—\v]/i, NUMERAL = /^(?:[IVXLC]+|\d+)$/, SHORT = 28;
+const NUMBER_ABOVE = /^((?:\p{L}+\s+)?(?:[IVXLC]+|\d+))\.?\v/u, PARTS = /(?<!\b(?:Mrs?|Dr|St|Messrs))\.|[:—]/i, NUMERAL = /^(?:[IVXLC]+|\d+)$/, SHORT = 28;
 export function shortName(title) {
-  const parts = title.split(PARTS).map(part => part.trim()).filter(Boolean), whole = parts.find(part => !NUMERAL.test(part)) ?? parts[0] ?? "";
+  const parts = title.replace(NUMBER_ABOVE, "$1. ").replaceAll("\v", " ").split(PARTS).map(part => part.trim()).filter(Boolean), whole = parts.find(part => !NUMERAL.test(part)) ?? parts[0] ?? "";
   const name = whole.length > SHORT ? `${whole.slice(0, SHORT).replace(/[\s,]+\S*$/, "")}…` : whole;
   return name !== name.toUpperCase() ? name : name.split(/\s+/).map(word => /^[IVXLC]+$/.test(word) ? word : word.slice(0, 1) + word.slice(1).toLowerCase()).join(" ");
 }

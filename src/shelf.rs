@@ -6,8 +6,8 @@ use crate::{
     import::{Imported, Leaf, language_of, one_page},
     index,
     library::{
-        Library, OPENING_PAGES, Story, TOLD, front_matter, is_heading, opening, split_pages,
-        starts_front_part, story,
+        Book, FEW, Library, OPENING_PAGES, Story, TOLD, front_matter, is_heading, listed_headings,
+        opening, split_pages, starts_front_part, story,
     },
     scan::Turns,
     setup::MIRROR,
@@ -86,6 +86,42 @@ struct Added {
     language: String,
     url: Option<String>,
     pages: Vec<String>,
+    names: Option<Names>,
+}
+
+/// The headings of a book by page, counted from the first, and by line.
+type Names = Arc<Vec<(usize, usize)>>;
+
+/// Headings that only the book's own list of contents tells, together with the few numbered ones.
+fn names_in(pages: &[&str]) -> Option<Names> {
+    let numbered = pages.iter().enumerate().filter(|(_, p)| !front_matter(p));
+    let mut all: Vec<(usize, usize)> = numbered
+        .flat_map(|(page, text)| {
+            let lines = text.lines().enumerate().filter(|(_, l)| is_heading(l));
+            lines.map(move |(line, _)| (page, line))
+        })
+        .collect();
+    if all.len() >= FEW {
+        return None;
+    }
+    let listed = listed_headings(pages);
+    if listed.is_empty() {
+        return None;
+    }
+    all.extend(listed);
+    all.sort_unstable();
+    all.dedup();
+    Some(Arc::new(all))
+}
+
+fn lines_on(names: &Option<Names>, page: u32) -> Option<Vec<usize>> {
+    let names = names.as_ref()?.iter();
+    Some(
+        names
+            .filter(|n| n.0 == page as usize)
+            .map(|n| n.1)
+            .collect(),
+    )
 }
 
 /// One page of a scanned PDF. `Sent` holds the job at Sarvam, which is already paid for. A page that
@@ -196,6 +232,7 @@ pub struct Shelf {
     added: Mutex<HashMap<u32, Arc<Added>>>,
     articles: Mutex<HashMap<String, u32>>,
     mine: Mutex<BTreeMap<u32, Arc<Mine>>>,
+    names: Mutex<HashMap<u32, Option<Names>>>,
     fetched: Mutex<u64>,
     fetching: Turns,
     folder: PathBuf,
@@ -444,6 +481,7 @@ impl Shelf {
             library: Library::open(dir)?,
             catalogue: Arc::new(Catalogue::open(&dir.join("pg_catalog.csv"))?),
             added: Mutex::default(),
+            names: Mutex::default(),
             articles: Mutex::new(articles),
             mine: Mutex::new(mine),
             fetched: Mutex::new(size_of(&folder)?),
@@ -470,7 +508,7 @@ impl Shelf {
                 url: None,
                 state: "ready",
                 scan: false,
-                named: None,
+                named: lines_on(&self.names(book), id - book.first),
             });
         }
         if id >= MINE {
@@ -512,8 +550,18 @@ impl Shelf {
             url: added.url.clone(),
             state: "ready",
             scan: false,
-            named: None,
+            named: lines_on(&added.names, n),
         })
+    }
+
+    fn names(&self, book: &Book) -> Option<Names> {
+        if let Some(names) = self.names.lock().unwrap().get(&book.first) {
+            return names.clone();
+        }
+        let pages = book.range().filter_map(|id| Some(self.library.page(id)?.0));
+        let names = names_in(&pages.collect::<Vec<_>>());
+        self.names.lock().unwrap().insert(book.first, names.clone());
+        names
     }
 
     fn own_file(&self, book: u32) -> PathBuf {
@@ -541,6 +589,7 @@ impl Shelf {
                 author: article.from,
                 language: article.language,
                 url: Some(article.url),
+                names: None,
             }
         } else {
             let raw = std::fs::read_to_string(self.folder.join(format!("{id}.txt"))).ok()?;
@@ -551,10 +600,14 @@ impl Shelf {
                 author: entry.author.clone(),
                 language: "en-IN".to_owned(),
                 url: None,
+                names: None,
             }
         };
         book.pages.retain(|p| p.chars().any(index::letter));
         book.pages.truncate(ROOM as usize);
+        if book.url.is_none() {
+            book.names = names_in(&book.pages.iter().map(String::as_str).collect::<Vec<_>>());
+        }
         let book = Arc::new(book);
         let mut added = self.added.lock().unwrap();
         if added.len() >= MOST_ADDED {

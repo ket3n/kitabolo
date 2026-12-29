@@ -900,7 +900,7 @@ pub fn page_json(page: &Page) -> Value {
         .map(|(at, file)| (at.to_string(), file.into()))
         .collect();
     json!({
-        "heads": heads, "pictures": pictures, "title_at": title_at(page),
+        "heads": heads, "listed": page.named.is_some(), "pictures": pictures, "title_at": title_at(page),
         "id": page.id, "title": page.title, "author": page.author,
         "number": page.id - page.first + 1, "of": page.of, "parts": groups(&page.text), "language": page.language, "url": page.url, "state": page.state, "scan": page.scan,
     })

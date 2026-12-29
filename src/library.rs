@@ -7,7 +7,13 @@ use bytemuck::{Pod, Zeroable};
 use memmap2::{Advice, Mmap};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
-use std::{collections::HashSet, fs::File, io::Write, ops::Range, path::Path};
+use std::{
+    collections::{HashMap, HashSet},
+    fs::File,
+    io::Write,
+    ops::Range,
+    path::Path,
+};
 
 const LONGEST_PARAGRAPH: usize = 1400;
 /// Stands before each heading that a file marks as one, until its pages are cut.
@@ -271,6 +277,90 @@ const LONGEST_HEADING: usize = 80;
 const LONGEST_NAMED: usize = 10;
 const LONGEST_NAME_BELOW: usize = 60;
 const QUOTES: [char; 6] = ['“', '”', '"', '‘', '’', '\''];
+
+const LISTS: [&str; 4] = [
+    "contents",
+    "the contents",
+    "table of contents",
+    "list of contents",
+];
+const PAGES_TO_LIST: usize = 8;
+const LONGEST_LIST: usize = 400;
+const LINES_TOLD: usize = 5;
+const SHORTEST_NAME: usize = 5;
+/// A book with this many numbered chapters needs no other names.
+pub const FEW: usize = 3;
+/// How often a name may stand alone in a book before it is a speaker in a play.
+const MOST_NAMED: usize = 2;
+
+fn plain_words(line: &str) -> String {
+    let words = line.split(|c: char| !c.is_alphanumeric() && !is_sign(c) && !"’'".contains(c));
+    let words = words.map(|w| w.to_lowercase().replace(['’', '\''], ""));
+    let words: Vec<String> = words.filter(|w| !w.is_empty()).collect();
+    format!(" {} ", words.join(" "))
+}
+
+/// The names of the chapters by page and line, in a book that hardly numbers them, taken from its own
+/// list of contents: a name from the list that stands alone again later, in the same order.
+pub fn listed_headings(pages: &[&str]) -> Vec<(usize, usize)> {
+    let lines: Vec<(usize, usize, &str)> = pages
+        .iter()
+        .enumerate()
+        .flat_map(|(page, text)| text.lines().enumerate().map(move |(n, l)| (page, n, l)))
+        .collect();
+    let is_list = |l: &&(usize, usize, &str)| LISTS.contains(&plain_words(l.2).trim());
+    let front = lines.partition_point(|l| l.0 < PAGES_TO_LIST);
+    let Some(top) = lines[..front].iter().position(|l| is_list(&l)) else {
+        return Vec::new();
+    };
+    let told_after = |at: usize| {
+        let below = lines[at + 1..].iter().take(LINES_TOLD);
+        below.map(|l| l.2.len()).sum::<usize>() >= TOLD
+    };
+    // Where each line of the list ends in all of its words, so that a name is never its own chapter.
+    let (mut list, mut ends) = (String::new(), Vec::new());
+    for (at, (_, _, line)) in lines.iter().enumerate().skip(top + 1).take(LONGEST_LIST) {
+        let sentences = line.split(". ").filter(|s| s.contains(char::is_lowercase));
+        let prose = line.chars().count() > 300 && !line.contains(VERSE) && sentences.count() > 3;
+        let words = plain_words(line);
+        // The first name that comes again, with a story under it, is the first chapter.
+        if prose || words.len() > SHORTEST_NAME && list.contains(&words) && told_after(at) {
+            break;
+        }
+        list.push_str(&words);
+        ends.push(list.len());
+    }
+    let mut alone: HashMap<String, usize> = HashMap::new();
+    for line in &lines {
+        if line.2.len() < LONGEST_HEADING {
+            *alone.entry(plain_words(line.2)).or_default() += 1;
+        }
+    }
+    let (mut found, mut from, mut named) = (Vec::new(), 0, 0);
+    for (at, &(page, line, text)) in lines.iter().enumerate().skip(top + 2) {
+        let length = text.chars().count();
+        if !(3..LONGEST_HEADING).contains(&length)
+            || !text.starts_with(|c: char| c.is_uppercase() || QUOTES.contains(&c))
+            || text.ends_with([',', ';', ':'])
+            || text.chars().filter(|c| c.is_alphabetic()).count() < 3
+        {
+            continue;
+        }
+        let name = plain_words(text);
+        let Some(place) = list[from..].find(&name).map(|n| n + from) else {
+            continue;
+        };
+        let own = top + 1 + ends.partition_point(|&end| end <= place);
+        if at <= own || !told_after(at) || alone[&name] > MOST_NAMED + 1 {
+            continue;
+        }
+        from = place + name.len() - 1;
+        named += name.len();
+        found.push((page, line));
+    }
+    let whole = found.len() >= FEW && named * 5 >= list.len() * 2;
+    if whole { found } else { Vec::new() }
+}
 
 /// Whether an Indian language names a chapter here, as in "अध्याय 3" and "तीसरा अध्याय", and does not
 /// only speak of one in a sentence.
@@ -892,6 +982,26 @@ mod tests {
         let page =
             format!("{contents}\nPART ONE--The Old Buccaneer\nI\u{b}The Old Sea-dog\n{told}");
         assert_eq!(story(&[&page]), begins(0, 4, Some(3)));
+    }
+
+    #[test]
+    fn chapters_without_numbers_are_known_from_the_contents() {
+        let told = "She looked at the sea and thought of home. ".repeat(12);
+        let front = "FABLES\nCONTENTS\nThe Fox THE CROW’S NEST The Old Lion";
+        let one = format!("{front}\nTHE FOX\n{told}\n“Yes,” said he.\nThe Crow's Nest\n{told}");
+        let two = format!("The Old\u{b}Lion\n{told}\nThe Fox\n{told}");
+        assert_eq!(listed_headings(&[&one, &two]), [(0, 3), (0, 6), (1, 0)]);
+        assert_eq!(listed_headings(&[&two]), []);
+        let play = format!(
+            "CONTENTS\nJohn Mary Anne\n{}",
+            format!("JOHN\n{told}\nMARY\n{told}\nANNE\n{told}\n").repeat(4)
+        );
+        assert_eq!(listed_headings(&[&play]), []);
+        let chance = format!(
+            "CONTENTS\n{}\nWho Knows? Well? Why Not?\nWho knows?\n{told}\nWell?\n{told}\nWhy not?\n{told}",
+            "Chapter of the Great Sea ".repeat(9)
+        );
+        assert_eq!(listed_headings(&[&chance]), []);
     }
 
     #[test]

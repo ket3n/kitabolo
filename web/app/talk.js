@@ -1,5 +1,6 @@
 import { $, button, dayOf, fly, held, isArticle, make, memory, own, reading, remember, state, still, t } from "./base.js";
 import { aboutCredits } from "./credits.js";
+import { showFeatures } from "./features.js";
 import { clock } from "./locale.js";
 import { notesHere } from "./notes.js";
 import { aloud, label, moment, stay, waitWords, whileWaiting } from "./mood.js";
@@ -148,7 +149,7 @@ function tap(key, said) {
 
 export function hint() {
   const place = spot(), heard = body.dataset.ear === "on", keys = (HERE[place] ?? []).filter(works);
-  tries.hidden = place === "ask";
+  tries.hidden = ["ask", "features"].includes(place);
   label();
   const now = [place, memory.language, heard, ...keys].join();
   if (now !== drawn) {
@@ -159,7 +160,7 @@ export function hint() {
       word.dataset.key = key;
       return word;
     }));
-    const help = button(t("short_help"), () => show("can", help), "help");
+    const help = place === "home" ? button(t("features"), showFeatures, "help") : button(t("short_help"), () => show("can", help), "help");
     tries.replaceChildren(...asleep ? [make("span", t("dozing").replace(/^[^.।]*[.।]\s*/, ""), "lead")] : [...keys.length ? [make("span", t(heard ? "short_lead" : "short_tap"), "lead"), list] : [], help]);
   }
   fit();
@@ -174,7 +175,7 @@ function fit() {
   body.classList.remove("crowded");
   if (tries.offsetHeight) tries.className = "";
   if (wide <= NARROW) for (const name of ["tight", "tighter"]) if (tries.offsetHeight > 50) tries.classList.add(name);
-  if (spot() === "home" && tries.getBoundingClientRect().bottom > app.clientHeight - 8) tries.classList.add("bare");
+  if (spot() === "home" && tries.getBoundingClientRect().bottom > app.clientHeight - 24) tries.classList.add("bare");
   if (spot() === "home" && last.offsetHeight && tries.offsetHeight) body.classList.toggle("crowded", tries.getBoundingClientRect().bottom > last.getBoundingClientRect().top);
   if (now !== was) { drawLast(); if (reading() && held()) dispatchEvent(new Event("resize")); }
 }

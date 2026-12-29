@@ -5,6 +5,7 @@ import { cancel, changeLanguage, changeLetters, changePaper, changeSpeed, explai
 import { beginCredits, drawCredits } from "./credits.js";
 import { onReady } from "./adding.js";
 import { drop, earState, hears, letGo, listenIfAllowed, mute, prepare, press, setFree, toggle, wake } from "./ear.js";
+import { HASH, onExample, showFeatures } from "./features.js";
 import { greet, watchGreeting } from "./hello.js";
 import { languageName } from "./locale.js";
 import { aloud, hush, label, stay, tell, trouble } from "./mood.js";
@@ -66,7 +67,6 @@ async function put(code, mine) {
   hint();
   state.greeting = null;
   label();
-  if ($("main").classList.contains("lit")) Object.assign($("main"), { lang: code, textContent: t("home_title") });
   drawBack();
   dressReader();
   draw();
@@ -88,6 +88,7 @@ function showEar(ear) {
   $("micoff").hidden = !memory.free || !["on", "dozing"].includes(ear);
   $("free").hidden = memory.free || ear === "on";
   $("always").checked = memory.free;
+  $("hearing").textContent = t(memory.free ? "push_talk" : "free_talk");
   $("rest").textContent = ear === "on" ? t(memory.free ? "short_sleep" : "send") : ear === "dozing" ? t("short_wake") : "";
   $("ear").setAttribute("aria-label", ear === "on" ? `${t("ear_on")}. ${t(memory.free ? "sleep" : "send")}` : ear === "dozing" ? `${t("ear_dozing")}. ${t("wake")}` : t(memory.free ? "short_speak" : "push_talk"));
   if (NO_EAR[ear]) tell(t(NO_EAR[ear]), [[t("type_instead"), () => { hush(); typing(true); }]], 0);
@@ -141,7 +142,9 @@ $("ear").onclick = e => {
   return memory.free && earState() === "on" ? sleep() : toggle();
 };
 $("free").onclick = $("instead").onclick = () => notice(true);
-onEar(() => memory.free ? setFree(false) : notice(true));
+const otherEar = () => memory.free ? setFree(false) : notice(true);
+onEar(otherEar);
+$("hearing").onclick = otherEar;
 $("always").onchange = () => { const on = $("always").checked; $("always").checked = memory.free; if (on) notice(true); else setFree(false); };
 $("agree").onclick = () => {
   if (!labelled()) return;
@@ -152,6 +155,7 @@ $("agree").onclick = () => {
 };
 $("rather").onclick = () => { $("notice").close(); typing(true); };
 $("micoff").onclick = mute;
+onExample((...given) => tapped(...given).catch(trouble));
 $("addown").onclick = byHand(() => tapped("add", t("upload"), { do: "add" }));
 $("home").onclick = byHand(goHome);
 $("goback").onclick = byHand(goBack);
@@ -257,4 +261,12 @@ home();
 watchGreeting();
 beginCredits();
 listenIfAllowed().catch(trouble);
-reopen().catch(trouble);
+const byLink = () => {
+  if (location.hash !== HASH) return false;
+  // Without the mark in the address, a reload later opens what the reader had open.
+  history.replaceState(history.state, "", location.pathname);
+  showFeatures();
+  return true;
+};
+if (!byLink()) reopen().catch(trouble);
+addEventListener("hashchange", byLink);

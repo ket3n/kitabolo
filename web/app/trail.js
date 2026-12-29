@@ -20,7 +20,7 @@ export function enter(place, data) {
 export function forgetPlace(first) { way.trail = way.trail.filter(one => one.data?.first !== first); drawBack(); }
 export const backTo = () => {
   const to = way.trail.at(-1);
-  return !to ? "" : { home: t("home"), results: t("results"), shelf: t("shelf"), history: t("searches") }[to.place] ?? to.data.title;
+  return !to ? "" : { home: t("home"), results: t("results"), shelf: t("shelf"), history: t("searches"), features: t("features") }[to.place] ?? to.data.title;
 };
 // The back button of the browser or the phone goes back inside the app first, and leaves it from home.
 let leaving = false;

@@ -39,6 +39,8 @@ export function label() {
   // Beside a page there is room only for the state itself. How to wake it is said elsewhere.
   const key = WORDS[body.dataset.ear] ?? (body.dataset.view === "home" && !memory.free && !$("cards").hasChildNodes() ? "push_talk" : "short_speak"), ear = key === "push_talk" && state.greeting?.tap || (key === "ear_on" && body.hasAttribute("data-held") ? `${t(key)}. ${t("let_go_send")}` : t(key)), resting = reading() ? ear.split(/[.।,]/)[0] : ear;
   const words = mood === "thinking" ? working ? t(working) : waitWords(since) : mood === "speaking" ? t("answering") : resting;
+  $("plainly").textContent = state.hello?.["en-IN"].tap ?? "";
+  $("plainly").classList.toggle("on", key === "push_talk" && words === ear && $("state").lang !== "en-IN");
   if ($("state").textContent !== words) grow(() => { $("state").textContent = words; });
 }
 

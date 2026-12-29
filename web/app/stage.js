@@ -1,10 +1,12 @@
-import { $, button, fly, make, memory, nap, still, t } from "./base.js";
+import { $, button, fly, make, memory, nap, state, still, t } from "./base.js";
 import { cover } from "./covers.js";
 import { hush, setMood } from "./mood.js";
 import { speak } from "./voice.js";
 import { enter, showsAs } from "./trail.js";
 import { clear, view } from "./view.js";
 
+// The name of the app stays in English, and the other languages change below it.
+export const ENGLISH = "en-IN";
 let run = 0;
 export const settleDown = () => { run++; };
 
@@ -15,7 +17,7 @@ export function home() {
   setMood("ready");
   run++;
   const asleep = document.body.dataset.ear === "dozing";
-  Object.assign($("main"), { className: asleep ? "small" : "lit", lang: memory.language, textContent: t(asleep ? "dozing" : "home_title") });
+  Object.assign($("main"), asleep ? { className: "small", lang: memory.language, textContent: t("dozing") } : { className: "lit", lang: ENGLISH, textContent: state.hello?.[ENGLISH].title ?? "Kitabolo" });
 }
 showsAs("home", home);
 

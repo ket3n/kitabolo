@@ -82,8 +82,8 @@ footer { bottom: 58px; gap: 4px; }
 .stack #last.changed .outcome { display: block; overflow: hidden; text-overflow: ellipsis; }
 .stack #lately .word { flex: none; }
 .stack #stage,.stack #stage:has(.found) { bottom: 196px!important; }
-.stack :is(#shelf,#history) { mask: linear-gradient(#0000,#000 34px calc(100% - 230px),#0000 calc(100% - 190px)); }
-.stack :is(#shelf .inside,#history .inside) { padding-bottom: 260px; }
+.stack :is(#shelf,#history,#features) { mask: linear-gradient(#0000,#000 34px calc(100% - 230px),#0000 calc(100% - 190px)); }
+.stack :is(#shelf .inside,#history .inside,#features .inside) { padding-bottom: 260px; }
 .stack #adding { bottom: 196px; }
 @media(max-width:760px) { #tries { gap: 0 11px; }
 #tries .list { gap: 11px; }
@@ -105,7 +105,7 @@ footer { bottom: 58px; gap: 4px; }
 #addbook span { display: block; } }
 @media(prefers-reduced-motion:reduce) { *,*::before,*::after { transition-duration: .01ms!important; } }
 .stack #lately .outcome { flex: 0 1 auto; }
-body:not(.stack) :is(#shelf,#history) { mask: linear-gradient(#0000,#000 34px calc(100% - 200px),#0000 calc(100% - 160px)); }
+body:not(.stack) :is(#shelf,#history,#features) { mask: linear-gradient(#0000,#000 34px calc(100% - 200px),#0000 calc(100% - 160px)); }
 #caption { background: var(--bg); }
 footer:has(#options:not([hidden])) #caption { display: none; }
 #talked .taste { border-top: 0; border-bottom: 1px solid var(--rule); padding-bottom: 6px; }
@@ -168,10 +168,15 @@ footer:has(#live[data-status=working]:not([hidden])) #caption { display: none; }
   #said, [data-view=home]:has(.way) #said { font-size: 20px; }
   #example .try { --w: 62px; }
   #example ol { gap: 11px; }
-  :is(#shelf, #history, #adding) h2 { font-size: 23px; }
+  :is(#shelf, #history, #adding, #features) h2 { font-size: 23px; }
   #shelf h3, #history h3, .articles b, #history b, :is(#standing, #past) > p { font-size: 16px; }
   #shelf .open > small, #shelf .remove, #history :is(small, time, .remove), #addsnote, #places small { font-size: 13px; }
   #addsmore, #places a { font-size: 15px; }
+  #features .inside { width: calc(100% - 48px); padding-top: 26px; }
+  #ableto, #able :is(p, q, .word) { font-size: 16px; }
+  #able { gap: 34px; margin-top: 30px; }
+  #able .sketch { height: 60px; margin-bottom: 10px; }
+  #able h3 { font-size: 20px; }
   .way b { font-size: 17px; }
   .way small, .found small { font-size: 14px; }
   .found .why, .found .bring { font-size: 15px; }
@@ -228,7 +233,7 @@ body:is([data-held], :has(#ear:active)) { user-select: none; -webkit-user-select
 [data-view=home]:not(:has(#cards:not(:empty))) footer { top: calc(var(--split) + 14px); bottom: auto!important; gap: 8px; }
 [data-view=home]:not(:has(#cards:not(:empty))) #main { margin: 0; padding: 0; }
 [data-view=home]:not(:has(#cards:not(:empty))) #main.lit { max-width: none; margin: 0 0 -.3em; padding: 0 .15em .3em; font: 540 clamp(28px, 3.5vw, 50px)/1.24 Page, Anek, serif; }
-[data-view=home]:not(:has(#cards:not(:empty))) #main.lit + #about { display: block!important; max-width: 36em; color: var(--soft); font-size: 18px; line-height: 1.5; text-wrap: balance; }
+[data-view=home]:not(:has(#cards:not(:empty))) #main.lit ~ #about { display: block!important; max-width: 36em; color: var(--soft); font-size: 18px; line-height: 1.5; text-wrap: balance; }
 [data-view=home]:not(:has(#cards:not(:empty))) #speech { flex-wrap: wrap; justify-content: center; gap: 2px 30px; max-width: 430px; font-size: 18px; }
 [data-view=home]:not(:has(#cards:not(:empty))) #addown { display: flex!important; }
 /* A small screen has it in the notice and in Help. */
@@ -252,7 +257,7 @@ body:is([data-held], :has(#ear:active)) { user-select: none; -webkit-user-select
 }
 /* A reader who is back knows what Kitabolo is, so the book to go on with and the books to try take that place. */
 [data-view=home]:not(:has(#cards:not(:empty))):has(#recent:not([hidden])):has(#example:not([hidden])):not(:has(#main.small)) { --split: 24vh; --ring: clamp(92px, 17vh, 190px); }
-[data-view=home]:not(:has(#cards:not(:empty))):has(#recent:not([hidden])):has(#example:not([hidden])):not(:has(#main.small)) #main.lit + #about { display: none!important; }
+[data-view=home]:not(:has(#cards:not(:empty))):has(#recent:not([hidden])):has(#example:not([hidden])):not(:has(#main.small)) #main.lit ~ #about { display: none!important; }
 [data-view=home]:not(:has(#cards:not(:empty))):has(#recent:not([hidden])):has(#example:not([hidden])):not(:has(#main.small)) #recent { margin: 0; }
 [data-view=home]:not(:has(#cards:not(:empty))):has(#recent:not([hidden])):has(#example:not([hidden])):not(:has(#main.small)) #example ol { padding: 5px 24px 8px; }
 @media (max-height: 800px) {
@@ -269,11 +274,11 @@ body:is([data-held], :has(#ear:active)) { user-select: none; -webkit-user-select
 [data-view=home]:has(.way) #live:not([data-status=working]) { display: none; }
 #live { gap: 2px; }
 #live .word { position: relative; min-height: 34px; margin: 0; }
-.switching :is(#stage, footer, header, #shelf, #history, #adding, #asked, #last, #light, #book, #reader) { opacity: .05; pointer-events: none; transition: opacity .15s; }
+.switching :is(#stage, footer, header, #shelf, #history, #features, #adding, #asked, #last, #light, #book, #reader) { opacity: .05; pointer-events: none; transition: opacity .15s; }
 .switching #changing { font-size: 30px; font-weight: 540; }
 @media (max-width: 760px) {
   [data-view=home]:not(:has(#cards:not(:empty))) #stage { padding: 0 26px; }
-  [data-view=home]:not(:has(#cards:not(:empty))) #main.lit + #about { font-size: 15px; line-height: 1.45; text-wrap: pretty; }
+  [data-view=home]:not(:has(#cards:not(:empty))) #main.lit ~ #about { font-size: 15px; line-height: 1.45; text-wrap: pretty; }
   [data-view=home]:not(:has(#cards:not(:empty))) #speech { gap: 0 24px; max-width: 100vw; font-size: 16px; }
   [data-view=read]:is([data-kind]) #live { max-width: none; width: calc(100vw - 22px); padding: 10px 14px 2px; background: var(--bg); box-shadow: 0 -10px 12px 0 var(--bg); }
 }
@@ -281,7 +286,9 @@ body:is([data-held], :has(#ear:active)) { user-select: none; -webkit-user-select
   [data-view=home]:not(:has(#cards:not(:empty))) { --split: 37vh; --ring: clamp(92px, 19vh, 136px); }
   [data-view=home]:not(:has(#cards:not(:empty))) #stage { top: 70px; gap: 5px; }
   [data-view=home]:not(:has(#cards:not(:empty))) #main.lit { font-size: 22px; }
-  [data-view=home]:not(:has(#cards:not(:empty))) #main.lit + #about { font-size: 13.5px; line-height: 1.38; }
+  [data-view=home]:not(:has(#cards:not(:empty))) #main.lit ~ #greets { font-size: 16px; }
+  [data-view=home]:not(:has(#cards:not(:empty))) #plainly { font-size: 13px; }
+  [data-view=home]:not(:has(#cards:not(:empty))) #main.lit ~ #about { font-size: 13.5px; line-height: 1.38; }
   [data-view=home]:not(:has(#cards:not(:empty))) footer { top: calc(var(--split) + 8px); gap: 2px; }
   [data-view=home]:not(:has(#cards:not(:empty))) #dock #ear { margin-bottom: 0; font-size: 17px; }
   [data-view=home]:not(:has(#cards:not(:empty))) #speech { gap: 0 12px; padding: 0 4px; font-size: 14px; }
@@ -303,7 +310,7 @@ body:is([data-held], :has(#ear:active)) { user-select: none; -webkit-user-select
 #app[inert] :is(#dock, header) { opacity: 0; }
 /* A keyboard leaves little room, so only the field and what it needs stay. */
 @media (max-height: 460px) {
-  [data-view=home]:has(#typing:not([hidden])) :is(#main, #said, #about, #ear, #addown, #free, #example, #recent, #tries, #last, #credits) { display: none!important; }
+  [data-view=home]:has(#typing:not([hidden])) :is(#main, #greets, #said, #about, #ear, #addown, #free, #example, #recent, #tries, #last, #credits) { display: none!important; }
   [data-view=home]:has(#typing:not([hidden])) footer { top: 84px!important; bottom: auto!important; }
 }
 @media (max-width: 760px) and (max-height: 700px) {
@@ -311,7 +318,7 @@ body:is([data-held], :has(#ear:active)) { user-select: none; -webkit-user-select
   [data-view=add] #app #adding { inset: 74px 0 82px; padding: 0 28px; }
   .stack[data-view=add] footer { bottom: 14px; }
   #adding[data-state=empty] #blank { --w: 44px; }
-  [data-view=home]:not(:has(#cards:not(:empty))):has(#caption:not(:empty)) :is(#about, #example, #recent, #tries, #last) { display: none!important; }
+  [data-view=home]:not(:has(#cards:not(:empty))):has(#caption:not(:empty)) :is(#about, #greets, #example, #recent, #tries, #last) { display: none!important; }
   [data-view=home]:not(:has(#cards:not(:empty))):has(#caption:not(:empty)) { --split: 21vh; --ring: 84px; }
   [data-view=home] #caption, [data-view=read][data-kind=book] #caption { gap: 0 14px; font-size: 14px; line-height: 1.4; }
   #adding #adds { font-size: 20px; }
@@ -320,6 +327,24 @@ body:is([data-held], :has(#ear:active)) { user-select: none; -webkit-user-select
   #adding #addsnote { margin-top: 8px; }
   #addsline { margin-bottom: 10px; }
 }
-#main.lit, [data-view=home] #state { transition: opacity .26s; }
-#main.lit.fading, [data-view=home] #state.fading { opacity: 0; }
-#app #stage #main.hello:not(:lang(en)), #app #ear #state.hello:not(:lang(en)) { font-family: Hello, Anek, sans-serif; font-weight: 550; }
+#greets, #plainly { display: none; }
+[data-view=home]:not(:has(#cards:not(:empty))) #main.lit ~ #greets { display: block; min-height: 1.5em; color: var(--you); font-size: clamp(18px, 1.7vw, 23px); line-height: 1.5; }
+[data-view=home]:not(:has(#cards:not(:empty))) #plainly { display: block; min-height: 1.3em; font-size: 15px; font-weight: 450; line-height: 1.3; color: var(--soft); opacity: 0; }
+[data-view=home]:not(:has(#cards:not(:empty))) #plainly.on { opacity: 1; }
+#greets, [data-view=home] #state { transition: opacity .26s; }
+#greets.fading, [data-view=home] #state.fading { opacity: 0; }
+#app #stage #greets.hello:not(:lang(en)), #app #ear #state.hello:not(:lang(en)) { font-family: Hello, Anek, sans-serif; font-weight: 550; }
+/* A low screen keeps the link to everything the librarian can do rather than the short text about it. */
+@media (max-height: 760px) {
+  [data-view=home]:not(:has(#cards:not(:empty))) { --split: 160px; }
+  [data-view=home]:not(:has(#cards:not(:empty))) #main.lit ~ #about { display: none!important; }
+  [data-view=home]:not(:has(#cards:not(:empty))):has(#recent:not([hidden])) #main.lit ~ #greets { display: none!important; }
+}
+@media (min-width: 761px) and (max-height: 760px) {
+  [data-view=home]:not(:has(#cards:not(:empty))) #stage { top: 74px; gap: 3px; }
+  [data-view=home]:not(:has(#cards:not(:empty))) #main.lit { font-size: 27px; }
+  [data-view=home]:not(:has(#cards:not(:empty))) #main.lit ~ #greets { font-size: 16px; line-height: 1.4; }
+}
+@media (max-width: 760px) and (min-height: 701px) and (max-height: 860px) {
+  [data-view=home]:not(:has(#cards:not(:empty))):not(:has(#recent:not([hidden]))):not(:has(#main.small)) { --ring: 18vh; }
+}

@@ -1,51 +1,54 @@
 # Kitabolo
 
-[![A reader asks for an adventure story, opens Treasure Island, finds the apple barrel scene, asks a question and hears the page in Hindi and Tamil, then brings a book from the web and adds one of their own](docs/demo.webp)](https://kitabolo.taila2fe1e.ts.net/demo/)
+[![A reader asks for an adventure story and gets a suggestion, opens Treasure Island, saves a spoken note, asks a question and hears the page in Hindi and Tamil, then gets a book from the web and adds one of their own](docs/demo.webp)](https://kitabolo.taila2fe1e.ts.net/demo/)
 
-**Your voice librarian, for English and 10 Indian languages.** Talk to Kitabolo the way you would talk to a librarian. She recommends a book, brings it from the web or opens one of yours, reads it to you in your language and answers your questions along the way.
+**A personal voice librarian, in English and 10 Indian languages.** Tell Kitabolo your mood and she suggests a book that fits, and says why. She brings it from the web or opens your own, turns each page into your language, reads it to you and talks about it with you.
 
-[**Try Kitabolo**](https://kitabolo.taila2fe1e.ts.net/) · [**See all she can do**](https://kitabolo.taila2fe1e.ts.net/#features) · [**Watch the demo with sound**](https://kitabolo.taila2fe1e.ts.net/demo/) (2:53, also [on GitHub](https://github.com/ket3n/kitabolo/releases/tag/demo-3))
-
-## What she does
-
-- **Recommends your next book.** “I have twenty minutes and I want to laugh.” She asks back when she needs to, suggests books and says why each one fits.
-- **Fetches books.** Name a title, a writer, a subject or only a scene you remember. If the book is not on her shelves, she looks for a free edition on Project Gutenberg and brings it in a few seconds, with its original pictures where they may be used. Otherwise she shows where to buy it. She finds articles too.
-- **Opens your own books.** Add an EPUB, a PDF, a text file or a photo of a page.
-- **Translates as you read.** Each page is put into natural sentences in your language, to read yourself or to hear, with every word marked as she speaks.
-- **Dresses every book for its story.** A sea adventure, a ghost story and a fairy tale each get their own paper, letters and ornaments, chosen automatically, and small sketches open the chapters and scenes.
-- **Talks about the book.** Ask what a word means or why someone did that. Tap a character’s name, or ask who they are, and she reminds you from the pages you have already read.
-- **Keeps your thoughts and your place.** Underline a sentence, set a bookmark, or say a note and find it written neatly beside the line.
-- **Listens to your own words.** Turn the page, read slower, change the language, undo. There are no commands to learn.
+[**Try Kitabolo**](https://kitabolo.taila2fe1e.ts.net/) (no login) · [**Watch the demo with sound**](https://kitabolo.taila2fe1e.ts.net/demo/) (2:53, also [on GitHub](https://github.com/ket3n/kitabolo/releases/tag/demo-3)) · [**See all she can do**](https://kitabolo.taila2fe1e.ts.net/#features)
 
 Built for the **Read More Books** track of the [Sarvam Year-End Hackathon](https://www.sarvam.ai/year-end-hackathon).
 
+## Why Kitabolo
+
+People want to read more, but they stop at small hurdles. They don’t know what to pick. The book is only in English, or only a crooked scan. A hard word or a forgotten character breaks the flow, and the book is never opened again. Each hurdle usually means another app or another search.
+
+A good librarian would help with all of it, so that is what Kitabolo is: one voice that stays with you from “what should I read?” to the last page.
+
+## What makes her different
+
+- **She recommends like a person.** Say “I have twenty minutes and I want to laugh.” She asks back when she needs to, gives a reason for each book, and remembers what you like in your browser, where you can see it and remove it.
+- **The book arrives in your language.** A page is translated when you open it, so a book fetched a minute ago can be read or heard in Hindi, Tamil or Odia, with every word marked as she speaks.
+- **Your own books become beautiful.** Give her an EPUB, a PDF, a text file or a photo of a page, even a crooked scan in Hindi. It opens as a clean, designed page that you can translate, hear and ask about.
+- **Every book is dressed for its story.** A sea adventure, a ghost story and a fairy tale each get their own paper, letters and ornaments. Small sketches open chapters and scenes, and the original illustrations appear where they may be used.
+- **She knows how far you have read.** Ask why someone did that, or tap a name to remember who it is. She answers from the pages up to yours, and a second check looks for spoilers and invented details before you hear the answer.
+- **There are no commands to learn.** Hold the button and use your own words: turn the page, read slower, go back to English, undo that.
+- **She writes your notes.** Say a thought aloud and find it written neatly beside the line.
+
 ## Try a reading session
 
-Open the [live app](https://kitabolo.taila2fe1e.ts.net/) without an API key. Tap the librarian in the middle (**Hold to talk**), read what the microphone hears and turn it on. Then hold the button while you talk and let go to send. **Always listen** is for hands-free use. You can also choose **Type** or **Add a book**. Seven books stand ready on the first screen, and **What I can do** shows everything with examples. The hosted app has a daily credit limit. If it is reached, the [recorded demo](https://github.com/ket3n/kitabolo/releases/tag/demo-3) is still available.
+Open the [live app](https://kitabolo.taila2fe1e.ts.net/) without an API key. Tap the librarian in the middle (**Hold to talk**), read what the microphone hears and turn it on. Then hold the button while you talk and let go to send. **Always listen** is for hands-free use, and you can choose **Type** instead of talking. Seven books stand ready on the first screen, and **What I can do** shows everything with examples.
 
-| Try saying | What to look for |
+| Try saying | What happens |
 | --- | --- |
-| “I feel like reading something funny.” | Kitabolo can ask a follow-up question or suggest something from the library. |
 | “Hi.” | She greets you and says what she can do for you. |
-| “Find me a scary story in an old house.” | Books that fit, each with a reason. |
-| “Open the first one.” | Kitabolo opens the first result, and fetches it first if needed. If prompted, choose **Read myself** or **Read to me**. |
-| “मराठीत वाचून दाखव.” | Ask Kitabolo to read in Marathi. Follow the words as it speaks. |
-| “What does this word mean?” | Pause for an explanation. You can also tap a word on the page. Choosing **Type** pauses narration too. |
-| “Who is Silver?” while reading *Treasure Island* | A short reminder from the pages before this one. Tapping the name does the same. |
-| “वो कहानी ढूँढो जिसमें बिल्ली गायब हो जाती है और सिर्फ़ उसकी मुस्कान रह जाती है।” | Find the story where the cat disappears and only its grin remains: look for that page in *Alice’s Adventures in Wonderland*. |
-| “Go on.” | Resume narration. Later, open **My shelf** in the same browser to continue. |
+| “Find me something really funny to read.” | She suggests books, each with a reason, or asks what you are in the mood for. |
+| “Open the first one.” | The book opens on its own paper. If it is not on her shelves, she fetches it first. |
+| “Read it to me in Hindi.” or “मराठीत वाचून दाखव.” | The page changes to that language and she reads it aloud. |
+| “What does this word mean?” | She pauses and explains. You can also tap a word on the page. |
+| “Who is Silver?” while reading *Treasure Island* | A short reminder from the pages up to yours. Tapping the name does the same. |
+| “Note that the captain is hiding from someone.” | The tidied note gets a mark beside that place. |
+| “Go on.” | She picks up where she stopped. Later, **My shelf** in the same browser opens the book at your page. |
 
-The examples are starting points. You can ask in your own words, refine a recommendation or change the pace. **Conversation** shows what Kitabolo heard, how it responded and which actions you can undo.
+These are starting points, so ask in your own words. **Conversation** shows what Kitabolo heard, how she responded and which actions you can undo. The hosted app has a daily credit limit. If it is reached, the [recorded demo](https://github.com/ket3n/kitabolo/releases/tag/demo-3) is still available.
 
 ## More about reading
 
-- **Find a book.** Search by title, author, subject or a remembered scene. Kitabolo checks the local collection and can fetch eligible books from Project Gutenberg. Say “open Indian Home Rule and read it”, and it fetches the book if needed, opens it and starts reading. For books with no known free copy, you can follow a shop link or add your own copy. When the best-known books on a subject are only for sale, it also looks through the catalogue for free ones.
-- **Bring your own reading.** Add an unlocked EPUB, PDF, text file, JPEG or PNG up to 30 MiB. Scanned PDFs can have up to 1,000 pages. Kitabolo processes pages as you go, so only processed pages are searchable.
-- **Start with the story.** On the pages before it, choose **Start story** or say “skip the index” when Kitabolo knows where the story begins.
-- **Read either way.** Turn pages, bookmark a passage and underline text in **Read myself**. In **Read to me**, change the speed, repeat a passage or ask about the open page. Each kind of book has a look of its own, with paper, heading letters and ornaments for adventure and sea stories, horror, fairy tales, romance, detective stories, science fiction and books about India. Page colours include white, pale yellow, old paper, green and night, from the menu or by asking.
-- **Speak a note.** While reading, say “note that the captain is hiding from someone”. The tidied note gets a mark beside that place in the book. Tap the mark to read, change or remove it, or say “show my notes” to list the ones in the open book.
-- **Remember who is who.** For a character, Kitabolo collects the places where the name stands in the pages up to yours, the first ones and the latest, and answers from those. A second check looks for anything that gives away what comes later.
-- **Keep your place.** The browser remembers reading positions, recent searches and preferences. You can inspect and remove preferences in **Conversation**.
+- **Books from the web.** Ask by title, author, subject or anything you remember of the story. If a book is not on her shelves, she looks for a free edition on Project Gutenberg. Say “open Indian Home Rule and read it”, and she fetches it if needed, opens it and starts reading. For books with no known free copy, she shows where to buy them. She finds articles too.
+- **Your own files.** Add an unlocked EPUB, PDF, text file, JPEG or PNG up to 30 MiB. Scanned PDFs can have up to 1,000 pages. Pages are processed as you go, so only processed pages are searchable.
+- **Two ways to read.** Turn pages, bookmark a passage and underline text in **Read myself**. In **Read to me**, change the speed, repeat a passage or ask about the open page. On the pages before the story, choose **Start story** or say “skip the index” when Kitabolo knows where the story begins.
+- **Looks.** There are looks for adventure and sea stories, horror, fairy tales, romance, detective stories, science fiction and books about India. Page colours include white, pale yellow, old paper, green and night, from the menu or by asking.
+- **Notes.** Tap a mark to read, change or remove its note, or say “show my notes” to list the ones in the open book.
+- **Your place.** The browser remembers reading positions, recent searches and preferences.
 
 ### Languages
 
@@ -53,18 +56,20 @@ Hindi, Marathi, Tamil, Bengali, Telugu, Kannada, Gujarati, Punjabi, Malayalam, O
 
 ## How Kitabolo uses Sarvam
 
+Seven Sarvam products work together behind one voice.
+
 The browser sends the reader’s words together with the current screen and recent conversation. The Rust server uses that context to distinguish “the second one” on a results page from “a little slower” during narration. It can answer directly, ask a question, search the collection or return a sequence of reading controls.
 
 | Reading task | Sarvam integration |
 | --- | --- |
 | Hear the reader | **Saaras** (`saaras:v4`) transcribes speech. **Prism** (`sarvam-prism`) helps identify the request and distinguish it from nearby conversation. It also checks that suggested books suit the request, that a tapped word is a character’s name, and that an answer does not run ahead of the reader or add details the pages do not have. For chapter openings and scenes along the way, it picks small drawings from a fixed set, and for a book outside the catalogue it picks the look of its pages. |
 | Write down a note | **Dictate** (`POST /v2/dictate`) turns the recording into a clean note in the language spoken, without the “um”s or the request itself. If it cannot, the words the action planner understood are kept. |
-| Hold a conversation | **Sarvam-105B** (`sarvam-105b`) plans actions, suggests books, introduces results, answers questions, says who a character is and translates text. `gemma4` is a fallback for selected requests. |
-| Find a scene across languages | **EmbeddingGemma 2** (`embeddinggemma-2`) retrieves passages by meaning alongside a local full-text index. **Prism** then compares the likely pages and helps pick the one where the scene takes place. |
+| Hold a conversation | **Sarvam-105B** (`sarvam-105b`) plans actions, suggests books, introduces results, answers questions, says who a character is and translates text. `gemma4`, also from Token Factory, is a fallback for selected requests. |
+| Search books by meaning, across languages | **Token Factory** serves **EmbeddingGemma 2** (`embeddinggemma-2`), which finds passages by meaning alongside a local full-text index in Rust. **Prism** then compares the likely pages. |
 | Read a scan | **Document AI** (`sarvam-vision-v1`) extracts text from page images and scanned PDFs. |
 | Read aloud | **Bulbul** (`bulbul:v4-flash`) produces narration and spoken replies. The browser follows the words during playback. |
 
-Explore the [conversation logic](src/talk.rs), [action planner](src/agent.rs), [book and scene finder](src/finder.rs), [Sarvam client](src/sarvam.rs) and [browser API](docs/api.md).
+Explore the [conversation logic](src/talk.rs), [action planner](src/agent.rs), [book finder](src/finder.rs), [Sarvam client](src/sarvam.rs) and [browser API](docs/api.md).
 
 ## Setup
 
@@ -95,11 +100,11 @@ Open [localhost:4100](http://localhost:4100). To check that the library loaded, 
 
 **Usage costs.** Sarvam requests use your account credits. By default, a local instance has no daily spending cap. To set one, export `KITABOLO_DAILY_RUPEES` before starting the server. Run `cargo run --release -- usage` to inspect recorded usage.
 
-**Optional scene indexing.** With the key set, `cargo run --release -- prepare` prepares the starter books for semantic search in advance. This makes paid embedding requests. Skip it to prepare books on demand.
+**Optional: prepare the books in advance.** With the key set, `cargo run --release -- prepare` makes the starter books ready for search by meaning. This makes paid embedding requests. Skip it to prepare books on demand.
 
 ## What to expect
 
-- Scene matches and recommendations can be approximate. When book options are limited, results can include articles or external links. Check the source and availability before choosing.
+- Recommendations and search results can be approximate. When book options are limited, results can include articles or external links. Check the source and availability before choosing.
 - Answers use the open page, the pages just before it, earlier passages that name a character or share words with the question, and recent conversation. The model can draw on general knowledge and make mistakes. Kitabolo saves a position, not a record of every passage you have read.
 - Speech recognition can miss short language changes or mistake background conversation for a request. You can type the same request or choose the language manually.
 

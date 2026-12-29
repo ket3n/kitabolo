@@ -34,7 +34,7 @@ async function translate(block, code, ahead, signal) {
     }
   } finally { paidNow(); }
 }
-const isPicture = name => /[./]/.test(name), addressOf = name => name.startsWith("/") ? name : `/sketch/${isPicture(name) ? name : `${name}.svg`}`, pictures = new Map();
+const isPicture = name => /[./]/.test(name), addressOf = name => name.startsWith("/") ? name : `/sketch/${isPicture(name) ? name : `${name}.svg`}`, pictures = new Map(), shapes = new Map();
 // A browser keeps few connections open, so pictures leave some of them for the next pages. The newest goes first.
 const waiting = [];
 let loading = 0;
@@ -46,6 +46,7 @@ function ask(name, again = 5) {
     if (waiting.length) ask(...waiting.pop());
     if (pictures.get(name) === here) return;
     pictures.set(name, here);
+    if (here) shapes.set(name, image.naturalWidth / image.naturalHeight);
     document.querySelectorAll("[data-sketch]").forEach(p => { if (p.dataset.picture === name) { draw(p, ...p.dataset.sketch.split("-"), name); trace(p); } });
   };
   image.src = addressOf(name);
@@ -181,6 +182,7 @@ export function draw(p, id, i, name) {
   // Its room is already on the page, so a picture that cannot come leaves a small drawing.
   p.classList.toggle("lost", picture && here === false);
   p.classList.toggle("plate", name.startsWith("/") && here !== false);
+  p.style.setProperty("--shape", shapes.get(name) || "");
   if (here !== undefined && name) p.style.setProperty("--sketch", `url("${addressOf(here ? name : "book")}")`);
 }
 const inked = new Map();

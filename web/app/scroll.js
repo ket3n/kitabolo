@@ -199,8 +199,10 @@ export async function goTo(to) {
 }
 
 function centre(el, smooth = true) {
-  const y = el.getBoundingClientRect().top - box.getBoundingClientRect().top;
-  box.scrollTo({ top: box.scrollTop + y - box.clientHeight * .3, behavior: smooth && !still.matches ? "smooth" : "instant" });
+  const topOf = it => it.getBoundingClientRect().top, y = topOf(el) - topOf(box), high = box.clientHeight, p = el.closest("p.scene, p.head");
+  // The first line under a picture goes lower, so that the whole picture is seen.
+  const above = p && topOf(el) === topOf(p.firstElementChild ?? p) ? Math.min(high * .6, topOf(el) - topOf(p) + 50) : 0;
+  box.scrollTo({ top: box.scrollTop + y - Math.max(high * .3, above), behavior: smooth && !still.matches ? "smooth" : "instant" });
 }
 function here(now) { text.querySelector("p.here")?.classList.remove("here"); now?.classList.add("here"); place(); }
 const isSeen = el => { const it = el.getBoundingClientRect(), all = box.getBoundingClientRect(); return it.bottom > all.top && it.top < all.bottom; };

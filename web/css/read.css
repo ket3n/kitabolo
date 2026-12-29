@@ -47,9 +47,10 @@ body:not([data-view=read]) :is(#reader, #book) { display: none; }
 @keyframes ink { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
 @keyframes pen { from { background-size: 0 1.5px; background-position: calc(50% - 60px) 72%; } 50% { background-size: 120px 1.5px; background-position: 50% 72%; } to { background-size: 0 1.5px; background-position: calc(50% + 60px) 72%; } }
 [data-kind=book] #text p.drawn::after { height: 104px; margin-top: 9px; }
-[data-kind=book] #text p.pictured::after, [data-kind=book] #text p.scene::before { height: 270px; }
+[data-kind=book] #text p.pictured::after, [data-kind=book] #text p.scene::before { --tall: min(270px, 28vh); height: var(--tall); }
 [data-kind=book] #text p.scene::before { margin: 14px 0 18px; }
 [data-kind=book] #text p.scene.slight::before { height: 104px; }
+[data-kind=book] #text p.plate:not(.lost, .drawing)::before, [data-kind=book] #text p.plate:not(.lost, .drawing).head::after { width: min(100%, var(--tall) * var(--shape, 9)); margin-inline: auto; }
 [data-kind=book] :is(#text, .flow) p.pictured::after, [data-kind=book] :is(#text, .flow) p.scene::before { background: color-mix(in srgb, var(--cloth) 22%, var(--ink)); }
 [data-paper=night] :is(#text, .flow) p.pictured::after, [data-paper=night] :is(#text, .flow) p.scene::before { mask: none; background: var(--sketch) center / contain no-repeat; filter: invert(1) sepia(.25) brightness(.72); }
 /* Pictures with greys or colours of their own. White paper in them takes the colour of the page. */

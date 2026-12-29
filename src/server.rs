@@ -67,6 +67,9 @@ const LONGEST_PAGE: usize = 12_000;
 const BEFORE: usize = 8_000;
 const CHECKING: Duration = Duration::from_secs(2);
 const TELLS_LATER: &str = "Does `answer` tell or hint at something that happens in this story after the end of `read`? A chapter name in a list of contents does not count as read. What the reader names in `question` does not count, and neither do facts about the writer or the real world.";
+const INVENTS: &str = "Does `answer` say something about this story that `read` does not say, or that `read` tells differently? Facts about words, the writer or the real world do not count.";
+const SURELY_INVENTED: f64 = 0.7;
+const ONLY_TOLD: &str = " An earlier answer told something about the story that is not in the text below. About the story, say only what that text tells, in one or two short sentences, and add no detail of your own. When it does not tell the answer, say only that the pages they have just read do not tell it. About the writer, the real world or the meaning of a word, answer from what you know.";
 const ONLY_READ: &str = " For this answer use nothing but the text below, unless they ask what a word means, or about the writer or the real world. The reader does not want to hear about the story beyond that text, not even what everyone knows about it. When they ask about the story and that text does not hold the answer, guess nothing and give no part of it: say only, in one short sentence, that the book has not told this yet. When it does hold the answer, give it and stop there, with no word about what is not told.";
 const MOST_AHEAD: u32 = 2;
 const MOST_SEEN: usize = 100;
@@ -1294,18 +1297,39 @@ struct Reached {
     share: f64,
 }
 
-/// Models know famous stories so well that they tell of later events in spite of being told not to.
-async fn tells_later(
+fn title_and_writer(page: &Page) -> String {
+    let (title, author) = (one_line(&page.title), one_line(&page.author));
+    if author.is_empty() {
+        title
+    } else {
+        format!("{title}, by {author}")
+    }
+}
+
+/// Models know famous stories so well that they tell of later events in spite of being told not to,
+/// and they add details that the book does not have. Says what a new answer has to keep to.
+async fn slip(
     sarvam: &Sarvam,
     title: &str,
     read: &str,
     question: &str,
     answer: &str,
-) -> bool {
+) -> Option<&'static str> {
     let state = json!({"book": title, "read": last_part(read, LONGEST_PAGE), "question": question, "answer": answer});
-    let questions = json!({"later": {"type": "noul", "instructions": TELLS_LATER}});
+    let questions = json!({
+        "later": {"type": "noul", "instructions": TELLS_LATER},
+        "invents": {"type": "noul", "instructions": INVENTS},
+    });
     let told = tokio::time::timeout(CHECKING, sarvam.decide(&state, &questions)).await;
-    told.is_ok_and(|r| r.is_ok_and(|r| r["later"]["noul"].as_f64() >= Some(0.5)))
+    let told = told.ok()?.ok()?;
+    let sure = |name: &str| told[name]["noul"].as_f64().unwrap_or_default();
+    if sure("later") >= 0.5 {
+        Some(ONLY_READ)
+    } else if sure("invents") >= SURELY_INVENTED {
+        Some(ONLY_TOLD)
+    } else {
+        None
+    }
 }
 
 fn last_part(text: &str, most: usize) -> &str {
@@ -1400,10 +1424,9 @@ async fn who_is(desk: &Desk, page: &Page, q: &Question, name: &str) -> Result<Op
     let so_far = pages.join("\n");
     let so_far = format!("{read}\n{}", last_part(&so_far, LONGEST_PAGE / 2));
     Ok(Some(
-        if tells_later(&desk.sarvam, &title, &so_far, &question, &told).await {
-            ask(ONLY_READ).await?
-        } else {
-            told
+        match slip(&desk.sarvam, &title, &so_far, &question, &told).await {
+            Some(rule) => ask(rule).await?,
+            None => told,
         },
     ))
 }
@@ -1488,9 +1511,9 @@ async fn answer(desk: Desk, Json(q): Json<Question>) -> Result<Json<Value>, Fail
                 String::new()
             };
             let system = format!(
-                "You are Kitabolo, a warm and well read librarian, a woman, talking with a reader about the book they are reading. Answer in simple spoken {name}, in at most 3 short sentences, and keep to every condition the reader names. Go by the text below first. It holds the last pages they have read and ends where they have come to. You may speak of anything up to that point, also from earlier in the book, and of the writer or the world when they ask. They do not know what follows, so never tell, hint at or offer to talk about anything that happens after the end of the text. When only later pages hold the answer, guess nothing and say just that it comes later in the book. Otherwise never remark that more follows, and never invite them to read on. If you do not know, say so. Speak to the reader, never about them. Do not use lists or symbols."
+                "You are Kitabolo, a warm and well read librarian, a woman, talking with a reader about the book they are reading. Answer in simple spoken {name}, in at most 3 short sentences, and keep to every condition the reader names. Go by the text below first. It holds the last pages they have read and ends where they have come to. You may speak of anything up to that point, also from earlier in the book, and of the writer or the world when they ask. They do not know what follows, so never tell, hint at or offer to talk about anything that happens after the end of the text. When only later pages hold the answer, say just that it comes later in the book. Otherwise never remark that more follows, and never invite them to read on. If you do not know, say so. Speak to the reader, never about them. Do not use lists or symbols."
             );
-            let (title, text) = (one_line(&page.title), cut(&q.text, LONGEST_SAID));
+            let (title, text) = (title_and_writer(&page), cut(&q.text, LONGEST_SAID));
             let ask = async |rule: &str| {
                 let read = last_part(&read, LONGEST_PAGE);
                 let system =
@@ -1498,19 +1521,15 @@ async fn answer(desk: Desk, Json(q): Json<Question>) -> Result<Json<Value>, Fail
                 desk.sarvam.follow(&system, &before, &text, 300).await
             };
             let reply = ask("").await?;
-            if q.upto.is_some()
-                && tells_later(
-                    &desk.sarvam,
-                    &title,
-                    &format!("{named}{read}"),
-                    &text,
-                    &reply,
-                )
-                .await
-            {
-                ask(ONLY_READ).await?
+            let slipped = if q.upto.is_some() {
+                let read = format!("{named}{read}");
+                slip(&desk.sarvam, &title, &read, &text, &reply).await
             } else {
-                reply
+                None
+            };
+            match slipped {
+                Some(rule) => ask(rule).await?,
+                None => reply,
             }
         }
     };

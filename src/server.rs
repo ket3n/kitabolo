@@ -332,7 +332,12 @@ async fn go(
                 .map_or(0, |n| n + 1)
         };
         return Ok(Json(json!(found.map(|(id, s)| {
-            json!({"id": id, "scene": s.line, "heading": s.heading, "top": top(id, s.line)})
+            match desk.app.shelf.heading_before(id, s.line) {
+                Some((id, line)) => json!({"id": id, "scene": line, "heading": line, "top": line}),
+                None => {
+                    json!({"id": id, "scene": s.line, "heading": s.heading, "top": top(id, s.line)})
+                }
+            }
         }))));
     }
     let found = desk.app.shelf.go(&page, &to, place.scene);
@@ -1538,6 +1543,7 @@ async fn page(desk: Desk, Param(id): Param<u32>) -> Response {
         Ok(page) => {
             let mut told = desk.opened(&page);
             desk.illustrate(&page, &mut told).await;
+            told["drawn_at"] = desk.scene_at(&page).into();
             Json(told).into_response()
         }
         Err(_) => Fail(No::Missing.into()).into_response(),

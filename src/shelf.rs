@@ -37,6 +37,9 @@ const MOST_ADDED: usize = 40;
 /// All fetched books and articles together.
 const MOST_FETCHED: u64 = 1 << 30;
 const LARGEST_BOOK: usize = 20 << 20;
+const PAGES_APART: u32 = 4;
+const FURTHEST: u32 = 200;
+const LONG_ENOUGH: usize = 150;
 /// Articles share the numbers of fetched books, above every Gutenberg number.
 const ARTICLES: u32 = 150_000;
 const MOST_ARTICLES: usize = 20_000;
@@ -275,7 +278,9 @@ impl Page {
     fn under_heading(&self, from: usize) -> Option<usize> {
         let all = self.headings();
         if self.named.is_none() {
-            return Some(all.into_iter().find(|&at| at >= from)? + 1);
+            let below = all.into_iter().find(|&at| at >= from)? + 1;
+            // A heading at the foot of a page has its words on the next.
+            return Some(below.min(self.text.lines().count() - 1));
         }
         let begins = |at: usize| at == 0 || !all.contains(&(at - 1));
         let mut at = all.iter().copied().find(|&at| at >= from && begins(at))?;
@@ -1079,6 +1084,43 @@ impl Shelf {
         (title, self.go(page, "next", Some(at)).map(|next| next.0))
     }
 
+    /// The heading that stands at the foot of the page before, if these are the first words of a page.
+    pub fn heading_before(&self, id: u32, line: usize) -> Option<(u32, usize)> {
+        let before = self.page(id.checked_sub(1).filter(|_| line == 0)?)?;
+        let first = self.page(id)?.first;
+        let (last, all) = (before.text.lines().count(), before.headings());
+        let top = (0..last).rev().take_while(|n| all.contains(n)).last()?;
+        (before.first == first).then_some((id - 1, top))
+    }
+
+    /// A paragraph that can have a drawing on a page far from any heading: the first words of a story
+    /// without chapters, and then one in every few pages.
+    pub fn scene_at(&self, page: &Page) -> Option<usize> {
+        if page.url.is_some() || page.scan || page.state != "ready" || !page.headings().is_empty() {
+            return None;
+        }
+        let headed = |id: &u32| self.page(*id).is_some_and(|p| !p.headings().is_empty());
+        let begins = |from: usize| {
+            let mut lines = page.text.lines().enumerate().skip(from);
+            lines.find(|(_, l)| {
+                let first = l.trim_start_matches(['“', '"', '‘', '\'']);
+                l.chars().count() > LONG_ENOUGH && first.starts_with(char::is_uppercase)
+            })
+        };
+        let far = page.first.max(page.id.saturating_sub(FURTHEST))..page.id;
+        if let Some(chapter) = far.rev().find(headed) {
+            let apart = (page.id - chapter).is_multiple_of(PAGES_APART);
+            return begins(0).filter(|_| apart).map(|l| l.0);
+        }
+        let (start, line) = self.start(&Found {
+            title: page.title.clone(),
+            range: page.first..page.first + page.of,
+        });
+        let apart = page.id >= start && (page.id - start).is_multiple_of(PAGES_APART);
+        let from = if page.id == start { line } else { 0 };
+        begins(from).filter(|_| apart).map(|l| l.0)
+    }
+
     pub fn start(&self, book: &Found) -> (u32, usize) {
         let own = Self::own_book(book.range.start).and_then(|id| self.own(id));
         if let Some(scan) = own.filter(|m| m.is_scan()) {
@@ -1087,7 +1129,9 @@ impl Shelf {
         }
         let first = self.page(book.range.start).filter(|p| p.named.is_some());
         if let Some((id, story)) = first.and_then(|page| self.story(&page)) {
-            return (id, story.line);
+            return self
+                .heading_before(id, story.line)
+                .unwrap_or((id, story.line));
         }
         let texts: Vec<String> = book
             .range
@@ -1096,7 +1140,8 @@ impl Shelf {
             .filter_map(|id| Some(self.page(id)?.text))
             .collect();
         let (page, line) = opening(&texts.iter().map(String::as_str).collect::<Vec<_>>());
-        (book.range.start + page as u32, line)
+        let id = book.range.start + page as u32;
+        self.heading_before(id, line).unwrap_or((id, line))
     }
 }
 
@@ -1224,6 +1269,37 @@ mod tests {
         let page = shelf.page(Shelf::first_of_own(plain) + 2).unwrap();
         assert_eq!((page.named.clone(), page.headings()), (None, vec![0]));
         assert!(empty_shelf(dir.path()).page(from).unwrap().named.is_some());
+    }
+
+    #[test]
+    fn a_story_opens_at_a_heading_left_on_the_page_before() {
+        let dir = tempfile::tempdir().unwrap();
+        let shelf = empty_shelf(dir.path());
+        let entry = |text: String| {
+            std::fs::write(dir.path().join("added/1.txt"), text).unwrap();
+            shelf.added.lock().unwrap().clear();
+            let first = Shelf::first_added(1);
+            (first, shelf.page(first).unwrap())
+        };
+        let told = "The sea was calm that day and nobody spoke of the storm to come. ";
+        let preface = told.repeat(32);
+        let (first, page) = entry(format!(
+            "{preface}\n\nCHAPTER I\n\n{}",
+            format!("{}\n\n", told.repeat(10)).repeat(40)
+        ));
+        let top = page.text.lines().count() - 1;
+        assert_eq!(shelf.heading_before(first + 1, 0), Some((first, top)));
+        assert_eq!(shelf.heading_before(first + 1, 1), None);
+        let found = Found {
+            title: page.title.clone(),
+            range: first..first + page.of,
+        };
+        assert_eq!(shelf.start(&found), (first, top));
+        let drawn = |n: u32| shelf.scene_at(&shelf.page(first + n).unwrap());
+        assert_eq!(
+            (0..9).map(drawn).collect::<Vec<_>>(),
+            [None, None, None, None, Some(0), None, None, None, Some(0)]
+        );
     }
 
     #[test]

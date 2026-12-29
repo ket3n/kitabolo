@@ -47,7 +47,7 @@ The browser sends the reader’s words together with the current screen and rece
 
 | Reading task | Sarvam integration |
 | --- | --- |
-| Hear the reader | **Saaras** (`saaras:v4`) transcribes speech. **Prism** (`sarvam-prism`) helps identify the request and distinguish it from nearby conversation. It also checks that suggested books suit the request. For a chapter opening, it picks a small drawing from a fixed set, and for a book outside the catalogue it picks the look of its pages. |
+| Hear the reader | **Saaras** (`saaras:v4`) transcribes speech. **Prism** (`sarvam-prism`) helps identify the request and distinguish it from nearby conversation. It also checks that suggested books suit the request. For chapter openings and scenes along the way, it picks small drawings from a fixed set, and for a book outside the catalogue it picks the look of its pages. |
 | Hold a conversation | **Sarvam-105B** (`sarvam-105b`) plans actions, suggests books, introduces results, answers questions and translates text. `gemma4` is a fallback for selected requests. |
 | Find a scene across languages | **EmbeddingGemma 2** (`embeddinggemma-2`) retrieves passages by meaning alongside a local full-text index. **Prism** then compares the likely pages and helps pick the one where the scene takes place. |
 | Read a scan | **Document AI** (`sarvam-vision-v1`) extracts text from page images and scanned PDFs. |
@@ -100,7 +100,7 @@ Open [localhost:4100](http://localhost:4100). To check that the library loaded, 
 | --- | --- |
 | Browser | The shelf, reading positions, bookmarks, underlines, preferences, recent searches and up to 100 requests. Clearing site data removes the browser key used to access your uploads. |
 | Kitabolo server | Uploaded books, scanned PDFs and cached articles, book pictures, translations and generated speech. Spoken replies can be cached too. |
-| Sarvam | Requests can include recent turns, book titles, preferences, page text and images needed for transcription, indexing, translation, explanations, narration or choosing a chapter drawing or the look of a book. This includes text from books you add. See [Document AI data retention](https://docs.sarvam.ai/doc-ai/resources/data-retention). |
+| Sarvam | Requests can include recent turns, book titles, preferences, page text and images needed for transcription, indexing, translation, explanations, narration or choosing drawings or the look of a book. This includes text from books you add. See [Document AI data retention](https://docs.sarvam.ai/doc-ai/resources/data-retention). |
 | Project Gutenberg | The server fetches books and their pictures from a mirror, so your browser does not contact it. |
 | Search providers | Search terms can go to Wikimedia sites, StoryWeaver and configured web search providers. |
 

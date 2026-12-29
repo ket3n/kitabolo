@@ -119,6 +119,7 @@ const PAGES_TO_FIRST: usize = 40;
 const SURELY_DRAWN: f64 = 0.45;
 const LOOKED_AT: u32 = 3;
 const LEAST_TOLD: usize = 200;
+const PAGES_WITHOUT_REPEAT: u32 = 10;
 const MOST_TOLD: usize = 1500;
 
 /// Stands between the lines of a poem while it is translated.
@@ -578,9 +579,23 @@ impl Desk {
         }
     }
 
-    /// The drawing that suits the chapter named in paragraph `at`, chosen once and then kept.
+    /// Where a page far from any heading can have a small drawing, in a book without pictures of its own.
+    pub fn scene_at(&self, page: &Page) -> Option<usize> {
+        let shelf = &self.app.shelf;
+        let pictured = shelf
+            .gutenberg(page.id)
+            .is_some_and(|b| self.app.plates.any(b));
+        if pictured || pictures::has(page) || title_at(page).is_some() {
+            return None;
+        }
+        shelf.scene_at(page)
+    }
+
+    /// The drawing that suits what begins in paragraph `at`, chosen once and then kept.
     pub async fn sketch(&self, page: &Page, at: usize) -> Result<Option<String>> {
-        if !(heads(page).contains(&at) || title_at(page) == Some(at)) || page.url.is_some() {
+        let scene = self.scene_at(page) == Some(at);
+        if !(heads(page).contains(&at) || title_at(page) == Some(at) || scene) || page.url.is_some()
+        {
             return Ok(None);
         }
         let own = self.app.shelf.gutenberg(page.id).is_some_and(|book| {
@@ -590,6 +605,46 @@ impl Desk {
         if own || pictures::on_page(page).iter().any(|(i, _)| *i == at) {
             return Ok(None);
         }
+        let Some(told) = self.told_from(page, at) else {
+            return Ok(None);
+        };
+        let file = self.sketch_file(page, &told);
+        if let Some(kept) = self.app.saved.read(&file) {
+            let kept = String::from_utf8_lossy(&kept).into_owned();
+            return Ok(Some(kept).filter(|k| k != "none"));
+        }
+        let near = if scene {
+            self.drawn_before(page)
+        } else {
+            Vec::new()
+        };
+        let options: serde_json::Map<String, Value> = SKETCHES
+            .iter()
+            .filter(|(name, _)| !near.iter().any(|n| n == name))
+            .map(|(name, about)| (name.to_string(), (*about).into()))
+            .collect();
+        let part = if scene {
+            "part of the story"
+        } else {
+            "chapter"
+        };
+        let ask = format!(
+            "Which small drawing suits the beginning of this {part} best, going by where it takes place and what happens in it?"
+        );
+        let questions =
+            json!({"sketch": {"type": "choice", "instructions": ask, "criteria": options}});
+        let state = json!({"chapter": told});
+        let reply = self.sarvam.decide(&state, &questions).await?;
+        let best = reply["sketch"]["choice"].as_str().unwrap_or("none");
+        let sure = reply["sketch"]["probabilities"][best].as_f64() >= Some(SURELY_DRAWN);
+        let known = SKETCHES.iter().any(|(name, _)| *name == best);
+        let best = if sure && known { best } else { "none" };
+        self.app
+            .save(Shelf::own_book(page.id), &file, best.as_bytes())?;
+        Ok(Some(best.to_owned()).filter(|b| b != "none"))
+    }
+
+    fn told_from(&self, page: &Page, at: usize) -> Option<String> {
         let mut told: String = page.text.lines().skip(at).collect::<Vec<_>>().join("\n");
         if title_at(page) == Some(at) {
             // The first page is mostly names and contents, so the story itself is read from the next.
@@ -600,31 +655,29 @@ impl Desk {
             told.extend(["\n", &next.map(|p| p.text).unwrap_or_default()]);
         }
         let told = one_line(&told[..told.floor_char_boundary(MOST_TOLD)]);
-        if told.len() < LEAST_TOLD {
-            return Ok(None);
-        }
-        let own_book = Shelf::own_book(page.id);
-        let name = format!("{}.txt", key(&["sketch-1", &told]));
-        let file = self.app.folder(own_book).join(name);
-        if let Some(kept) = self.app.saved.read(&file) {
-            let kept = String::from_utf8_lossy(&kept).into_owned();
-            return Ok(Some(kept).filter(|k| k != "none"));
-        }
-        let options: serde_json::Map<String, Value> = SKETCHES
-            .iter()
-            .map(|(name, about)| (name.to_string(), (*about).into()))
-            .collect();
-        let ask = "Which small drawing suits the beginning of this chapter best, going by where it takes place and what happens in it?";
-        let questions =
-            json!({"sketch": {"type": "choice", "instructions": ask, "criteria": options}});
-        let state = json!({"chapter": told});
-        let reply = self.sarvam.decide(&state, &questions).await?;
-        let best = reply["sketch"]["choice"].as_str().unwrap_or("none");
-        let sure = reply["sketch"]["probabilities"][best].as_f64() >= Some(SURELY_DRAWN);
-        let known = SKETCHES.iter().any(|(name, _)| *name == best);
-        let best = if sure && known { best } else { "none" };
-        self.app.save(own_book, &file, best.as_bytes())?;
-        Ok(Some(best.to_owned()).filter(|b| b != "none"))
+        Some(told).filter(|t| t.len() >= LEAST_TOLD)
+    }
+
+    fn sketch_file(&self, page: &Page, told: &str) -> PathBuf {
+        let name = format!("{}.txt", key(&["sketch-1", told]));
+        self.app.folder(Shelf::own_book(page.id)).join(name)
+    }
+
+    /// The drawings that were chosen for the last pages, so that the next one is another.
+    fn drawn_before(&self, page: &Page) -> Vec<String> {
+        let pages = page.first.max(page.id.saturating_sub(PAGES_WITHOUT_REPEAT))..page.id;
+        let pages = pages.filter_map(|id| self.app.shelf.page(id));
+        let kept = pages.flat_map(|page| {
+            let mut at = heads(&page);
+            at.extend(self.scene_at(&page));
+            let files = at.into_iter().filter_map(|at| {
+                let told = self.told_from(&page, at)?;
+                self.app.saved.read(&self.sketch_file(&page, &told))
+            });
+            files.collect::<Vec<_>>()
+        });
+        let kept = kept.map(|name| String::from_utf8_lossy(&name).into_owned());
+        kept.filter(|name| name != "none").collect()
     }
 
     /// The look that suits a book. The catalogue knows it for most, and others are asked about once.

@@ -49,6 +49,7 @@ body:not([data-view=read]) :is(#reader, #book) { display: none; }
 [data-kind=book] #text p.drawn::after { height: 104px; margin-top: 9px; }
 [data-kind=book] #text p.pictured::after, [data-kind=book] #text p.scene::before { height: 270px; }
 [data-kind=book] #text p.scene::before { margin: 14px 0 18px; }
+[data-kind=book] #text p.scene.slight::before { height: 104px; }
 [data-kind=book] :is(#text, .flow) p.pictured::after, [data-kind=book] :is(#text, .flow) p.scene::before { background: color-mix(in srgb, var(--cloth) 22%, var(--ink)); }
 [data-paper=night] :is(#text, .flow) p.pictured::after, [data-paper=night] :is(#text, .flow) p.scene::before { mask: none; background: var(--sketch) center / contain no-repeat; filter: invert(1) sepia(.25) brightness(.72); }
 /* Pictures with greys or colours of their own. White paper in them takes the colour of the page. */
@@ -110,6 +111,7 @@ body:not([data-view=read]) :is(#reader, #book) { display: none; }
 /* On paper with a texture of its own, a picture lies on it like ink. Read to me fades its paragraphs, where this cannot work. */
 [data-kind=book] #app:not([data-paper=night]) .flow p.plate:not(.lost, .drawing).head::after, [data-kind=book] #app:not([data-paper=night]) .flow p.plate:not(.lost, .drawing).scene::before { background-color: #0000; background-blend-mode: normal; mix-blend-mode: multiply; }
 .flow p.scene::before { height: calc(var(--row) * (9 - var(--less, 0))); transform: scale(.92); break-inside: avoid; break-after: avoid; }
+.flow p.scene.slight::before { height: calc(var(--row) * 4); transform: none; }
 .low .flow p.drawn::after { height: calc(var(--row) * 3); }
 .low .flow p.pictured::after { height: calc(var(--row) * max(2, 5 - var(--less, 0))); }
 .flow p.rest { padding: calc(var(--row) * .5) 0; break-inside: avoid; }

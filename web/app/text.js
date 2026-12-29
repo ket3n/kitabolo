@@ -82,7 +82,7 @@ async function fetchPage(id, code, again, ahead, signal) {
   });
   // `raw` holds the paragraphs that are still in the language of the book.
   const block = { id, page, state: page.state, paras: page.parts.flat(), heads: new Set(page.heads ?? []), trouble: null, late: false, raw: new Set(), drawings: new Map() };
-  block.begins = page.url || page.state !== "ready" ? [] : page.title_at != null ? [page.title_at] : [...block.heads].filter(i => !block.heads.has(i + 1)).slice(0, MOST_DRAWN);
+  block.begins = page.url || page.state !== "ready" ? [] : page.title_at != null ? [page.title_at] : [...block.heads].filter(i => !block.heads.has(i + 1)).slice(0, MOST_DRAWN).concat(page.drawn_at ?? []);
   const drawn = drawings(block, signal);
   if (page.state !== "ready" || page.language === code) { await drawn; return block; }
   block.paras.forEach((_, i) => block.raw.add(i));
@@ -163,7 +163,7 @@ export function setting(block, i) {
     return CHAPTER.test(words) ? { words: name.replace(CHAPTER, "$1\n"), look: `${look} parted`, drawing } : { words: name, look, drawing };
   }
   if (STARS.test(words)) return { words: STARS.test(before) ? "" : words, look: "rest" };
-  const drawing = block.drawings?.get(i), scene = !drawing ? "" : drawing.startsWith("/") ? " scene plate" : " scene";
+  const drawing = block.drawings?.get(i), scene = !drawing ? "" : drawing.startsWith("/") ? " scene plate" : isPicture(drawing) ? " scene" : " scene slight";
   const letter = written(block.paras[i], block.heads.has(i - 1), before);
   if (letter) return { words: together(words.replaceAll("\v", "\n")), look: `${letter}${scene}`, drawing };
   if (words.includes("\v")) return { words: words.replaceAll("\v", "\n"), look: `verse${scene}`, drawing };

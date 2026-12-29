@@ -105,6 +105,12 @@ impl Plates {
         Ok(places)
     }
 
+    /// Whether a book that was opened before has pictures of its own.
+    pub fn any(&self, book: u32) -> bool {
+        let known = self.known.lock().unwrap();
+        known.get(&book).is_some_and(|places| !places.at.is_empty())
+    }
+
     /// Whether a book that was opened before has a picture at this paragraph.
     pub fn stands_at(&self, book: u32, page: u32, line: usize) -> bool {
         let known = self.known.lock().unwrap();

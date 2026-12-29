@@ -1,6 +1,6 @@
 [package]
 name = "kitabolo"
-description = "A personal librarian you talk to: finds your next book, keeps your shelf and reads to you in Indian languages"
+description = "A voice librarian: recommends and fetches books, translates and reads them to you, and answers questions in 10 Indian languages and English"
 version = "0.1.0"
 license = "MIT"
 repository = "https://github.com/ket3n/kitabolo"

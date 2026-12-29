@@ -4,7 +4,7 @@
 
 **A personal voice librarian, in English and 10 Indian languages.** Tell Kitabolo your mood and she suggests a book that fits, and says why. She brings it from the web or opens your own, turns each page into your language, reads it to you and talks about it with you.
 
-[**Try Kitabolo**](https://kitabolo.taila2fe1e.ts.net/) (no login) · [**Watch the demo with sound**](https://kitabolo.taila2fe1e.ts.net/demo/) (3:44, also [on GitHub](https://github.com/ket3n/kitabolo/releases/tag/demo-4)) · [**See all she can do**](https://kitabolo.taila2fe1e.ts.net/#features)
+[**Try Kitabolo**](https://kitabolo.taila2fe1e.ts.net/) (no login) · [**Watch the demo with sound**](https://kitabolo.taila2fe1e.ts.net/demo/) (3:44, one live session without cuts and then more features; the reader’s lines were recorded beforehand; also [on GitHub](https://github.com/ket3n/kitabolo/releases/tag/demo-4)) · [**See all she can do**](https://kitabolo.taila2fe1e.ts.net/#features)
 
 Built for the **Read More Books** track of the [Sarvam Year-End Hackathon](https://www.sarvam.ai/year-end-hackathon).
 

@@ -6,7 +6,7 @@
 
 [**Try Kitabolo**](https://kitabolo.taila2fe1e.ts.net/) (no login) · [**Watch the demo with sound**](https://kitabolo.taila2fe1e.ts.net/demo/) (3:44, one live session without cuts and then more features; the reader’s lines were recorded beforehand; also [on GitHub](https://github.com/ket3n/kitabolo/releases/tag/demo-4)) · [**See all she can do**](https://kitabolo.taila2fe1e.ts.net/#features)
 
-Built for the **Read More Books** track of the [Sarvam Year-End Hackathon](https://www.sarvam.ai/year-end-hackathon).
+**Powered by [Sarvam AI](https://www.sarvam.ai).** Built for the **Read More Books** track of the [Sarvam Year-End Hackathon](https://www.sarvam.ai/year-end-hackathon).
 
 ## Why Kitabolo
 
@@ -18,6 +18,7 @@ A good librarian would help with all of it, so that is what Kitabolo is: one voi
 
 - **She recommends like a person.** Say “I have twenty minutes and I want to laugh.” She asks back when she needs to, says why a book fits you, and remembers what you like in your browser, where you can see it and remove it.
 - **The book arrives in your language.** A page is translated when you open it, so a book fetched a minute ago can be read or heard in Hindi, Tamil or Odia, with every word marked as she speaks.
+- **Indian stories in their own words.** Premchand’s *ईदगाह*, Tagore’s *কাবুলিওয়ালা*, Fakir Mohan Senapati’s *ରେବତୀ* and Gurajada Apparao’s *దిద్దుబాటు* are one tap away on the first screen. Read or hear them in the original or in your language, or ask her to look for others on Wikisource.
 - **Your own books become beautiful.** Give her an EPUB, a PDF, a text file or a photo of a page, even a crooked scan in Hindi. It opens as a clean, designed page that you can translate, hear and ask about.
 - **Books are dressed for their story.** A sea adventure, a ghost story and a fairy tale each get their own paper, letters and ornaments. Small sketches open chapters and scenes, and the original illustrations appear where they may be used.
 - **She knows how far you have read.** Ask why someone did that, or tap a name to remember who it is. She answers from the pages up to yours, and a second check looks out for spoilers and invented details.
@@ -26,12 +27,13 @@ A good librarian would help with all of it, so that is what Kitabolo is: one voi
 
 ## Try a reading session
 
-Open the [live app](https://kitabolo.taila2fe1e.ts.net/) without an API key. Tap the librarian in the middle (**Hold to talk**), read what the microphone hears and turn it on. Then hold the button while you talk and let go to send. **Always listen** is for hands-free use, and you can choose **Type** instead of talking. Seven books stand ready on the first screen, and **What I can do** shows everything with examples.
+Open the [live app](https://kitabolo.taila2fe1e.ts.net/) without an API key. Tap the librarian in the middle (**Hold to talk**), read what the microphone hears and turn it on. Then hold the button while you talk and let go to send. **Always listen** is for hands-free use, and you can choose **Type** instead of talking. Four Indian stories and seven classics stand ready on the first screen, and **What I can do** shows everything with examples.
 
 | Try saying | What happens |
 | --- | --- |
 | “Hi.” | She greets you and says what she can do for you. |
 | “Find me something really funny to read.” | She suggests books and says why they fit, or asks what you are in the mood for. |
+| “मुझे प्रेमचंद की ईदगाह सुनाओ” | She finds the original Hindi story and offers it. |
 | “Open the first one.” | The book opens on its own paper. If it is not on her shelves, she fetches it first. |
 | “Read it to me in Hindi.” or “मराठीत वाचून दाखव.” | The page changes to that language and she reads it aloud. |
 | “What does this word mean?” | She pauses and explains. You can also tap a word on the page. |

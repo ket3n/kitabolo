@@ -24,7 +24,7 @@ EVENT: what happens in that scene of the first book, in two sentences as its aut
 WORDS: 15 single English words likely printed on that exact page of the original text: character names, objects, actions, old-fashioned words the author would use
 QUOTE: a short line you remember from that page, or NONE";
 
-const SUGGEST: &str = "A reader wants a book. They may speak any Indian language or English, and may say a title from any country in any script. Leave out words that only ask you to find, open or read it aloud, and see whether what is left is the title of a book: often it is then a single name or word that means little by itself. If they say a title, output exactly that book first, also when it is new or you do not know it, then books like it. If they name a writer, output that writer's best books. If they name a type, a subject, a person or a place, or share a feeling, choose well-loved books that suit it: books about that very subject, never the like of it in another country, or stories and poems in which it matters most. If they leave the choice to you, choose a mix of easy and gripping favourites. Choose books from any country, India included, and mostly ones written before 1925, because those are free to read. If the best-known books for this wish are newer, add up to 3 of those. Leave out any that has little to do with the wish, even if fewer than 8 are left. Never choose a book only because its title has the same word. Output exactly four lines:
+const SUGGEST: &str = "A reader wants a book. They may speak any Indian language or English, and may say a title from any country in any script. Leave out words that only ask you to find, open or read it aloud, and see whether what is left is the title of a book: often it is then a single name or word that means little by itself. If they say a title, output exactly that book first, also when it is new or you do not know it, then books like it. If they name a writer, output that writer's best books. If they name a type, a subject, a person or a place, or share a feeling, choose well-loved books that suit it, and for a mood only those known for it: books about that very subject, never the like of it in another country, or stories and poems in which it matters most. If they leave the choice to you, choose a mix of easy and gripping favourites. Choose books from any country, India included, and mostly ones written before 1925, because those are free to read. If the best-known books for this wish are newer, add up to 3 of those. How much time they have says little about the choice, because a longer book can be read in parts. Leave out any that has little to do with the wish, even if fewer than 8 are left. Never choose a book only because its title has the same word. Output exactly four lines:
 SCENE: what the reader wants, in plain simple English
 NAMED: yes if their words are, or contain, the title of one book, otherwise no
 WRITER: the writer whose name they said, as it is written in English, or NONE if they said no writer
@@ -32,7 +32,7 @@ BOOKS: up to 8 real books as Title by Author, best first, separated by |";
 
 const SUBJECTS: &str = "A reader wants a book. Name the subjects under which a library catalogue made before 1925 would list such books. Output only 4 to 6 plain English words, separated by commas: first the place, if there is one, as the name of the country or town and never as an adjective, then the topics and persons. Never name a kind of writing, such as history, biography or fiction, unless the wish is only about that.";
 
-const CHOOSE: &str = "A reader wants a book. Below are numbered books that they can read free. Output the numbers of up to 5 that suit the wish best, best first, separated by commas. Prefer books that a reader of today would enjoy, by writers who lived what they write about. Give fewer rather than a weak one: leave out those about another country, people or subject that only shares a word with the wish. If none suits the wish, output 0.";
+const CHOOSE: &str = "A reader wants a book. Below are numbered books that they can read free. Output the numbers of up to 5 that suit the wish best, best first, separated by commas. Prefer books that a reader of today would enjoy, by writers who lived what they write about. Give fewer rather than a weak one: leave out those about another country, people or subject that only shares a word with the wish. When the wish names a mood, the whole book must leave the reader in it. If none suits the wish, output 0.";
 
 const KNOWN: &str = "A note about this reader, which is not a wish. Use it only to choose between books that suit the wish, leave out what they do not want unless the wish names it, and do not suggest again what they lately read:";
 
@@ -46,7 +46,7 @@ const NAMES_WRITER: &str = "Does the reader say the name of the writer whose boo
 
 const WRITER: &str = "A reader asks for a book. Output only the name of the writer that they say, as it is written in English. If they say no writer, output NONE.";
 
-const SUITS: &str = "truly suit this reader's `wish`? A book that only shares a word with the wish, or is about another country, people or time than the wish names, does not suit it.";
+const SUITS: &str = "how it ends. Would a librarian who has read it recommend it for this reader's `wish`? A book that only shares a word with the wish, or is about another country, people or time than the wish names, does not suit it.";
 
 const REAL: &str = "Did the person in `writer` write a published book with the title in `title`?";
 
@@ -74,6 +74,8 @@ const ALSO_SHOWS: f64 = 0.4;
 const PAGE_BYTES: usize = 3000;
 /// Below this a book only shares a word with the wish.
 const HARDLY_SUITS: f64 = 0.1;
+const WELL_SUITS: f64 = 0.5;
+const WEAK_BESIDE_A_GOOD_ONE: f64 = 0.33;
 /// A longer title is a list that the model did not separate.
 const LONGEST_NAME: usize = 300;
 /// How many books from the catalogue the model chooses from.
@@ -375,15 +377,30 @@ fn where_it_begins(order: &[(Option<u32>, f64)]) -> Option<u32> {
     Some(id)
 }
 
+/// What to do when not one of the books suits the wish.
+#[derive(Clone, Copy)]
+enum Unsuited {
+    Kept,
+    Dropped,
+}
+
 /// The books that clearly suit go before the doubtful ones.
-fn keep_suiting<T>(books: Vec<T>, answers: &Value) -> Vec<T> {
+fn keep_suiting<T>(books: Vec<T>, answers: &Value, unsuited: Unsuited) -> Vec<T> {
     let score = |n: usize| answers[format!("b{n}")]["noul"].as_f64().unwrap_or(0.0);
     if (0..books.len()).all(|n| score(n) < HARDLY_SUITS) {
-        return books;
+        return match unsuited {
+            Unsuited::Kept => books,
+            Unsuited::Dropped => Vec::new(),
+        };
     }
+    let least = if (0..books.len()).any(|n| score(n) >= WELL_SUITS) {
+        WEAK_BESIDE_A_GOOD_ONE
+    } else {
+        HARDLY_SUITS
+    };
     let told = books.into_iter().enumerate().map(|(n, b)| (score(n), b));
-    let suiting = told.filter(|(sure, _)| *sure >= HARDLY_SUITS);
-    let (clear, doubtful): (Vec<_>, Vec<_>) = suiting.partition(|(sure, _)| *sure >= 0.5);
+    let suiting = told.filter(|(sure, _)| *sure >= least);
+    let (clear, doubtful): (Vec<_>, Vec<_>) = suiting.partition(|(sure, _)| *sure >= WELL_SUITS);
     clear.into_iter().chain(doubtful).map(|(_, b)| b).collect()
 }
 
@@ -714,7 +731,13 @@ impl Finder<'_> {
     }
 
     /// The books without those that have nothing to do with the wish. All of them when that cannot be told.
-    async fn suiting<T>(&self, wish: &str, books: Vec<T>, name: impl Fn(&T) -> String) -> Vec<T> {
+    async fn suiting<T>(
+        &self,
+        wish: &str,
+        books: Vec<T>,
+        name: impl Fn(&T) -> String,
+        unsuited: Unsuited,
+    ) -> Vec<T> {
         let named: Map<String, Value> = books
             .iter()
             .enumerate()
@@ -723,13 +746,16 @@ impl Finder<'_> {
         let questions: Map<String, Value> = named
             .keys()
             .map(|key| {
-                let ask = format!("Does the book `books.{key}` {SUITS}");
+                let ask = format!("Think of what happens in the book `books.{key}` and {SUITS}");
                 (key.clone(), json!({"type": "noul", "instructions": ask}))
             })
             .collect();
         let (state, questions) = (json!({"wish": wish, "books": named}), questions.into());
         let told = timeout(EXTRA_WAIT, self.sarvam.decide(&state, &questions)).await;
-        keep_suiting(books, &told.ok().and_then(Result::ok).unwrap_or_default())
+        match told {
+            Ok(Ok(told)) => keep_suiting(books, &told, unsuited),
+            _ => books,
+        }
     }
 
     async fn real(&self, title: &str, author: &str) -> bool {
@@ -907,7 +933,7 @@ impl Finder<'_> {
             let chosen = picked(&reply, list.len(), MOST_SUGGESTED);
             let chosen = chosen.into_iter().map(|n| list[n]).collect();
             let name = |e: &&Entry| format!("{} by {}", e.title, e.author);
-            let chosen = self.suiting(request, chosen, name).await;
+            let chosen = self.suiting(request, chosen, name, Unsuited::Dropped).await;
             let (here, away) = self.selected(answer, chosen.into_iter());
             let picks = self.starts(request, &here).await?;
             Ok::<_, anyhow::Error>(Some((picks, away)))
@@ -949,7 +975,7 @@ impl Finder<'_> {
         let mut books: Vec<_> = plan.books.iter().collect();
         if !plan.named && books.len() > 1 {
             let name = |b: &&(String, String)| format!("{} by {}", b.0, b.1);
-            books = self.suiting(request, books, name).await;
+            books = self.suiting(request, books, name, Unsuited::Kept).await;
         }
         for (n, (title, author)) in books.into_iter().enumerate() {
             let wanted = first && plan.named && n == 0;
@@ -1294,15 +1320,25 @@ mod tests {
     fn drops_books_that_only_share_a_word_with_the_wish() {
         let books = || vec!["Freedom's Battle", "Owen Glyndwr", "The Light of Asia"];
         let told = json!({"b0": {"noul": 0.9}, "b1": {"noul": 0.03}, "b2": {"noul": 0.06}});
-        assert_eq!(keep_suiting(books(), &told), ["Freedom's Battle"]);
-        let last = json!({"b0": {"noul": 0.2}, "b1": {"noul": 0.03}, "b2": {"noul": 0.9}});
         assert_eq!(
-            keep_suiting(books(), &last),
+            keep_suiting(books(), &told, Unsuited::Kept),
+            ["Freedom's Battle"]
+        );
+        let last = json!({"b0": {"noul": 0.4}, "b1": {"noul": 0.03}, "b2": {"noul": 0.9}});
+        assert_eq!(
+            keep_suiting(books(), &last, Unsuited::Kept),
             ["The Light of Asia", "Freedom's Battle"]
         );
+        let weak = json!({"b0": {"noul": 0.2}, "b1": {"noul": 0.03}, "b2": {"noul": 0.9}});
+        assert_eq!(
+            keep_suiting(books(), &weak, Unsuited::Kept),
+            ["The Light of Asia"]
+        );
+        let unsure = json!({"b0": {"noul": 0.2}, "b1": {"noul": 0.03}, "b2": {"noul": 0.4}});
+        assert_eq!(keep_suiting(books(), &unsure, Unsuited::Kept).len(), 2);
         let none = json!({"b0": {"noul": 0.02}, "b1": {"noul": 0.03}, "b2": {"noul": 0.06}});
-        assert_eq!(keep_suiting(books(), &none), books());
-        assert_eq!(keep_suiting(books(), &Value::Null), books());
+        assert_eq!(keep_suiting(books(), &none, Unsuited::Kept), books());
+        assert!(keep_suiting(books(), &none, Unsuited::Dropped).is_empty());
     }
 
     #[test]

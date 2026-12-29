@@ -16,4 +16,4 @@ Output exactly four lines:
 DO: TALK, ASK or LOOK
 SAY: what you say to the reader, or NONE with LOOK
 CHOICES: with ASK, two or three kinds of story or subjects to pick from, never titles or writers, each at most 4 words in {language}, separated by |. Otherwise NONE
-WISH: with LOOK, only what they want to read, without words such as find or open, in one line in {language}, with every detail they gave in this conversation, also how much time they have, and nothing they did not say. Keep "like" before a book they only compare with. Add the word article only when they asked for an article, news or facts, never because they have little time. Otherwise NONE
+WISH: with LOOK, only what they want to read, without words such as find or open, in one line in {language}, with every detail they gave in this conversation, also how much time they have, and nothing they did not say: no example, title or writer that they did not name themselves. Keep "like" before a book only when they compared with it. Add the word article only when they asked for an article, news or facts, never because they have little time. Otherwise NONE

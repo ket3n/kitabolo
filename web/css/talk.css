@@ -8,6 +8,8 @@
 #tries .list { display: flex; gap: 22px; }
 #tries .lead { color: var(--soft); }
 #tries .help { min-width: 44px; min-height: 44px; color: var(--ink); font-weight: 560; text-decoration: underline 1px color-mix(in srgb,var(--ink) 34%,transparent); text-underline-offset: 5px; }
+.powered { display: inline-flex; align-items: center; min-height: 44px; color: var(--soft); font-size: 15px; text-decoration: none; }
+.powered:is(:hover, :focus-visible) { color: var(--you); text-decoration: underline; text-underline-offset: 5px; }
 #tries .help:hover { color: var(--you); text-decoration: underline 2px var(--you); }
 footer:is(:has(#caption:not(:empty)),:has(#typing:not([hidden])),:has(#options:not([hidden]))) #tries { display: none; }
 #caption { min-height: 44px; padding: 4px 14px; box-shadow: none; background: none; }

@@ -147,6 +147,7 @@ function tap(key, said) {
   act(key, said, step);
 }
 
+const powered = () => Object.assign(make("a", "Powered by Sarvam AI", "powered"), { href: "https://www.sarvam.ai", target: "_blank", rel: "noopener", lang: "en" });
 export function hint() {
   const place = spot(), heard = body.dataset.ear === "on", keys = (HERE[place] ?? []).filter(works);
   tries.hidden = ["ask", "features"].includes(place);
@@ -161,7 +162,7 @@ export function hint() {
       return word;
     }));
     const help = place === "home" ? button(t("features"), showFeatures, "help") : button(t("short_help"), () => show("can", help), "help");
-    tries.replaceChildren(...asleep ? [make("span", t("dozing").replace(/^[^.।]*[.।]\s*/, ""), "lead")] : [...keys.length ? [make("span", t(heard ? "short_lead" : "short_tap"), "lead"), list] : [], help]);
+    tries.replaceChildren(...asleep ? [make("span", t("dozing").replace(/^[^.।]*[.।]\s*/, ""), "lead")] : [...keys.length ? [make("span", t(heard ? "short_lead" : "short_tap"), "lead"), list] : [], help, ...place === "home" ? [powered()] : []]);
   }
   fit();
 }

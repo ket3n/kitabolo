@@ -1,9 +1,9 @@
+use crate::lock::Mutex;
 use anyhow::{Context, Result, ensure};
 use reqwest::Response;
 use std::{
     fs::File,
     path::{Path, PathBuf},
-    sync::Mutex,
     time::SystemTime,
 };
 
@@ -83,7 +83,7 @@ impl Store {
         if let Some(folder) = file.parent() {
             std::fs::create_dir_all(folder)?;
         }
-        let mut size = self.size.lock().unwrap();
+        let mut size = self.size.lock();
         let before = std::fs::metadata(file).map_or(0, |m| m.len());
         write_whole(file, bytes)?;
         *size = (*size + bytes.len() as u64).saturating_sub(before);
@@ -91,7 +91,7 @@ impl Store {
     }
 
     pub fn full(&self) -> bool {
-        *self.size.lock().unwrap() > self.most
+        *self.size.lock() > self.most
     }
 
     /// Makes room for a while, so that not every new file has to look for old ones.
@@ -103,7 +103,7 @@ impl Store {
         files.sort_by_key(|f| f.2);
         let enough = self.most / 5 * 4;
         for (file, bytes, _) in files {
-            let mut size = self.size.lock().unwrap();
+            let mut size = self.size.lock();
             if *size <= enough {
                 break;
             }
@@ -118,7 +118,7 @@ impl Store {
         if !folder.exists() {
             return Ok(());
         }
-        let mut size = self.size.lock().unwrap();
+        let mut size = self.size.lock();
         let bytes = size_of(folder)?;
         std::fs::remove_dir_all(folder)?;
         *size = size.saturating_sub(bytes);
@@ -148,7 +148,7 @@ mod tests {
         store.tidy().unwrap();
         let left: Vec<u32> = (0..6).filter(|n| file(*n).exists()).collect();
         assert_eq!(left, [0, 3, 4, 5]);
-        assert_eq!(*store.size.lock().unwrap(), 80);
+        assert_eq!(*store.size.lock(), 80);
     }
 
     #[test]
@@ -160,12 +160,12 @@ mod tests {
         store.write(&folder.join("a.json"), &[0; 30]).unwrap();
         store.write(&folder.join("a.json"), &[0; 10]).unwrap();
         store.write(&own.join("b.wav"), &[0; 50]).unwrap();
-        assert_eq!(*store.size.lock().unwrap(), 60);
+        assert_eq!(*store.size.lock(), 60);
         let again = Store::open(folder.clone(), 1000).unwrap();
-        assert_eq!(*again.size.lock().unwrap(), 60);
+        assert_eq!(*again.size.lock(), 60);
         again.remove_folder(&own).unwrap();
         again.remove_folder(&own).unwrap();
-        assert_eq!(*again.size.lock().unwrap(), 10);
+        assert_eq!(*again.size.lock(), 10);
     }
 
     #[tokio::test]

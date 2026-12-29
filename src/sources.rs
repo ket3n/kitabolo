@@ -1,6 +1,7 @@
 use crate::{
     desk::{LANGUAGES, minutes},
     import::html_text,
+    lock::Mutex,
     sarvam::Sarvam,
     store::bounded,
 };
@@ -11,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex},
+    sync::Arc,
     time::{Duration, Instant},
 };
 use tokio::time::{sleep, timeout};
@@ -197,7 +198,7 @@ impl Sources {
     /// Remembers recent searches, because the open sites turn away an app that repeats itself.
     async fn search(&self, url: &str, query: &[(&str, &str)]) -> Result<Value> {
         let name = format!("{url} {query:?}");
-        if let Some((at, known)) = self.recent.lock().unwrap().get(&name)
+        if let Some((at, known)) = self.recent.lock().get(&name)
             && at.elapsed() < STILL_FRESH
         {
             return Ok(known.clone());
@@ -207,7 +208,7 @@ impl Sources {
         if lists.iter().all(|l| l.as_array().is_none_or(Vec::is_empty)) {
             return Ok(reply);
         }
-        let mut recent = self.recent.lock().unwrap();
+        let mut recent = self.recent.lock();
         if recent.len() >= MOST_REMEMBERED {
             recent.clear();
         }

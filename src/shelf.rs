@@ -9,6 +9,7 @@ use crate::{
         Book, FEW, Library, OPENING_PAGES, Spot, Story, TOLD, front_matter, is_heading,
         listed_headings, opening, split_pages, starts_front_part, story,
     },
+    lock::Mutex,
     scan::Turns,
     setup::MIRROR,
     sources::Article,
@@ -23,7 +24,7 @@ use std::{
     io::{Read, Seek, SeekFrom},
     ops::Range,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::Arc,
     time::Duration,
 };
 
@@ -92,7 +93,7 @@ struct Added {
     names: Option<Names>,
 }
 
-/// The headings of a book, and the first one that follows a heading which was not found.
+/// The headings of a book, and the first of them that follows a heading which was not found.
 type Names = Arc<(Vec<Spot>, Option<Spot>)>;
 
 /// Headings that only the book's own list of contents tells, together with the few numbered ones.
@@ -523,7 +524,7 @@ impl Shelf {
         }
         if id >= MINE {
             let (book, n) = ((id - MINE) / ROOM, (id - MINE) % ROOM);
-            let own = self.mine.lock().unwrap().get(&book)?.clone();
+            let own = self.mine.lock().get(&book)?.clone();
             let sheet = own.sheets.get(n as usize);
             let (text, language) = match sheet {
                 Some(Sheet::Ready { text, language }) => (text.clone(), language),
@@ -567,12 +568,12 @@ impl Shelf {
     }
 
     fn names(&self, book: &Book) -> Option<Names> {
-        if let Some(names) = self.names.lock().unwrap().get(&book.first) {
+        if let Some(names) = self.names.lock().get(&book.first) {
             return names.clone();
         }
         let pages = book.range().filter_map(|id| Some(self.library.page(id)?.0));
         let names = names_in(&pages.collect::<Vec<_>>());
-        self.names.lock().unwrap().insert(book.first, names.clone());
+        self.names.lock().insert(book.first, names.clone());
         names
     }
 
@@ -589,7 +590,7 @@ impl Shelf {
     }
 
     fn on_disk(&self, id: u32) -> Option<Arc<Added>> {
-        if let Some(book) = self.added.lock().unwrap().get(&id) {
+        if let Some(book) = self.added.lock().get(&id) {
             return Some(book.clone());
         }
         let mut book = if id >= ARTICLES {
@@ -621,7 +622,7 @@ impl Shelf {
             book.names = names_in(&book.pages.iter().map(String::as_str).collect::<Vec<_>>());
         }
         let book = Arc::new(book);
-        let mut added = self.added.lock().unwrap();
+        let mut added = self.added.lock();
         if added.len() >= MOST_ADDED {
             added.clear();
         }
@@ -643,7 +644,6 @@ impl Shelf {
         };
         self.mine
             .lock()
-            .unwrap()
             .iter()
             .filter(|(_, m)| m.owner == reader)
             .map(|(&id, m)| found(id, m))
@@ -653,7 +653,7 @@ impl Shelf {
     /// The book made from the same file before, if the reader still has it, and whether files are still
     /// read that way.
     pub fn known(&self, reader: &str, file: &str) -> Option<(u32, bool)> {
-        let all = self.mine.lock().unwrap();
+        let all = self.mine.lock();
         let books = all.iter();
         let same = books.filter(|(_, m)| m.owner == reader && m.file == file);
         let newest = same.max_by_key(|(_, m)| m.made)?;
@@ -662,7 +662,7 @@ impl Shelf {
 
     /// Refuses a new book of this many bytes when the reader or the server has no room for it.
     pub fn admit(&self, reader: &str, bytes: u64) -> Result<()> {
-        Self::room_for(&self.mine.lock().unwrap(), reader, bytes)
+        Self::room_for(&self.mine.lock(), reader, bytes)
     }
 
     fn room_for(all: &BTreeMap<u32, Arc<Mine>>, reader: &str, bytes: u64) -> Result<()> {
@@ -730,7 +730,7 @@ impl Shelf {
 
     /// Keeps a book with its text, or with its PDF if it is a scan.
     fn store(&self, own: Mine, content: &[u8]) -> Result<u32> {
-        let mut all = self.mine.lock().unwrap();
+        let mut all = self.mine.lock();
         let same = |id: u32| std::fs::read(self.own_file(id)).is_ok_and(|t| t == content);
         let mut theirs = all.iter().filter(|(_, m)| m.owner == own.owner);
         if let Some((&id, old)) = theirs.find(|(id, m)| {
@@ -767,7 +767,7 @@ impl Shelf {
     }
 
     pub fn own(&self, book: u32) -> Option<Arc<Mine>> {
-        self.mine.lock().unwrap().get(&book).cloned()
+        self.mine.lock().get(&book).cloned()
     }
 
     /// The sheet behind a page, or none if the page is not part of a scan.
@@ -779,7 +779,7 @@ impl Shelf {
     /// Notes what became of a sheet. Fails if the book was removed meanwhile.
     pub fn set_sheet(&self, id: u32, sheet: Sheet) -> Result<()> {
         let book = Self::own_book(id).context(No::Missing)?;
-        let mut all = self.mine.lock().unwrap();
+        let mut all = self.mine.lock();
         let mut own = (**all.get(&book).context(No::Missing)?).clone();
         let place = own.sheets.get_mut(((id - MINE) % ROOM) as usize);
         *place.context(No::Missing)? = sheet;
@@ -805,7 +805,7 @@ impl Shelf {
         own_book: Option<u32>,
         write: impl FnOnce() -> Result<T>,
     ) -> Result<T> {
-        let all = self.mine.lock().unwrap();
+        let all = self.mine.lock();
         ensure!(
             own_book.is_none_or(|book| all.contains_key(&book)),
             No::Missing
@@ -814,7 +814,7 @@ impl Shelf {
     }
 
     pub fn remove(&self, reader: &str, id: u32) -> Result<()> {
-        let mut all = self.mine.lock().unwrap();
+        let mut all = self.mine.lock();
         ensure!(all.get(&id).is_some_and(|m| m.owner == reader), No::Missing);
         all.remove(&id);
         std::fs::remove_file(self.own.join(format!("{id}.json")))?;
@@ -849,11 +849,7 @@ impl Shelf {
 
     pub fn page_for(&self, reader: &str, id: u32) -> Option<Page> {
         if let Some(book) = Self::own_book(id) {
-            self.mine
-                .lock()
-                .unwrap()
-                .get(&book)
-                .filter(|m| m.owner == reader)?;
+            self.mine.lock().get(&book).filter(|m| m.owner == reader)?;
         }
         self.page(id)
     }
@@ -884,24 +880,24 @@ impl Shelf {
     }
 
     fn room_to_fetch(&self) -> Result<()> {
-        ensure!(*self.fetched.lock().unwrap() < MOST_FETCHED, No::Room);
+        ensure!(*self.fetched.lock() < MOST_FETCHED, No::Room);
         Ok(())
     }
 
     fn keep_fetched(&self, name: &str, bytes: &[u8]) -> Result<()> {
         write_whole(&self.folder.join(name), bytes)?;
-        *self.fetched.lock().unwrap() += bytes.len() as u64;
+        *self.fetched.lock() += bytes.len() as u64;
         Ok(())
     }
 
     pub fn article(&self, url: &str) -> Option<u32> {
-        let id = *self.articles.lock().unwrap().get(url)?;
+        let id = *self.articles.lock().get(url)?;
         Some(Self::first_added(id))
     }
 
     /// Keeps an article and returns its first page.
     pub fn keep_article(&self, article: &Article) -> Result<u32> {
-        let mut all = self.articles.lock().unwrap();
+        let mut all = self.articles.lock();
         if let Some(id) = all.get(&article.url) {
             return Ok(Self::first_added(*id));
         }
@@ -984,7 +980,7 @@ impl Shelf {
             self.library.search(query, k + 4, within)
         } else if within.start >= MINE {
             let id = (within.start - MINE) / ROOM;
-            let Some(book) = self.mine.lock().unwrap().get(&id).cloned() else {
+            let Some(book) = self.mine.lock().get(&id).cloned() else {
                 return Vec::new();
             };
             let end = book.ends.last().copied().unwrap_or(0);
@@ -1286,7 +1282,7 @@ mod tests {
         let shelf = empty_shelf(dir.path());
         let entry = |text: String| {
             std::fs::write(dir.path().join("added/1.txt"), text).unwrap();
-            shelf.added.lock().unwrap().clear();
+            shelf.added.lock().clear();
             let first = Shelf::first_added(1);
             (first, shelf.page(first).unwrap())
         };
@@ -1323,7 +1319,7 @@ mod tests {
         let old = shelf.keep("asha", "f1", book("Notice. The lamp.")).unwrap();
         let mut mine = (*shelf.own(old).unwrap()).clone();
         mine.made = 0;
-        shelf.mine.lock().unwrap().insert(old, Arc::new(mine));
+        shelf.mine.lock().insert(old, Arc::new(mine));
         assert_eq!(shelf.known("asha", "f1"), Some((old, false)));
         let new = shelf.keep("asha", "f1", book("The lamp.")).unwrap();
         assert_ne!(new, old);
@@ -1333,7 +1329,7 @@ mod tests {
         let same = shelf.keep("asha", "f2", book("Unchanged.")).unwrap();
         let mut mine = (*shelf.own(same).unwrap()).clone();
         mine.made = 0;
-        shelf.mine.lock().unwrap().insert(same, Arc::new(mine));
+        shelf.mine.lock().insert(same, Arc::new(mine));
         assert_eq!(shelf.keep("asha", "f2", book("Unchanged.")).unwrap(), same);
         assert_eq!(shelf.known("asha", "f2"), Some((same, true)));
         assert_eq!(

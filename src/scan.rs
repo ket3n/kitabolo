@@ -2,6 +2,7 @@ use crate::{
     desk::Desk,
     import,
     limits::Stop,
+    lock::Mutex,
     sarvam::{Gone, SEE_PRICE, Unsure},
     shelf::{No, Sheet, Shelf},
 };
@@ -10,7 +11,7 @@ use futures::{StreamExt, stream};
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
-    sync::{Arc, Mutex},
+    sync::Arc,
 };
 use tokio::sync::{OwnedMutexGuard, Semaphore};
 
@@ -24,7 +25,7 @@ pub struct Turns(Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>);
 impl Turns {
     pub async fn take(&self, name: String) -> OwnedMutexGuard<()> {
         let turn = {
-            let mut all = self.0.lock().unwrap();
+            let mut all = self.0.lock();
             all.retain(|_, turn| Arc::strong_count(turn) > 1);
             all.entry(name).or_default().clone()
         };
@@ -54,16 +55,16 @@ impl Default for Scans {
 
 impl Scans {
     pub fn forget(&self, book: u32) {
-        self.open_at.lock().unwrap().remove(&book);
+        self.open_at.lock().remove(&book);
         self.stop(book);
     }
 
     pub fn stop(&self, book: u32) {
-        self.whole.lock().unwrap().remove(&book);
+        self.whole.lock().remove(&book);
     }
 
     fn reading_whole(&self, book: u32) -> bool {
-        self.whole.lock().unwrap().contains(&book)
+        self.whole.lock().contains(&book)
     }
 }
 
@@ -153,7 +154,7 @@ impl Desk {
 
     pub fn open_at(&self, id: u32) {
         if let Some(book) = Shelf::own_book(id) {
-            self.app.scans.open_at.lock().unwrap().insert(book, id);
+            self.app.scans.open_at.lock().insert(book, id);
         }
     }
 
@@ -165,7 +166,7 @@ impl Desk {
                 return;
             };
             for next in id + 1..=id + most {
-                let here = desk.app.scans.open_at.lock().unwrap().get(&book) == Some(&id);
+                let here = desk.app.scans.open_at.lock().get(&book) == Some(&id);
                 let there = desk.app.shelf.sheet(next).is_some();
                 if !here || !there || desk.read_sheet(next, false).await.is_err() {
                     return;
@@ -176,7 +177,7 @@ impl Desk {
 
     /// Reads every page that is left, once the reader has agreed to the price.
     pub fn read_whole(&self, book: u32) {
-        if !self.app.scans.whole.lock().unwrap().insert(book) {
+        if !self.app.scans.whole.lock().insert(book) {
             return;
         }
         let desk = self.clone();

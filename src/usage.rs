@@ -1,3 +1,4 @@
+use crate::lock::Mutex;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -5,7 +6,6 @@ use std::{
     fs::OpenOptions,
     io::Write,
     path::{Path, PathBuf},
-    sync::Mutex,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -44,7 +44,7 @@ impl Usage {
             rupees,
             ok,
         };
-        let _turn = self.turn.lock().unwrap();
+        let _turn = self.turn.lock();
         if let Err(error) = self.write(&step) {
             eprintln!("The usage could not be noted: {error}");
         }

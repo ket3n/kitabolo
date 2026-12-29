@@ -3,6 +3,7 @@ use crate::{
     finder::{Finder, Pick},
     library::{VERSE, is_sign},
     limits::{Kind, Limits, Visitor},
+    lock::Mutex,
     looks::LOOKS,
     meaning::Meaning,
     pictures,
@@ -24,7 +25,7 @@ use std::{
     collections::{HashMap, VecDeque},
     ops::Range,
     path::{Path, PathBuf},
-    sync::{Arc, LazyLock, Mutex, Weak},
+    sync::{Arc, LazyLock, Weak},
     time::Duration,
 };
 use tokio::sync::{OnceCell, Semaphore};
@@ -309,9 +310,8 @@ impl App {
         let folder = self.folder(Some(own_book));
         self.texts
             .lock()
-            .unwrap()
             .retain(|file, _| !file.starts_with(&folder));
-        let mut replies = self.replies.lock().unwrap();
+        let mut replies = self.replies.lock();
         replies.0.retain(|r| r.own_book != Some(own_book));
         self.saved.remove_folder(&folder)
     }
@@ -355,7 +355,7 @@ impl Desk {
     }
 
     pub fn said(&self, reply: &str, own_book: Option<u32>) {
-        let mut replies = self.app.replies.lock().unwrap();
+        let mut replies = self.app.replies.lock();
         replies.add(Reply {
             reader: self.reader.clone(),
             text: one_line(reply),
@@ -367,7 +367,7 @@ impl Desk {
     pub fn may_say(&self, text: &str, code: &str) -> Option<Option<u32>> {
         let text = one_line(text);
         let label = LABELS.get(code)?.values().any(|l| l == &text);
-        let replies = self.app.replies.lock().unwrap();
+        let replies = self.app.replies.lock();
         let reply = replies.find(&self.reader, &text).map(|r| r.own_book);
         reply.or(label.then_some(None))
     }
@@ -416,7 +416,7 @@ impl Desk {
             .folder(own_book)
             .join(format!("{}.json", key(&parts)));
         let cell = {
-            let mut texts = self.app.texts.lock().unwrap();
+            let mut texts = self.app.texts.lock();
             if texts.len() >= MOST_TEXTS {
                 texts.retain(|_, text| Arc::strong_count(text) > 1);
             }

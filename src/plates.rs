@@ -1,6 +1,7 @@
 use crate::{
     desk::{digest, heads},
     library::front_matter,
+    lock::Mutex,
     scan::Turns,
     setup::MIRROR,
     shelf::{Page, Shelf},
@@ -12,7 +13,7 @@ use std::{
     collections::{BTreeMap, HashMap},
     ops::Range,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::Arc,
     time::{Duration, Instant},
 };
 use tokio::sync::Semaphore;
@@ -75,11 +76,11 @@ impl Plates {
 
     /// The illustrations of a book, read once from its illustrated edition and then kept.
     pub async fn places(&self, shelf: &Shelf, book: u32, pages: Range<u32>) -> Result<Arc<Places>> {
-        if let Some(places) = self.known.lock().unwrap().get(&book) {
+        if let Some(places) = self.known.lock().get(&book) {
             return Ok(places.clone());
         }
         let _turn = self.turns.take(book.to_string()).await;
-        if let Some(places) = self.known.lock().unwrap().get(&book) {
+        if let Some(places) = self.known.lock().get(&book) {
             return Ok(places.clone());
         }
         let file = self.folder.join(format!("places/{book}.json"));
@@ -101,26 +102,26 @@ impl Plates {
             }
         };
         let places = Arc::new(places);
-        self.known.lock().unwrap().insert(book, places.clone());
+        self.known.lock().insert(book, places.clone());
         Ok(places)
     }
 
     /// Whether a book that was opened before has pictures of its own.
     pub fn any(&self, book: u32) -> bool {
-        let known = self.known.lock().unwrap();
+        let known = self.known.lock();
         known.get(&book).is_some_and(|places| !places.at.is_empty())
     }
 
     /// Whether a book that was opened before has a picture at this paragraph.
     pub fn stands_at(&self, book: u32, page: u32, line: usize) -> bool {
-        let known = self.known.lock().unwrap();
+        let known = self.known.lock();
         let page = known.get(&book).and_then(|places| places.at.get(&page));
         page.is_some_and(|page| page.contains_key(&line))
     }
 
     /// One illustration and its kind. Only files that a known book names can be asked for.
     pub async fn picture(&self, book: u32, mark: &str) -> Result<(Vec<u8>, &'static str)> {
-        let places = self.known.lock().unwrap().get(&book).cloned();
+        let places = self.known.lock().get(&book).cloned();
         let places = places.context("The book is not open")?;
         let name = places.files.get(mark).context("There is no such picture")?;
         let kind = match ending(name) {
@@ -139,10 +140,7 @@ impl Plates {
         let url = format!("{MIRROR}/{book}/{name}");
         let bytes = self.fetch(&url, LARGEST_PICTURE, &self.line).await?;
         if !is_picture(&bytes) {
-            self.failed
-                .lock()
-                .unwrap()
-                .insert(url.clone(), Instant::now());
+            self.failed.lock().insert(url.clone(), Instant::now());
             bail!("{url} is not a picture");
         }
         self.kept.write(&file, &bytes)?;
@@ -168,7 +166,7 @@ impl Plates {
     async fn fetch(&self, url: &str, most: usize, line: &Semaphore) -> Result<Vec<u8>> {
         let lately = |at: &Instant| at.elapsed() < TRY_AGAIN;
         {
-            let mut failed = self.failed.lock().unwrap();
+            let mut failed = self.failed.lock();
             failed.retain(|_, at| lately(at));
             ensure!(!failed.contains_key(url), "{url} failed a moment ago");
         }
@@ -180,10 +178,7 @@ impl Plates {
         let done = work.await;
         if let Err(error) = &done {
             eprintln!("{url} could not be fetched: {error:#}");
-            self.failed
-                .lock()
-                .unwrap()
-                .insert(url.to_owned(), Instant::now());
+            self.failed.lock().insert(url.to_owned(), Instant::now());
         }
         done
     }

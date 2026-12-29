@@ -10,6 +10,7 @@ pub mod index;
 pub mod intent;
 pub mod library;
 pub mod limits;
+pub mod lock;
 pub mod looks;
 pub mod meaning;
 pub mod pictures;

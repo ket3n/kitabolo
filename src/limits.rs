@@ -1,3 +1,4 @@
+use crate::lock::Mutex;
 use crate::{store::write_whole, usage::Usage};
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
@@ -8,7 +9,7 @@ use std::{
     io::ErrorKind,
     net::IpAddr,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::Arc,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -263,7 +264,7 @@ impl Limits {
 
     /// What this reader has spent today, and the most they may.
     pub fn session(&self, visitor: &Visitor) -> (f64, Option<f64>) {
-        let state = self.state.lock().unwrap();
+        let state = self.state.lock();
         let [reader, _] = state.day.shares_of(visitor);
         let spent = state.day.shares.get(&reader.name).copied();
         let spent = spent.filter(|_| state.day.number == today());
@@ -281,7 +282,7 @@ impl Limits {
     }
 
     pub fn pace(&self, visitor: &Visitor, kind: Kind) -> Result<()> {
-        let mut state = self.state.lock().unwrap();
+        let mut state = self.state.lock();
         let State { day, now, .. } = &mut *state;
         if now.len() >= MOST_NAMES {
             now.retain(|_, n| n.active());
@@ -323,7 +324,7 @@ impl Limits {
         listening: bool,
         most: f64,
     ) -> Result<[String; 2]> {
-        let mut state = self.state.lock().unwrap();
+        let mut state = self.state.lock();
         if state.day.number != number {
             state.day = Day::new(number);
             state.now.clear();
@@ -386,7 +387,7 @@ impl Limits {
         if !self.limited() {
             return;
         }
-        let mut state = self.state.lock().unwrap();
+        let mut state = self.state.lock();
         state.held = (state.held - most).max(0.0);
         if listening {
             state.held_listening = (state.held_listening - most).max(0.0);
@@ -399,7 +400,7 @@ impl Limits {
     }
 
     pub fn spend(&self, visitor: &Visitor, rupees: f64, listening: bool) {
-        let mut state = self.state.lock().unwrap();
+        let mut state = self.state.lock();
         state.day.spent += rupees;
         if listening {
             state.day.listening += rupees;
@@ -617,7 +618,7 @@ mod tests {
     fn a_call_nobody_waited_for_is_still_paid() {
         let (_dir, limits) = limits(Some(100.0));
         let limits = Arc::new(limits);
-        let spent = || limits.state.lock().unwrap().day.spent;
+        let spent = || limits.state.lock().day.spent;
         drop(limits.hold(&at_home("a"), false, 2.0).unwrap());
         assert_eq!(spent(), 0.0);
         let mut left = limits.hold(&at_home("a"), false, 2.0).unwrap();
@@ -628,7 +629,7 @@ mod tests {
         done.sent = true;
         done.settle(0.5);
         assert_eq!(spent(), 2.5);
-        assert_eq!(limits.state.lock().unwrap().held, 0.0);
+        assert_eq!(limits.state.lock().held, 0.0);
     }
 
     #[test]
@@ -646,7 +647,7 @@ mod tests {
         let file = dir.path().join("spent.json");
         std::fs::write(&file, r#"{"number":5,"spent":1.5,"listening":0.5}"#).unwrap();
         let old = Limits::open(file.clone(), Some(100.0)).unwrap();
-        assert_eq!(old.state.lock().unwrap().day.spent, 1.5);
+        assert_eq!(old.state.lock().day.spent, 1.5);
         limits.spend(&from("0123456789abcdef", "203.0.113.7"), 1.0, false);
         let raw = std::fs::read_to_string(file).unwrap();
         assert!(!raw.contains("0123456789abcdef") && !raw.contains("203.0.113.7"));

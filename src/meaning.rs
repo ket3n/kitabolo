@@ -1,4 +1,5 @@
 use crate::{
+    lock::Mutex,
     sarvam::{Busy, Sarvam},
     shelf::{Found, Shelf},
 };
@@ -12,7 +13,7 @@ use std::{
     io::Write,
     ops::Range,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::Arc,
     time::Duration,
 };
 use tokio::{sync::Semaphore, time::sleep};
@@ -167,13 +168,13 @@ impl Meaning {
         let first = book.start;
         if book.len() > MOST_PAGES
             || !shelf.whole(first)
-            || self.ready.lock().unwrap().contains_key(&first)
-            || !self.busy.lock().unwrap().insert(first)
+            || self.ready.lock().contains_key(&first)
+            || !self.busy.lock().insert(first)
         {
             return Ok(());
         }
         let done = self.make(sarvam, shelf, book).await;
-        self.busy.lock().unwrap().remove(&first);
+        self.busy.lock().remove(&first);
         done
     }
 
@@ -216,18 +217,18 @@ impl Meaning {
             File::create(&new)?.write_all(bytemuck::cast_slice(&parts))?;
             std::fs::rename(&new, &path)?;
             let map = Self::map(&path)?;
-            self.ready.lock().unwrap().insert(first, Arc::new(map));
+            self.ready.lock().insert(first, Arc::new(map));
             Ok(())
         })
     }
 
     fn size(&self) -> u64 {
-        let ready = self.ready.lock().unwrap();
+        let ready = self.ready.lock();
         ready.values().map(|map| map.len() as u64).sum()
     }
 
     pub fn forget(&self, first: u32) -> Result<()> {
-        self.ready.lock().unwrap().remove(&first);
+        self.ready.lock().remove(&first);
         for file in std::fs::read_dir(&self.folder)? {
             let file = file?;
             let name = file.file_name();
@@ -244,7 +245,6 @@ impl Meaning {
         let books: Vec<(u32, Arc<Mmap>)> = self
             .ready
             .lock()
-            .unwrap()
             .iter()
             .filter(|(first, _)| {
                 !Shelf::is_own(**first) || own.iter().any(|o| o.range.start == **first)
@@ -255,7 +255,7 @@ impl Meaning {
     }
 
     pub fn inside(&self, wanted: &[f32], book: &Range<u32>, k: usize) -> Vec<Near> {
-        let map = self.ready.lock().unwrap().get(&book.start).cloned();
+        let map = self.ready.lock().get(&book.start).cloned();
         map.map_or_else(Vec::new, |map| {
             Self::nearest(&[(book.start, map)], wanted, k)
         })

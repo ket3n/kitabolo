@@ -1,6 +1,7 @@
 use crate::{
     import::html_text,
     limits::{Hold, Limits, Visitor},
+    lock::Mutex,
     sources::LARGEST_REPLY,
     store::bounded,
     told::Refused,
@@ -12,7 +13,7 @@ use serde_json::{Value, json};
 use std::{
     collections::{HashSet, VecDeque},
     fmt::Write,
-    sync::{Arc, Mutex, Weak},
+    sync::{Arc, Weak},
     time::{Duration, Instant},
 };
 use tokio::{sync::Semaphore, time::sleep};
@@ -174,7 +175,7 @@ impl Pace {
 
     /// Counts one more request, or tells how long until there is room for it.
     fn take(&self, need: Need, now: Instant) -> Result<(), Duration> {
-        let mut lately = self.lately.lock().unwrap();
+        let mut lately = self.lately.lock();
         if let Some(until) = lately.closed_until.filter(|&until| until > now) {
             return Err(until - now);
         }
@@ -190,7 +191,7 @@ impl Pace {
     }
 
     fn close(&self, time: Duration) {
-        self.lately.lock().unwrap().closed_until = Some(Instant::now() + time);
+        self.lately.lock().closed_until = Some(Instant::now() + time);
     }
 }
 

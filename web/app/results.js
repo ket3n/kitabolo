@@ -119,7 +119,7 @@ export function redress() {
   const mine = current, plain = Object.assign(make("span", plainWords(mine)), { lang: memory.language });
   Object.assign($("main"), { className: "small", lang: memory.language });
   $("main").replaceChildren(plain);
-  introduction(mine.request, mine.found, Boolean(mine.near), false).then(about => { if (about && plain.isConnected && current === mine) plain.textContent = about; });
+  introduction(mine).then(about => { if (about && plain.isConnected && current === mine) plain.textContent = about; });
   rows(current, current.found.length);
   list.scrollTop = was;
   if (focused >= 0) list.children[focused]?.querySelector("button, a")?.focus({ preventScroll: true });
@@ -130,16 +130,16 @@ function plainWords({ found, near, kind }, opens = false) {
   if (opens) return t("opening_book");
   return t(near ? kind === "book" ? "similar" : "near" : found.length === 1 && found[0].id !== undefined ? "one" : "found");
 }
-async function introduction(wish, items, near, opens, sold) {
+async function introduction({ request: wish, found: items, near, timed }, opens = false, sold) {
   const results = items.slice(0, opens ? 1 : INTRODUCED).map(item => ({ title: item.title, by: item.by ?? "", why: item.why?.slice(0, 500) ?? "", way: wayOf(item), minutes: item.minutes || (item.of ? Math.round(item.of * PAGE_MINUTES) : null) }));
-  try { return (await send("/api/introduce", { wish, language: memory.language, results, near, opens, sold })).text; } catch { return ""; }
+  try { return (await send("/api/introduce", { wish, language: memory.language, results, near: Boolean(near), timed: Boolean(timed), opens, sold })).text; } catch { return ""; }
 }
 // Shows new results and says so. A search is kept with its answers, so choosing it later shows them at once.
 // `opens` means that the first result is opened next, so it does not wait long for its words, and `told` gets what is said about the results, if the reader is still there.
 export async function results(words, request, found, { items, spoken, opens, named, reads, sold, told }) {
   const old = memory.searches.findIndex(one => one.words.toLowerCase() === words.toLowerCase());
   if (old >= 0) memory.searches.splice(old, 1);
-  current = { words, request, code: memory.language, when: Date.now(), kind: found.intent.kind, plan: found.plan ?? null, found: items, near: found.exact === false, ended: false };
+  current = { words, request, code: memory.language, when: Date.now(), kind: found.intent.kind, plan: found.plan ?? null, found: items, near: found.exact === false, timed: found.intent.timed, ended: false };
   memory.searches.unshift(current);
   remember();
   drawSearches();
@@ -156,7 +156,7 @@ export async function results(words, request, found, { items, spoken, opens, nam
   Object.assign($("main"), { className: "small", lang: memory.language, textContent: plain });
   // A book that was asked for by name needs no words about it.
   if (opens && named && !reads) return;
-  const line = $("main").firstChild, telling = opens && named ? "" : introduction(request, items, mine.near, opens, sold), about = await (opens ? Promise.race([telling, nap(OPENING_WAIT)]) : telling) || plain;
+  const line = $("main").firstChild, telling = opens && named ? "" : introduction(mine, Boolean(opens), sold), about = await (opens ? Promise.race([telling, nap(OPENING_WAIT)]) : telling) || plain;
   if (current !== mine || !line.isConnected || !onScreen().length || !await told(about)) return;
   return answer(about, spoken);
 }

@@ -1030,10 +1030,8 @@ struct Found {
     wish: String,
     language: String,
     results: Vec<talk::Shown>,
-    #[serde(default)]
-    near: bool,
-    #[serde(default)]
-    opens: bool,
+    #[serde(flatten)]
+    how: talk::How,
     /// The book that was asked for by name, when it is only for sale.
     #[serde(default)]
     sold: Option<String>,
@@ -1058,8 +1056,7 @@ async fn introduce(desk: Desk, Json(found): Json<Found>) -> Result<Json<Value>, 
         &desk.sarvam,
         wish,
         results,
-        found.near,
-        found.opens,
+        found.how,
         found.sold.as_deref(),
         name,
     )

@@ -217,6 +217,7 @@ pub const CHANGES: &str = "\nThe reader then changed that wish. Each change coun
 const TASTE: &str = "Does the reader say something lasting about themselves as a reader: what they always, usually or never like to read, a favourite kind of book or writer, or who they read with? Answer no for a wish for one book or story now, for a feeling, and for a command.";
 const ONLY_CHANGES: &str = "Do these words only change or narrow that same wish, and make no full wish by themselves, such as shorter, funnier, easier, for children, by an Indian writer, not so sad, older, or only about one place, time or part of it? Answer no when they choose a result, ask for more of the same, refuse everything, give a command, or name a new subject, title, story or event.";
 const TONGUE: &str = "Does the reader ask the app itself to speak, answer, read aloud or show its words in a language they name? Answer yes also when they want a story or a book told, read or shown in that language. Answer no when the language is only what a book teaches, is about, comes from or belongs to, such as Tamil poems, Punjabi folk tales or a book for learning Hindi, and when no language is named.";
+const TIMED: &str = "Does the reader say how much time they have for reading or how long it may take, such as ten minutes, half an hour or one bus ride?";
 const MISTAKE: &str = "Does the reader say that the app did the wrong thing, or ask to undo or take back what it just did?";
 
 #[derive(Default, Clone, Deserialize)]
@@ -293,6 +294,8 @@ pub struct Intent {
     pub meant: f32,
     /// Whether the reader told something about their taste that is worth remembering.
     pub taste: bool,
+    /// Whether the reader said how much time they have to read.
+    pub timed: bool,
     /// How surely the words only change the last search, so that they mean nothing without it.
     pub changes: f32,
     /// Whether no other number of pages was heard, so that one page is really what was asked.
@@ -537,6 +540,10 @@ fn questions(screen: &Screen) -> Value {
         json!({"type": "noul", "instructions": TONGUE}),
     );
     out.insert(
+        "timed".to_owned(),
+        json!({"type": "noul", "instructions": TIMED}),
+    );
+    out.insert(
         "taste".to_owned(),
         json!({"type": "noul", "instructions": TASTE}),
     );
@@ -777,6 +784,7 @@ pub async fn understand(sarvam: &Sarvam, said: &str, screen: &Screen) -> Result<
     }
     Ok(Intent {
         taste: noul("taste") >= SURELY_TASTE,
+        timed: noul("timed") > 0.5,
         changes_tongue: noul("tongue") >= SURELY_TONGUE,
         changes: noul("changes"),
         item: choice(&kind).parse().unwrap_or(0),

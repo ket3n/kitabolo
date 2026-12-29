@@ -173,10 +173,11 @@ function fit() {
   body.classList.toggle("stack", now);
   app.style.setProperty("--aside", `${Math.min(256, Math.max(168, side))}px`);
   app.style.setProperty("--ear", `${$("ear").offsetWidth}px`);
-  body.classList.remove("crowded");
+  body.classList.remove("crowded", "brimful");
   if (tries.offsetHeight) tries.className = "";
   if (wide <= NARROW) for (const name of ["tight", "tighter"]) if (tries.offsetHeight > 50) tries.classList.add(name);
   if (spot() === "home" && tries.getBoundingClientRect().bottom > app.clientHeight - 24) tries.classList.add("bare");
+  body.classList.toggle("brimful", spot() === "home" && tries.getBoundingClientRect().bottom > app.clientHeight - 24);
   if (spot() === "home" && last.offsetHeight && tries.offsetHeight) body.classList.toggle("crowded", tries.getBoundingClientRect().bottom > last.getBoundingClientRect().top);
   if (now !== was) { drawLast(); if (reading() && held()) dispatchEvent(new Event("resize")); }
 }

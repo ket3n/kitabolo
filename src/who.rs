@@ -35,15 +35,30 @@ fn around(line: &str, at: usize) -> String {
     part.replace(crate::library::VERSE, " ")
 }
 
+/// A book and a page may write the same apostrophe in two ways.
+fn straight(text: &str) -> String {
+    text.replace(['’', '‘'], "'")
+}
+
+/// The name itself in a word as it was tapped, without quotes around it or an owner's ending.
+pub fn bare(tapped: &str) -> String {
+    let word = straight(tapped);
+    let outer = |c: char| !c.is_alphanumeric() && !crate::library::is_sign(c);
+    let word = word.trim_matches(outer);
+    let name = word.strip_suffix("'s").or_else(|| word.strip_suffix("'S"));
+    name.unwrap_or(word).to_owned()
+}
+
 /// Where a name was met: the first times, when a story says who somebody is, and the latest.
 pub fn met(pages: &[String], name: &str) -> Vec<String> {
-    let name = name.trim();
+    let name = straight(name.trim());
     if name.chars().count() < 2 {
         return Vec::new();
     }
     let lines = pages.iter().flat_map(|page| page.lines());
     let mut all: Vec<String> = lines
-        .filter_map(|line| Some(around(line, place(line, name)?)))
+        .map(straight)
+        .filter_map(|line| Some(around(&line, place(&line, &name)?)))
         .collect();
     if all.len() > FIRST + LATEST {
         all.drain(FIRST..all.len() - LATEST);
@@ -118,6 +133,25 @@ mod tests {
         assert_eq!(met.len(), FIRST + LATEST);
         assert!(met[0].contains("wife of Manfred") && met.last().unwrap().contains("wept"));
         assert!(super::met(&book(), "Conrad").is_empty() && super::met(&book(), "a").is_empty());
+    }
+
+    #[test]
+    fn finds_a_name_however_it_was_tapped() {
+        for tapped in [
+            "Silver’s",
+            "Silver's",
+            "Silver’",
+            "“Silver",
+            "Silver",
+            "SILVER’S",
+        ] {
+            assert_eq!(bare(tapped).to_lowercase(), "silver", "{tapped}");
+        }
+        assert_eq!(bare("O’Brien’s"), "O'Brien");
+        assert_eq!(bare("सिल्वर"), "सिल्वर");
+        let pages = ["Then O'Brien came.\nO’Brien’s hat was Silver's.".to_owned()];
+        assert_eq!(met(&pages, &bare("O’Brien’s")).len(), 2);
+        assert_eq!(met(&pages, &bare("Silver’s")).len(), 1);
     }
 
     #[test]

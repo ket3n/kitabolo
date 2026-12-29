@@ -1375,7 +1375,7 @@ async fn spelled(desk: &Desk, page: &Page, names: &[String], said: &str) -> Vec<
 async fn who_is(desk: &Desk, page: &Page, q: &Question, name: &str) -> Result<Option<String>> {
     let pages = tokio::task::block_in_place(|| read_so_far(desk, page, q.upto.as_ref()));
     let spelled = if page.language == q.language {
-        vec![q.text.clone()]
+        vec![who::bare(&q.text)]
     } else {
         spelled(desk, page, &who::names(&pages), &q.text).await
     };
@@ -1437,7 +1437,7 @@ async fn answer(desk: Desk, Json(q): Json<Question>) -> Result<Json<Value>, Fail
             let is_name =
                 kind.is_ok_and(|k| k.is_ok_and(|k| k["name"]["noul"].as_f64() >= Some(0.5)));
             let who = if is_name && page.url.is_none() {
-                who_is(&desk, &page, &q, name).await?
+                who_is(&desk, &page, &q, name).await.ok().flatten()
             } else {
                 None
             };

@@ -5,7 +5,7 @@ import { speak } from "./voice.js";
 import { enter, showsAs } from "./trail.js";
 import { clear, view } from "./view.js";
 
-// The name of the app stays in English, and the other languages change below it.
+// The title stays in English, and the other languages change below it.
 export const ENGLISH = "en-IN";
 let run = 0;
 export const settleDown = () => { run++; };
